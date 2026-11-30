@@ -16,10 +16,13 @@ on:
         description: '结果提交到的试验分支'
         default: 'content-images-trial'
       mode:
-        description: 'list=只列候选 | files=按files参数精确下载 | 留空=自动选图'
+        description: 'list=列候选 | files=按files下载 | all=全部景点批量 | only=按spots列表批量 | 留空=单景点自动'
         default: ''
       files:
-        description: 'mode=files 时的精确文件标题，逗号分隔'
+        description: 'mode=files 时的精确文件标题，竖线分隔'
+        default: ''
+      spots:
+        description: 'mode=only 时的景点 id 列表，逗号分隔'
         default: ''
 
 permissions:
@@ -32,7 +35,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -50,6 +53,7 @@ jobs:
           TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
           MODE: ${{ github.event.inputs.mode }}
           FILES: ${{ github.event.inputs.files }}
+          SPOTS: ${{ github.event.inputs.spots }}
         run: |
           # 用数组传参：文件标题含空格/逗号/括号，必须整体引用，禁止无引号展开
           ARGS=(--spot "$SPOT_ID" --max "$MAX_IMAGES" --branch "$TARGET_BRANCH")
@@ -58,6 +62,12 @@ jobs:
           fi
           if [ "$MODE" = "files" ] && [ -n "$FILES" ]; then
             ARGS+=(--files "$FILES")
+          fi
+          if [ "$MODE" = "all" ]; then
+            ARGS+=(--all)
+          fi
+          if [ "$MODE" = "only" ] && [ -n "$SPOTS" ]; then
+            ARGS+=(--only "$SPOTS")
           fi
           # list 模式只产日志，不产生 git 变更
           python scripts/fetch_extra_images.py "${ARGS[@]}"
