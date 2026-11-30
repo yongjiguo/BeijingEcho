@@ -51,16 +51,16 @@ jobs:
           MODE: ${{ github.event.inputs.mode }}
           FILES: ${{ github.event.inputs.files }}
         run: |
-          EXTRA_ARGS=""
+          # 用数组传参：文件标题含空格/逗号/括号，必须整体引用，禁止无引号展开
+          ARGS=(--spot "$SPOT_ID" --max "$MAX_IMAGES" --branch "$TARGET_BRANCH")
           if [ "$MODE" = "list" ]; then
-            EXTRA_ARGS="--list"
+            ARGS+=(--list)
           fi
           if [ "$MODE" = "files" ] && [ -n "$FILES" ]; then
-            EXTRA_ARGS="--files $FILES"
+            ARGS+=(--files "$FILES")
           fi
           # list 模式只产日志，不产生 git 变更
-          python scripts/fetch_extra_images.py \
-            --spot "$SPOT_ID" --max "$MAX_IMAGES" --branch "$TARGET_BRANCH" $EXTRA_ARGS
+          python scripts/fetch_extra_images.py "${ARGS[@]}"
 
       - name: 提交到试验分支
         if: github.event.inputs.mode != 'list'

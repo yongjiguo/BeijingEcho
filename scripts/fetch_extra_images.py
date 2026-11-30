@@ -163,7 +163,8 @@ def main() -> int:
     )
     parser.add_argument(
         '--files', default='',
-        help='人工精选模式：逗号分隔的精确文件标题，如 File:a.jpg,File:b.jpg',
+        help="人工精选模式：'|' 分隔的精确文件标题（维基文件名禁止竖线，可安全作分隔符；"
+             '文件名常含逗号，不能用逗号分隔）',
     )
     args = parser.parse_args()
 
@@ -193,7 +194,7 @@ def main() -> int:
 
     # 人工精选模式：按指定文件标题下载
     if args.files:
-        picks = fetch_exact([t.strip() for t in args.files.split(',') if t.strip()])
+        picks = fetch_exact([t.strip() for t in args.files.split('|') if t.strip()])
     else:
         picks = []
         for category in CATEGORIES.get(args.spot, []):
