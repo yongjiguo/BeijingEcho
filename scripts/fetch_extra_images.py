@@ -33,12 +33,35 @@ ALLOWED_LICENSES = ('CC BY', 'CC0', 'Public domain')
 MIN_WIDTH = 1600
 MIN_HEIGHT = 800
 RATIO_MIN, RATIO_MAX = 0.8, 2.4
-# 自动模式排除：人物照、展品模型、室内陈设、地图等不适合做景点图的内容
+# 自动模式排除：人物照、展品模型、室内陈设、地图、档案照、交通工具、活动特写等
 AUTO_EXCLUDE = re.compile(
     r'portrait|people|person|woman|man |tourist|visitor|model|museum shop|'
-    r'exhibition|display case|map|plan|diagram|chart|collage|logo',
+    r'exhibition|display case|map|plan|diagram|chart|collage|logo|'
+    r'painting|drawing|ink |stamp|postcard|vintage|archive|black and white|'
+    r'metro|subway|station|\bbus\b|bicycle|tricycle|wheel|\bcars?\b|'
+    r'ceremony|festival|lantern|1900|1910|1920|1930',
     re.I,
 )
+
+# 人工调优的专属搜索词：按景点英文名自动生成的搜索词效果不佳时使用
+SEARCH_OVERRIDES: dict[str, str] = {
+    'shichahai': 'Houhai lake boat Beijing',
+    'nanluoguxiang': 'Nanluoguxiang hutong Beijing',
+    'guozijian-confucius-temple': 'Guozijian Beijing pavilion',
+    'summer-palace': 'Summer Palace Kunming Lake boat Beijing',
+    'old-summer-palace': 'Yuanmingyuan ruins stone Beijing',
+    'wangfujing': 'Wangfujing street pedestrian Beijing',
+    'ming-tombs': 'Sacred Way Ming Tombs Beijing',
+    'capital-museum': 'Capital Museum Beijing exterior',
+    'dongjiaominxiang': 'Former Legation Quarter building Beijing',
+    'juyongguan': 'Juyongguan cloud platform pass Beijing',
+    'ditan-park': 'Temple of Earth altar Beijing park',
+    'ritan-park': 'Ritan park temple sun altar Beijing',
+    'wofu-temple': 'Wofo Temple reclining Buddha Beijing',
+    'lugou-bridge': 'Lugou Bridge lion carving Beijing',
+    'yuandadu-park': 'Yuan Dadu sculpture park Beijing',
+    'huguang-guild-hall': 'Huguang Guild Hall theatre Beijing',
+}
 
 # 每个景点的 Commons 候选分类（按视角典型度排序，每分类取 1 张直到凑够）。
 # 分类名拿不准的景点给多个命名变体兜底；分类不存在或无合格图时景点少几张，
@@ -366,9 +389,9 @@ def enrich_spot(
             )
             added.append({'url': f'images/{filename}', 'credit': credit})
             time.sleep(1)
-    # 分类凑不齐时的兜底：按景点英文名在文件名空间搜索
+    # 分类凑不齐时的兜底：按景点英文名（或专属词）在文件名空间搜索
     if len(added) < max_images:
-        query = search_query(spot)
+        query = SEARCH_OVERRIDES.get(spot_id) or search_query(spot)
         print(f'  分类不足，搜索兜底："{query}"')
         try:
             pool = search_files(query, used_titles)
