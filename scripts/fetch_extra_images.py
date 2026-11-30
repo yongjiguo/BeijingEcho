@@ -38,6 +38,12 @@ ALLOWED_LICENSES = ('CC BY', 'CC0', 'Public domain')
 MIN_WIDTH = 1600
 MIN_HEIGHT = 800
 RATIO_MIN, RATIO_MAX = 0.8, 2.4
+# 自动模式下排除：人物照、展品模型、室内陈设等不适合做景点图的标题
+AUTO_EXCLUDE = re.compile(
+    r'portrait|people|person|woman|man |tourist|visitor|model|museum|'
+    r'exhibition|display case|interior of (hall|palace) room',
+    re.I,
+)
 
 
 def clean_html(text: str) -> str:
@@ -97,6 +103,36 @@ def candidates(category: str) -> list[dict]:
     return out
 
 
+def fetch_exact(titles: list[str]) -> list[dict]:
+    """按精确文件标题取图信息（人工精选模式）。"""
+    params = {
+        'action': 'query', 'format': 'json',
+        'titles': '|'.join(titles),
+        'prop': 'imageinfo',
+        'iiprop': 'url|size|mime|extmetadata',
+        'iiurlwidth': '1600',
+    }
+    resp = requests.get(API, params=params, headers={'User-Agent': UA}, timeout=30)
+    resp.raise_for_status()
+    out: list[dict] = []
+    for page in (resp.json().get('query') or {}).get('pages', {}).values():
+        if 'missing' in page:
+            print(f"  跳过不存在的文件：{page.get('title')}")
+            continue
+        info = (page.get('imageinfo') or [{}])[0]
+        meta = info.get('extmetadata') or {}
+        license_name = clean_html(meta.get('LicenseShortName', {}).get('value', ''))
+        out.append({
+            'title': str(page.get('title') or ''),
+            'thumb': info.get('thumburl') or info.get('url'),
+            'width': info.get('width') or 0,
+            'height': info.get('height') or 0,
+            'license': license_name,
+            'artist': clean_html(meta.get('Artist', {}).get('value', 'Unknown')),
+        })
+    return out
+
+
 def download(url: str, dest: Path) -> None:
     resp = requests.get(url, headers={'User-Agent': UA}, timeout=60)
     resp.raise_for_status()
@@ -121,6 +157,14 @@ def main() -> int:
     parser.add_argument('--spot', default='forbidden-city')
     parser.add_argument('--max', type=int, default=3)
     parser.add_argument('--branch', default='content-images-trial')
+    parser.add_argument(
+        '--list', action='store_true',
+        help='只打印各分类候选清单（标题/尺寸/协议/作者），不下载',
+    )
+    parser.add_argument(
+        '--files', default='',
+        help='人工精选模式：逗号分隔的精确文件标题，如 File:a.jpg,File:b.jpg',
+    )
     args = parser.parse_args()
 
     spots_path = ROOT / 'content' / 'spots.json'
@@ -130,42 +174,65 @@ def main() -> int:
         print(f'未找到景点 {args.spot}', file=sys.stderr)
         return 1
 
-    images_dir = ROOT / 'content' / 'images'
-    added: list[dict] = []
-    for category in CATEGORIES.get(args.spot, []):
-        if len(added) >= args.max:
-            break
-        print(f'检索分类 {category} ...')
-        try:
-            picks = candidates(category)
-        except Exception as exc:  # 单个分类失败不阻塞整体
-            print(f'  分类检索失败，跳过：{exc}')
-            continue
-        if not picks:
-            print('  无满足条件的候选图')
-            continue
-        for pick in picks:
-            if len(added) >= args.max:
-                break
-            index = len(spot.get('images') or []) + len(added) + 1
-            filename = f'spot-{args.spot}-{index}.jpg'
-            dest = images_dir / filename
-            if dest.exists():
-                continue
-            print(
-                f"  选用 {pick['title']} | {pick['width']}x{pick['height']}"
-                f" | {pick['license']} | {pick['artist']}"
-            )
+    # 列清单模式：打印候选后直接返回（供人工精选）
+    if args.list:
+        for category in CATEGORIES.get(args.spot, []):
+            print(f'== {category} ==')
             try:
-                download(pick['thumb'], dest)
-                compress(dest)
+                for pick in candidates(category):
+                    print(
+                        f"  {pick['title']} | {pick['width']}x{pick['height']}"
+                        f" | {pick['license']} | {pick['artist']}"
+                    )
             except Exception as exc:
-                print(f'  下载失败，跳过：{exc}')
-                dest.unlink(missing_ok=True)
+                print(f'  检索失败：{exc}')
+            time.sleep(1)
+        return 0
+
+    images_dir = ROOT / 'content' / 'images'
+
+    # 人工精选模式：按指定文件标题下载
+    if args.files:
+        picks = fetch_exact([t.strip() for t in args.files.split(',') if t.strip()])
+    else:
+        picks = []
+        for category in CATEGORIES.get(args.spot, []):
+            if len(picks) >= args.max:
+                break
+            print(f'检索分类 {category} ...')
+            try:
+                cands = [
+                    c for c in candidates(category) if not AUTO_EXCLUDE.search(c['title'])
+                ]
+            except Exception as exc:
+                print(f'  分类检索失败，跳过：{exc}')
                 continue
-            credit = f"Photo: {pick['artist']}, {pick['license']} · via Wikimedia Commons"
-            added.append({'url': f'images/{filename}', 'credit': credit})
-            time.sleep(1)  # Wikimedia 要求的礼貌抓取速率
+            picks.extend(cands)
+        picks = picks[: args.max]
+
+    added: list[dict] = []
+    for pick in picks:
+        index = len(spot.get('images') or []) + len(added) + 1
+        filename = f'spot-{args.spot}-{index}.jpg'
+        dest = images_dir / filename
+        if dest.exists():
+            # 人工重选时跳过已合格文件（如 -4 角楼照），按需先删除不合格文件
+            print(f"  已存在，跳过：{filename}")
+            continue
+        print(
+            f"  选用 {pick['title']} | {pick['width']}x{pick['height']}"
+            f" | {pick['license']} | {pick['artist']}"
+        )
+        try:
+            download(pick['thumb'], dest)
+            compress(dest)
+        except Exception as exc:
+            print(f'  下载失败，跳过：{exc}')
+            dest.unlink(missing_ok=True)
+            continue
+        credit = f"Photo: {pick['artist']}, {pick['license']} · via Wikimedia Commons"
+        added.append({'url': f'images/{filename}', 'credit': credit})
+        time.sleep(1)  # Wikimedia 要求的礼貌抓取速率
 
     if not added:
         print('没有新增任何图片', file=sys.stderr)

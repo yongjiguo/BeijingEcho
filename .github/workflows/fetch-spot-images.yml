@@ -15,6 +15,12 @@ on:
       target_branch:
         description: '结果提交到的试验分支'
         default: 'content-images-trial'
+      mode:
+        description: 'list=只列候选 | files=按files参数精确下载 | 留空=自动选图'
+        default: ''
+      files:
+        description: 'mode=files 时的精确文件标题，逗号分隔'
+        default: ''
 
 permissions:
   contents: write
@@ -42,11 +48,22 @@ jobs:
           SPOT_ID: ${{ github.event.inputs.spot_id }}
           MAX_IMAGES: ${{ github.event.inputs.max_images }}
           TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
+          MODE: ${{ github.event.inputs.mode }}
+          FILES: ${{ github.event.inputs.files }}
         run: |
+          EXTRA_ARGS=""
+          if [ "$MODE" = "list" ]; then
+            EXTRA_ARGS="--list"
+          fi
+          if [ "$MODE" = "files" ] && [ -n "$FILES" ]; then
+            EXTRA_ARGS="--files $FILES"
+          fi
+          # list 模式只产日志，不产生 git 变更
           python scripts/fetch_extra_images.py \
-            --spot "$SPOT_ID" --max "$MAX_IMAGES" --branch "$TARGET_BRANCH"
+            --spot "$SPOT_ID" --max "$MAX_IMAGES" --branch "$TARGET_BRANCH" $EXTRA_ARGS
 
       - name: 提交到试验分支
+        if: github.event.inputs.mode != 'list'
         env:
           TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
           SPOT_ID: ${{ github.event.inputs.spot_id }}
@@ -55,5 +72,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$TARGET_BRANCH"
           git add content/images content/spots.json
-          git commit -m "content: enrich $SPOT_ID images from Wikimedia Commons (trial)"
+          git diff --cached --quiet || git commit -m "content: enrich $SPOT_ID images from Wikimedia Commons (trial)"
           git push origin "HEAD:refs/heads/$TARGET_BRANCH" --force
