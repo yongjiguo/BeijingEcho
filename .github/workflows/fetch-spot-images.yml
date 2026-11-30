@@ -1,0 +1,59 @@
+# 手动触发的景点图片抓取：在 GitHub 服务器上从 Wikimedia Commons 下载
+# CC 协议图片，结果只提交到试验分支（不动 main，不影响线上应用）。
+# 本机网络对 Wikimedia 阻断时，由海外 runner 代为下载。
+name: Fetch spot images (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      spot_id:
+        description: '要丰富的景点 id'
+        default: 'forbidden-city'
+      max_images:
+        description: '最多新增图片数'
+        default: '3'
+      target_branch:
+        description: '结果提交到的试验分支'
+        default: 'content-images-trial'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-spot-images
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: pip install requests pillow
+
+      - name: 抓取图片并更新 spots.json
+        env:
+          SPOT_ID: ${{ github.event.inputs.spot_id }}
+          MAX_IMAGES: ${{ github.event.inputs.max_images }}
+          TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
+        run: |
+          python scripts/fetch_extra_images.py \
+            --spot "$SPOT_ID" --max "$MAX_IMAGES" --branch "$TARGET_BRANCH"
+
+      - name: 提交到试验分支
+        env:
+          TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
+          SPOT_ID: ${{ github.event.inputs.spot_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$TARGET_BRANCH"
+          git add content/images content/spots.json
+          git commit -m "content: enrich $SPOT_ID images from Wikimedia Commons (trial)"
+          git push origin "HEAD:refs/heads/$TARGET_BRANCH" --force
