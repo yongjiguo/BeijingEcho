@@ -171,9 +171,23 @@ def license_ok(value: str) -> bool:
 
 
 def api_get(params: dict) -> dict:
-    resp = requests.get(API, params=params, headers={'User-Agent': UA}, timeout=30)
-    resp.raise_for_status()
-    return resp.json()
+    """带 429 退避重试的 API 请求（Commons 对数据中心 IP 限流严格）。"""
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            resp = requests.get(API, params=params, headers={'User-Agent': UA}, timeout=30)
+        except requests.RequestException as exc:
+            last_exc = exc
+            time.sleep(10)
+            continue
+        if resp.status_code == 429 and attempt < 3:
+            wait = 15 * (attempt + 1)
+            print(f'    429 限流，等待 {wait}s 后重试...')
+            time.sleep(wait)
+            continue
+        resp.raise_for_status()
+        return resp.json()
+    raise RuntimeError(f'API 请求重试耗尽：{last_exc}')
 
 
 def parse_info(page: dict) -> dict | None:
@@ -294,6 +308,7 @@ def enrich_spot(
             continue
         if auto_filter:
             pool = [c for c in pool if not AUTO_EXCLUDE.search(c['title'])]
+        time.sleep(2.5)  # 分类查询后的礼貌间隔
         for pick in pool:
             if len(added) >= max_images:
                 break
@@ -442,7 +457,7 @@ def main() -> int:
         if added:
             spot['images'] = (spot.get('images') or []) + added
         summary.append((spot['id'], len(added)))
-        time.sleep(1)
+        time.sleep(3)  # 景点间的礼貌间隔
 
     spots_path.write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
