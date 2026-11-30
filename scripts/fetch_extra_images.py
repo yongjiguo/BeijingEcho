@@ -270,6 +270,37 @@ def fetch_exact(titles: list[str]) -> list[dict]:
     return out
 
 
+def search_files(query: str, exclude_titles: set[str]) -> list[dict]:
+    """文件名空间全文搜索（分类无图时的兜底），按相关度排序不重排。"""
+    params = {
+        'action': 'query', 'format': 'json',
+        'generator': 'search',
+        'gsrsearch': query, 'gsrnamespace': '6', 'gsrlimit': '30',
+        'prop': 'imageinfo',
+        'iiprop': 'url|size|mime|extmetadata',
+        'iiurlwidth': '1600',
+    }
+    pages = (api_get(params).get('query') or {}).get('pages') or {}
+    out = []
+    for page in pages.values():
+        parsed = parse_info(page)
+        if parsed and parsed['title'] not in exclude_titles:
+            out.append(parsed)
+    return out
+
+
+def search_query(spot: dict) -> str:
+    """从景点英文名生成 Commons 搜索词：去括号/虚词，取前4词并加 Beijing 限定。"""
+    name = re.sub(r'\(.*?\)', '', spot.get('name') or '')
+    stop = {'the', 'a', 'at', 'of', 'and', 'in', 'on'}
+    words = []
+    for raw in name.split():
+        word = raw.strip(".,&'’")
+        if word and word.lower() not in stop:
+            words.append(word)
+    return ' '.join(words[:4] + ['Beijing'])
+
+
 def download(url: str, dest: Path) -> None:
     resp = requests.get(url, headers={'User-Agent': UA}, timeout=60)
     resp.raise_for_status()
@@ -318,6 +349,43 @@ def enrich_spot(
                 continue
             print(
                 f"    选用 {pick['title']} | {pick['width']}x{pick['height']}"
+                f" | {pick['license']} | {pick['artist']}"
+            )
+            dest = images_dir / filename
+            try:
+                download(pick['thumb'], dest)
+                compress(dest)
+            except Exception as exc:
+                print(f'    下载失败，跳过：{exc}')
+                dest.unlink(missing_ok=True)
+                continue
+            used_titles.add(pick['title'])
+            credit = (
+                f"Photo: {pick['artist']}, {pick['license']}"
+                ' · via Wikimedia Commons'
+            )
+            added.append({'url': f'images/{filename}', 'credit': credit})
+            time.sleep(1)
+    # 分类凑不齐时的兜底：按景点英文名在文件名空间搜索
+    if len(added) < max_images:
+        query = search_query(spot)
+        print(f'  分类不足，搜索兜底："{query}"')
+        try:
+            pool = search_files(query, used_titles)
+        except Exception as exc:
+            print(f'    搜索失败：{exc}')
+            pool = []
+        if auto_filter:
+            pool = [c for c in pool if not AUTO_EXCLUDE.search(c['title'])]
+        for pick in pool:
+            if len(added) >= max_images:
+                break
+            index = len(spot.get('images') or []) + len(added) + 1
+            filename = f'spot-{spot_id}-{index}.jpg'
+            if f'images/{filename}' in existing or (images_dir / filename).exists():
+                continue
+            print(
+                f"    搜索选用 {pick['title']} | {pick['width']}x{pick['height']}"
                 f" | {pick['license']} | {pick['artist']}"
             )
             dest = images_dir / filename
