@@ -942,18 +942,3 @@ body::before {
   border-radius: 8px;
   border: 1px solid var(--gold);
 }
-
-.album-dl {
-  display: inline-block;
-  margin-top: 8px;
-  padding: 7px 14px;
-  border: 1px solid var(--gold);
-  border-radius: 20px;
-  color: var(--ink-soft);
-  font-size: 0.85rem;
-  text-decoration: none;
-}
-
-.album-dl:active {
-  background: var(--gold);
-}

@@ -150,13 +150,7 @@ function renderAlbum(root: HTMLElement, album: Album): void {
     img.src = asset(imgPath);
     img.alt = `${album.title} — photo ${i + 1}`;
     img.loading = 'lazy';
-    // 下载：同源资源 + download 属性，浏览器直接保存不跳转
-    const dl = document.createElement('a');
-    dl.className = 'album-dl';
-    dl.href = asset(imgPath);
-    dl.download = `beijing-snow-${album.slug}-${String(i + 1).padStart(2, '0')}.webp`;
-    dl.textContent = `⬇ Download photo ${i + 1}`;
-    fig.append(img, dl);
+    fig.append(img);
     stream.append(fig);
   });
   root.append(head, note, stream);
