@@ -858,11 +858,6 @@ body::before {
   line-height: 1.5;
 }
 
-.gallery-source {
-  color: var(--gold);
-  text-decoration: underline;
-}
-
 .gallery-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

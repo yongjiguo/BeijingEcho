@@ -2,7 +2,7 @@
 """把 douyin_images/ 的雪景图集构建为画廊静态资源。
 
 - 每个文件夹映射为英文 slug（URL 子路径），图片压缩到 1600px 内 JPEG
-- 生成 content/gallery.json（画册清单：slug/英文标题/中文原题/封面/图列表/原帖链接）
+- 生成 content/gallery.json（画册清单：slug/英文标题/中文原题/封面/图列表）
 """
 from __future__ import annotations
 
@@ -78,7 +78,6 @@ def main() -> None:
             'slug': slug,
             'title': title_en,
             'titleZh': clean_title(meta.get('title') or folder),
-            'source': meta.get('source') or '',
             'cover': cover,
             'count': len(images),
             'images': images,

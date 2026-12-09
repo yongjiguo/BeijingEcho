@@ -9,7 +9,6 @@ interface Album {
   slug: string;
   title: string;
   titleZh: string;
-  source: string;
   cover: string;
   count: number;
   images: string[];
@@ -139,17 +138,8 @@ function renderAlbum(root: HTMLElement, album: Album): void {
   const note = el(
     'p',
     'gallery-note',
-    `${album.count} photos · ${album.titleZh} · from Douyin public posts`,
+    `${album.count} photos · ${album.titleZh}`,
   );
-  const source = album.source
-    ? el('a', 'gallery-source', 'View original post ↗')
-    : null;
-  if (source) {
-    source.href = album.source;
-    source.target = '_blank';
-    source.rel = 'noopener noreferrer';
-    note.append(document.createTextNode(' · '), source);
-  }
 
   const stream = el('div', 'album-stream');
   album.images.forEach((imgPath, i) => {
