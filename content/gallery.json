@@ -138,6 +138,20 @@
       ]
     },
     {
+      "slug": "mutianyu-great-wall-snow",
+      "title": "Snow Day at Mutianyu Great Wall",
+      "titleZh": "今天不上班，今天长城赏雪",
+      "subtitleEn": "No work today — enjoying the snow at the Great Wall instead",
+      "cover": "gallery/mutianyu-great-wall-snow/01.webp",
+      "count": 4,
+      "images": [
+        "gallery/mutianyu-great-wall-snow/01.webp",
+        "gallery/mutianyu-great-wall-snow/02.webp",
+        "gallery/mutianyu-great-wall-snow/03.webp",
+        "gallery/mutianyu-great-wall-snow/04.webp"
+      ]
+    },
+    {
       "slug": "early-heavy-snow",
       "title": "An Early Heavy Snowfall",
       "titleZh": "“大雪”节气居然提前来了，故宫角楼、北海琼岛、颐和园、天坛一夜银装素裹",
