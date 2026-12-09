@@ -7,6 +7,8 @@ import { popularityScore, createPopularityBadge } from './popularity';
 const BASE = import.meta.env.BASE_URL;
 const asset = (p: string) => `${BASE}${p}`;
 const MUSIC_CREDIT = 'Music: Kevin MacLeod, incompetech, CC-BY 4.0';
+/** 原图 images/xxx.jpg → 128px 缩略图 images/thumbs/xxx.webp（列表/缩略条专用，详情主图仍用原图） */
+const thumbOf = (url: string) => url.replace(/^images\//, 'images/thumbs/').replace(/\.(jpe?g|png)$/i, '.webp');
 
 export interface ListItem {
   id: string;
@@ -174,7 +176,7 @@ export function renderBrowseList(
     row.dataset.spotId = item.id;
     if (item.thumbnail) {
       const img = el('img', 'browse-thumb') as HTMLImageElement;
-      img.src = asset(item.thumbnail);
+      img.src = asset(thumbOf(item.thumbnail));
       img.alt = item.name;
       img.loading = 'lazy';
       row.append(img);
@@ -226,7 +228,7 @@ function renderFavoritesList(
     const thumbUrl = spot.images?.[0]?.url ?? null;
     if (thumbUrl) {
       const img = el('img', 'browse-thumb') as HTMLImageElement;
-      img.src = asset(thumbUrl);
+      img.src = asset(thumbOf(thumbUrl));
       img.alt = spot.name;
       img.loading = 'lazy';
       row.append(img);
@@ -280,7 +282,7 @@ export function renderSpotDetail(
       const strip = el('div', 'browse-strip');
       for (const image of spot.images) {
         const thumb = el('img', 'browse-strip-thumb') as HTMLImageElement;
-        thumb.src = asset(image.url);
+        thumb.src = asset(thumbOf(image.url));
         thumb.alt = spot.name;
         thumb.addEventListener('click', () => {
           mainImg.src = asset(image.url);
