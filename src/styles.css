@@ -592,17 +592,23 @@ body::before {
   margin-bottom: 10px;
   box-shadow: 0 3px 14px rgba(38, 32, 25, 0.14);
   touch-action: pan-y;
+  /* 固定纵横比容器：纵横比不同的图片 contain 完整显示，不拉伸变形 */
+  aspect-ratio: 10 / 7;
+  background: var(--paper-deep);
 }
 
 .browse-photo-track {
   display: flex;
+  height: 100%;
   transition: transform 0.3s ease;
 }
 
 .browse-photo-track img {
   display: block;
   width: 100%;
+  height: 100%;
   flex: 0 0 100%;
+  object-fit: contain;
 }
 
 .browse-strip {
