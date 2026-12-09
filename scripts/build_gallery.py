@@ -31,6 +31,7 @@ SLUGS: dict[str, tuple[str, str]] = {
     '雍和瑞雪': ('yonghe-temple-snow', 'Yonghe Temple in Auspicious Snow'),
     '雪后的颐和园红墙披素': ('summer-palace-red-walls-snow', 'Red Walls in White: Summer Palace After Snow'),
     '慕田峪长城赏雪': ('mutianyu-great-wall-snow', 'Snow Day at Mutianyu Great Wall'),
+    '中山公园雪景': ('zhongshan-park-snow', 'Zhongshan Park in Snow'),
 }
 
 # 画册合并：源文件夹的图片追加到目标画册末尾（不单独成册）
@@ -50,6 +51,7 @@ SUBTITLE_OVERRIDES: dict[str, str] = {
     'heavy-snow-forbidden-city': '2026年12月6日，大雪落下，北京紫禁城一片素白',
     'white-dagoba-first-snow': '京城初雪，赴白塔初雪之约，揽一捧清雪，纳万般福运',
     'mutianyu-great-wall-snow': '今天不上班，今天长城赏雪',
+    'zhongshan-park-snow': '中山公园雪景，坛台古柏披银装',
 }
 
 # 中文副标题的英文翻译（详情页与中文并排展示）
@@ -64,6 +66,7 @@ SUBTITLE_EN: dict[str, str] = {
     'heavy-snow-forbidden-city': 'December 6, 2026 — heavy snow fell, and the Forbidden City in Beijing turned a pristine white',
     'white-dagoba-first-snow': "The capital's first snow — keeping a date with the White Dagoba, scooping up a handful of pure snow to welcome every good fortune",
     'mutianyu-great-wall-snow': 'No work today — enjoying the snow at the Great Wall instead',
+    'zhongshan-park-snow': 'Snow at Zhongshan Park — altar terraces and ancient cypresses dressed in white',
 }
 
 
