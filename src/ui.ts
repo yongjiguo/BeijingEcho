@@ -32,6 +32,7 @@ export interface LandingOptions {
   onStart: () => void;
   onBrowse: () => void;
   onFavorites: () => void;
+  onGallery: () => void;
   insecure: boolean;
 }
 
@@ -75,7 +76,9 @@ export function renderLanding(root: HTMLElement, opts: LandingOptions): void {
   browse.addEventListener('click', opts.onBrowse);
   const favorites = el('button', 'btn btn-secondary rise d6', '★ Favorites');
   favorites.addEventListener('click', opts.onFavorites);
-  screen.append(start, browse, favorites);
+  const gallery = el('button', 'btn btn-secondary rise d6', '❄ 2026 Snow Gallery');
+  gallery.addEventListener('click', opts.onGallery);
+  screen.append(start, browse, favorites, gallery);
 
   screen.append(el('p', 'landing-foot rise d6', '古都 · 回声 · 足下'));
   root.append(screen);

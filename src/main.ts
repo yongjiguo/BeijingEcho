@@ -8,6 +8,7 @@ import { openBrowse, openFavorites, openSpotDetail, isBrowseOpen } from './brows
 import { createTourMap, type TourMapHandle } from './mapview';
 import { initTestMode } from './testmode';
 import { renderLanding, renderListening, renderDenied, renderPlaying, renderRequesting } from './ui';
+import { openGallery } from './gallery';
 import type { DirOctant, SpotsData, Spot } from './types';
 
 const BASE = import.meta.env.BASE_URL;
@@ -163,12 +164,17 @@ const openFavoritesView = (): void => {
   if (spotsData) openFavorites(spotsData, player);
 };
 
+const openGalleryView = (): void => {
+  void openGallery();
+};
+
 // ---- states ----
 function showLanding(): void {
   renderLanding(app, {
     onStart: startTour,
     onBrowse: openBrowseView,
     onFavorites: openFavoritesView,
+    onGallery: openGalleryView,
     insecure: typeof window !== 'undefined' && window.isSecureContext === false,
   });
 }
