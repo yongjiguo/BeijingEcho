@@ -27,10 +27,27 @@ SLUGS: dict[str, tuple[str, str]] = {
     '景山俯瞰故宫雪景': ('jingshan-snow-view', 'Jingshan Overlook: A Snowy Forbidden City'),
     '白塔初雪之约': ('white-dagoba-first-snow', "The White Dagoba's First Snow"),
     '白塔寺看雪': ('miaoying-temple-snow', 'Snow at Miaoying Temple'),
-    '皇上四哥你赢了': ('emperor-yongzheng-you-win', 'Emperor Yongzheng, You Win!'),
     '落雪的故宫变成紫禁城': ('snow-falls-forbidden-city', 'Snow Turns It Back to the Forbidden City'),
     '雍和瑞雪': ('yonghe-temple-snow', 'Yonghe Temple in Auspicious Snow'),
     '雪后的颐和园红墙披素': ('summer-palace-red-walls-snow', 'Red Walls in White: Summer Palace After Snow'),
+}
+
+# 画册合并：源文件夹的图片追加到目标画册末尾（不单独成册）
+MERGES: dict[str, str] = {
+    '皇上四哥你赢了': 'yonghe-temple-snow',
+}
+
+# 手动撰写的完整中文副标题（抖音接口只返回约30字截断文案，故人工补齐）
+SUBTITLE_OVERRIDES: dict[str, str] = {
+    'suzhou-street-first-snow': '北京初雪，雪后的颐和园苏州街美哭了',
+    'summer-palace-red-walls-snow': '雪后的颐和园红墙披素、金瓦覆雪，长廊静谧、昆明湖如镜，古建与雪色相映成画',
+    'jingshan-snow-view': '雪落京城，景山俯瞰故宫绝色雪景，北京的这场雪把北平的浪漫都还给了这座城',
+    'yonghe-temple-snow': '雍和瑞雪，红墙金瓦映白雪',
+    'early-heavy-snow': '“大雪”节气居然提前来了，故宫角楼、北海琼岛、颐和园、天坛一夜银装素裹',
+    'miaoying-temple-snow': '故宫没约上，转来白塔寺看雪，雪落到地面上，没什么人，安静得刚好',
+    'snow-falls-forbidden-city': '落雪的故宫就变回了紫禁城（摄于2026年12月8日）',
+    'heavy-snow-forbidden-city': '2026年12月6日，大雪落下，北京紫禁城一片素白',
+    'white-dagoba-first-snow': '京城初雪，赴白塔初雪之约，揽一捧清雪，纳万般福运',
 }
 
 
@@ -77,12 +94,34 @@ def main() -> None:
         albums.append({
             'slug': slug,
             'title': title_en,
-            'titleZh': clean_title(meta.get('title') or folder),
+            'titleZh': SUBTITLE_OVERRIDES.get(slug, clean_title(meta.get('title') or folder)),
             'cover': cover,
             'count': len(images),
             'images': images,
         })
         print(f'{slug}: {len(images)}张 ← {folder}')
+
+    # 处理合并画册：源文件夹图片接续编号追加到目标画册
+    for folder, target_slug in MERGES.items():
+        dd = SRC / folder
+        album = next((a for a in albums if a['slug'] == target_slug), None)
+        if not dd.is_dir() or album is None:
+            continue
+        album_dir = OUT / target_slug
+        meta = json.loads((dd / 'manifest.json').read_text(encoding='utf-8'))
+        added = 0
+        for f in meta['files']:
+            src_file = dd / f['file']
+            if not src_file.exists():
+                continue
+            album['count'] += 1
+            dest = album_dir / f"{album['count']:02d}.webp"
+            if not dest.exists():
+                compress(src_file, dest)
+            album['images'].append(f'gallery/{target_slug}/{dest.name}')
+            added += 1
+        total_files += added
+        print(f'{folder} → 合并进 {target_slug}：+{added}张（共{album["count"]}张）')
 
     (ROOT / 'content' / 'gallery.json').write_text(
         json.dumps({'albums': albums}, ensure_ascii=False, indent=2) + '\n',

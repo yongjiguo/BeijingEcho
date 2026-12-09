@@ -118,7 +118,8 @@ function showAlbumList(): void {
     const label = el('div', 'gallery-card-label');
     label.append(
       el('p', 'gallery-card-title', album.title),
-      el('p', 'gallery-card-sub', `${album.count} photos`),
+      el('p', 'gallery-card-sub', album.titleZh),
+      el('p', 'gallery-card-count', `${album.count} photos`),
     );
     card.append(img, label);
     card.addEventListener('click', () => openAlbumFromList(album.slug));
@@ -138,7 +139,7 @@ function renderAlbum(root: HTMLElement, album: Album): void {
   const note = el(
     'p',
     'gallery-note',
-    `${album.count} photos · ${album.titleZh}`,
+    `${album.titleZh} · ${album.count} photos`,
   );
 
   const stream = el('div', 'album-stream');
