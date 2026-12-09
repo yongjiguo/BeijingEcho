@@ -7,8 +7,11 @@ import { popularityScore, createPopularityBadge } from './popularity';
 const BASE = import.meta.env.BASE_URL;
 const asset = (p: string) => `${BASE}${p}`;
 const MUSIC_CREDIT = 'Music: Kevin MacLeod, incompetech, CC-BY 4.0';
-/** 原图 images/xxx.jpg → 128px 缩略图 images/thumbs/xxx.webp（列表/缩略条专用，详情主图仍用原图） */
-const thumbOf = (url: string) => url.replace(/^images\//, 'images/thumbs/').replace(/\.(jpe?g|png)$/i, '.webp');
+/** 原图 images/xxx.jpg → 128px 缩略图 images/thumbs/xxx.webp；gallery/<slug>/NN.webp → gallery/thumbs/<slug>/NN.webp */
+const thumbOf = (url: string) =>
+  url.startsWith('gallery/')
+    ? url.replace(/^gallery\//, 'gallery/thumbs/')
+    : url.replace(/^images\//, 'images/thumbs/').replace(/\.(jpe?g|png)$/i, '.webp');
 
 export interface ListItem {
   id: string;
