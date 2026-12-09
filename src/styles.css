@@ -586,12 +586,23 @@ body::before {
   overflow: hidden;
 }
 
-.browse-photo {
-  width: 100%;
+.browse-photo-wrap {
+  overflow: hidden;
   border-radius: 4px;
   margin-bottom: 10px;
   box-shadow: 0 3px 14px rgba(38, 32, 25, 0.14);
   touch-action: pan-y;
+}
+
+.browse-photo-track {
+  display: flex;
+  transition: transform 0.3s ease;
+}
+
+.browse-photo-track img {
+  display: block;
+  width: 100%;
+  flex: 0 0 100%;
 }
 
 .browse-strip {

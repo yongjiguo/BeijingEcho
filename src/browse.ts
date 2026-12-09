@@ -275,12 +275,20 @@ export function renderSpotDetail(
   header.append(backBtn, star);
   screen.append(header);
 
-  // image area: main photo + thumbnail strip when more exist
+  // image area: swipeable photo track + thumbnail strip when more exist
   if (spot.images.length > 0) {
-    const mainImg = el('img', 'browse-photo') as HTMLImageElement;
-    mainImg.src = asset(spot.images[0].url);
-    mainImg.alt = spot.name;
-    screen.append(mainImg);
+    // 轨道式轮播：所有图横排，transform 平移切换，滑动跟手、松手吸附
+    const wrap = el('div', 'browse-photo-wrap');
+    const track = el('div', 'browse-photo-track');
+    for (const image of spot.images) {
+      const img = document.createElement('img');
+      img.src = asset(image.url);
+      img.alt = spot.name;
+      img.loading = 'lazy';
+      track.append(img);
+    }
+    wrap.append(track);
+    screen.append(wrap);
 
     const thumbs: HTMLImageElement[] = [];
     if (spot.images.length > 1) {
@@ -295,33 +303,62 @@ export function renderSpotDetail(
       screen.append(strip);
     }
 
-    // 统一切换：主图 + 缩略条选中态；循环切换（swipe 与点缩略图共用）
+    // 统一切换：轨道平移（带过渡动画）+ 缩略条选中态；循环切换（swipe 与点缩略图共用）
     let imgIndex = 0;
     const setImage = (idx: number): void => {
       imgIndex = (idx + spot.images.length) % spot.images.length;
-      mainImg.src = asset(spot.images[imgIndex].url);
+      track.style.transition = 'transform 0.3s ease';
+      track.style.transform = `translateX(-${imgIndex * 100}%)`;
       thumbs.forEach((t, i) => t.classList.toggle('browse-strip-thumb-on', i === imgIndex));
     };
     thumbs.forEach((t, i) => t.addEventListener('click', () => setImage(i)));
     if (thumbs.length > 0) thumbs[0].classList.add('browse-strip-thumb-on');
 
-    // 主图左右滑动切换（水平位移 >40px 且大于垂直位移才判定为滑动）
+    // 主图左右滑动：touchmove 图片跟手，touchend 按位移吸附到相邻图或回弹
     let sx = 0;
     let sy = 0;
-    mainImg.addEventListener(
+    let dx = 0;
+    let dragging = false;
+    wrap.addEventListener(
       'touchstart',
       (e) => {
+        if (spot.images.length < 2) return;
         sx = e.touches[0].clientX;
         sy = e.touches[0].clientY;
+        dx = 0;
+        dragging = true;
+        track.style.transition = 'none';
       },
       { passive: true },
     );
-    mainImg.addEventListener('touchend', (e) => {
-      if (spot.images.length < 2) return;
-      const dx = e.changedTouches[0].clientX - sx;
-      const dy = e.changedTouches[0].clientY - sy;
-      if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
-      setImage(imgIndex + (dx < 0 ? 1 : -1));
+    wrap.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!dragging) return;
+        dx = e.touches[0].clientX - sx;
+        const dy = e.touches[0].clientY - sy;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          dragging = false; // 垂直手势交给页面滚动
+          setImage(imgIndex);
+          return;
+        }
+        // 边界阻力：首图右滑/尾图左滑仅跟随 35% 位移
+        let offset = dx;
+        if ((imgIndex === 0 && dx > 0) || (imgIndex === spot.images.length - 1 && dx < 0)) {
+          offset = dx * 0.35;
+        }
+        track.style.transform = `translateX(calc(-${imgIndex * 100}% + ${offset}px))`;
+      },
+      { passive: true },
+    );
+    wrap.addEventListener('touchend', () => {
+      if (!dragging) return;
+      dragging = false;
+      const w = wrap.clientWidth || 1;
+      const threshold = Math.min(60, w * 0.2);
+      if (dx < -threshold) setImage(imgIndex + 1);
+      else if (dx > threshold) setImage(imgIndex - 1);
+      else setImage(imgIndex); // 位移不足，回弹
     });
 
     const credits = el('p', 'browse-credits', `${spot.images.map((i) => i.credit).join(' · ')} · ${MUSIC_CREDIT}`);
