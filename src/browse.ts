@@ -39,8 +39,117 @@ let lastViewedSpotId: string | null = null;
 
 /** history.state payload marking our entries — browser Back pops them instead of leaving the site. */
 interface EchoState {
-  echo: 'browse' | 'detail' | 'favorites';
+  echo: 'browse' | 'detail' | 'favorites' | 'lightbox';
   id?: string;
+}
+
+// ---- 全屏图片查看器（lightbox）：独立层，纳入 pushState 栈，Back 只关它 ----
+let lightbox: HTMLElement | null = null;
+let onLightboxIndexChange: ((idx: number) => void) | null = null;
+let lightboxKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+
+function closeLightboxInternal(): void {
+  lightbox?.remove();
+  lightbox = null;
+  onLightboxIndexChange = null;
+  if (lightboxKeyHandler) {
+    window.removeEventListener('keydown', lightboxKeyHandler);
+    lightboxKeyHandler = null;
+  }
+}
+
+export function closeLightbox(): void {
+  if (!lightbox) return;
+  history.back(); // popstate → onPopState 开头无条件清理
+}
+
+function openLightbox(spot: Spot, startIndex: number, syncIndex: (idx: number) => void): void {
+  if (lightbox) return;
+  onLightboxIndexChange = syncIndex;
+  lightbox = el('div', 'lightbox-overlay');
+  const track = el('div', 'lightbox-track');
+  for (const image of spot.images) {
+    const img = document.createElement('img');
+    img.src = asset(image.url);
+    img.alt = spot.name;
+    img.loading = 'lazy';
+    track.append(img);
+  }
+  const close = el('button', 'lightbox-close', '✕');
+  close.setAttribute('aria-label', 'Close full screen');
+  close.addEventListener('click', closeLightbox);
+  const count = el('div', 'lightbox-count');
+  lightbox.append(track, close, count);
+  document.body.appendChild(lightbox);
+
+  let imgIndex = startIndex;
+  const syncCount = (): void => {
+    count.textContent = `${imgIndex + 1} / ${spot.images.length}`;
+  };
+  const goTo = (idx: number, animate = true): void => {
+    imgIndex = (idx + spot.images.length) % spot.images.length;
+    track.style.transition = animate ? 'transform 0.3s ease' : 'none';
+    track.style.transform = `translateX(-${imgIndex * 100}%)`;
+    syncCount();
+    onLightboxIndexChange?.(imgIndex);
+  };
+  goTo(startIndex, false); // 初始定位到当前图（无动画）
+
+  // 跟手滑动 + 松手吸附（与详情页轨道一致）
+  let sx = 0;
+  let sy = 0;
+  let dx = 0;
+  let dragging = false;
+  lightbox.addEventListener(
+    'touchstart',
+    (e) => {
+      if (spot.images.length < 2) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      dx = 0;
+      dragging = true;
+      track.style.transition = 'none';
+    },
+    { passive: true },
+  );
+  lightbox.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!dragging) return;
+      dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        dragging = false;
+        goTo(imgIndex);
+        return;
+      }
+      let offset = dx;
+      if ((imgIndex === 0 && dx > 0) || (imgIndex === spot.images.length - 1 && dx < 0)) {
+        offset = dx * 0.35;
+      }
+      track.style.transform = `translateX(calc(-${imgIndex * 100}% + ${offset}px))`;
+    },
+    { passive: true },
+  );
+  lightbox.addEventListener('touchend', () => {
+    if (!dragging) return;
+    dragging = false;
+    const w = lightbox!.clientWidth || 1;
+    const threshold = Math.min(60, w * 0.2);
+    if (dx < -threshold) goTo(imgIndex + 1);
+    else if (dx > threshold) goTo(imgIndex - 1);
+    else goTo(imgIndex);
+  });
+
+  // 桌面：Esc 关闭，方向键切换
+  lightboxKeyHandler = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') goTo(imgIndex - 1);
+    else if (e.key === 'ArrowRight') goTo(imgIndex + 1);
+  };
+  window.addEventListener('keydown', lightboxKeyHandler);
+
+  history.pushState({ echo: 'lightbox', id: spot.id }, '', `#/browse/${spot.id}`);
 }
 
 export function isBrowseOpen(): boolean {
@@ -62,6 +171,7 @@ export function closeBrowse(): void {
 }
 
 function onPopState(): void {
+  if (lightbox) closeLightboxInternal(); // 任何历史回退都先关闭全屏层
   if (!overlay) {
     window.removeEventListener('popstate', onPopState);
     return;
@@ -314,6 +424,16 @@ export function renderSpotDetail(
     thumbs.forEach((t, i) => t.addEventListener('click', () => setImage(i)));
     if (thumbs.length > 0) thumbs[0].classList.add('browse-strip-thumb-on');
 
+    // 点击大图 → 全屏查看（从当前图开始）；滑动后抑制紧随的 click
+    let suppressClick = false;
+    wrap.addEventListener('click', () => {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      openLightbox(spot, imgIndex, (idx) => setImage(idx));
+    });
+
     // 主图左右滑动：touchmove 图片跟手，touchend 按位移吸附到相邻图或回弹
     let sx = 0;
     let sy = 0;
@@ -337,6 +457,7 @@ export function renderSpotDetail(
         if (!dragging) return;
         dx = e.touches[0].clientX - sx;
         const dy = e.touches[0].clientY - sy;
+        if (Math.abs(dx) > 10) suppressClick = true; // 有明显位移则不触发全屏
         if (Math.abs(dy) > Math.abs(dx)) {
           dragging = false; // 垂直手势交给页面滚动
           setImage(imgIndex);
