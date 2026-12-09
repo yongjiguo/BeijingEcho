@@ -281,19 +281,49 @@ export function renderSpotDetail(
     mainImg.src = asset(spot.images[0].url);
     mainImg.alt = spot.name;
     screen.append(mainImg);
+
+    const thumbs: HTMLImageElement[] = [];
     if (spot.images.length > 1) {
       const strip = el('div', 'browse-strip');
       for (const image of spot.images) {
         const thumb = el('img', 'browse-strip-thumb') as HTMLImageElement;
         thumb.src = asset(thumbOf(image.url));
         thumb.alt = spot.name;
-        thumb.addEventListener('click', () => {
-          mainImg.src = asset(image.url);
-        });
+        thumbs.push(thumb);
         strip.append(thumb);
       }
       screen.append(strip);
     }
+
+    // 统一切换：主图 + 缩略条选中态；循环切换（swipe 与点缩略图共用）
+    let imgIndex = 0;
+    const setImage = (idx: number): void => {
+      imgIndex = (idx + spot.images.length) % spot.images.length;
+      mainImg.src = asset(spot.images[imgIndex].url);
+      thumbs.forEach((t, i) => t.classList.toggle('browse-strip-thumb-on', i === imgIndex));
+    };
+    thumbs.forEach((t, i) => t.addEventListener('click', () => setImage(i)));
+    if (thumbs.length > 0) thumbs[0].classList.add('browse-strip-thumb-on');
+
+    // 主图左右滑动切换（水平位移 >40px 且大于垂直位移才判定为滑动）
+    let sx = 0;
+    let sy = 0;
+    mainImg.addEventListener(
+      'touchstart',
+      (e) => {
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+      },
+      { passive: true },
+    );
+    mainImg.addEventListener('touchend', (e) => {
+      if (spot.images.length < 2) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+      setImage(imgIndex + (dx < 0 ? 1 : -1));
+    });
+
     const credits = el('p', 'browse-credits', `${spot.images.map((i) => i.credit).join(' · ')} · ${MUSIC_CREDIT}`);
     screen.append(credits);
   } else {
