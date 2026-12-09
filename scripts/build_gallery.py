@@ -50,6 +50,19 @@ SUBTITLE_OVERRIDES: dict[str, str] = {
     'white-dagoba-first-snow': '京城初雪，赴白塔初雪之约，揽一捧清雪，纳万般福运',
 }
 
+# 中文副标题的英文翻译（详情页与中文并排展示）
+SUBTITLE_EN: dict[str, str] = {
+    'suzhou-street-first-snow': "Beijing's first snow — Suzhou Street in the Summer Palace turns breathtakingly beautiful",
+    'summer-palace-red-walls-snow': 'After the snowfall, red walls wear white and golden roofs glisten; the Long Corridor lies quiet, Kunming Lake mirrors the sky — ancient architecture and snow form a living painting',
+    'jingshan-snow-view': "Snow falls on the capital; from Jingshan Hill the Forbidden City unfolds in its snowy splendor — this snowfall gives the city back all the romance of old Peiping",
+    'yonghe-temple-snow': 'Auspicious snow at Yonghe Temple — red walls and golden roofs set against the white snow',
+    'early-heavy-snow': "The 'Major Snow' solar term arrived early — the Forbidden City corner towers, Beihai's Jade Island, the Summer Palace and the Temple of Heaven all wrapped in silver overnight",
+    'miaoying-temple-snow': "Couldn't get Forbidden City tickets, so came to see the snow at the White Dagoba Temple — snow on the ground, hardly anyone around, perfectly peaceful",
+    'snow-falls-forbidden-city': 'When snow falls, the Palace Museum becomes the Forbidden City again (shot on Dec 8, 2026)',
+    'heavy-snow-forbidden-city': 'December 6, 2026 — heavy snow fell, and the Forbidden City in Beijing turned a pristine white',
+    'white-dagoba-first-snow': "The capital's first snow — keeping a date with the White Dagoba, scooping up a handful of pure snow to welcome every good fortune",
+}
+
 
 def clean_title(raw: str) -> str:
     """去掉话题标签、表情等，保留主标题中文。"""
@@ -95,6 +108,7 @@ def main() -> None:
             'slug': slug,
             'title': title_en,
             'titleZh': SUBTITLE_OVERRIDES.get(slug, clean_title(meta.get('title') or folder)),
+            'subtitleEn': SUBTITLE_EN.get(slug, ''),
             'cover': cover,
             'count': len(images),
             'images': images,

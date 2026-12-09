@@ -858,6 +858,12 @@ body::before {
   line-height: 1.5;
 }
 
+.gallery-note-en {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--ink);
+}
+
 .gallery-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

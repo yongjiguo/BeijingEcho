@@ -9,6 +9,7 @@ interface Album {
   slug: string;
   title: string;
   titleZh: string;
+  subtitleEn: string;
   cover: string;
   count: number;
   images: string[];
@@ -136,11 +137,11 @@ function renderAlbum(root: HTMLElement, album: Album): void {
   back.setAttribute('aria-label', 'Back to album list');
   back.addEventListener('click', backToList);
   head.append(back, el('h2', 'gallery-title', album.title));
-  const note = el(
-    'p',
-    'gallery-note',
-    `${album.titleZh} · ${album.count} photos`,
-  );
+  const note = el('p', 'gallery-note');
+  if (album.subtitleEn) {
+    note.append(el('span', 'gallery-note-en', album.subtitleEn));
+  }
+  note.append(document.createTextNode(`${album.titleZh} · ${album.count} photos`));
 
   const stream = el('div', 'album-stream');
   album.images.forEach((imgPath, i) => {

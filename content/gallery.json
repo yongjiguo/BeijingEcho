@@ -4,6 +4,7 @@
       "slug": "suzhou-street-first-snow",
       "title": "Suzhou Street in First Snow",
       "titleZh": "北京初雪，雪后的颐和园苏州街美哭了",
+      "subtitleEn": "Beijing's first snow — Suzhou Street in the Summer Palace turns breathtakingly beautiful",
       "cover": "gallery/suzhou-street-first-snow/01.webp",
       "count": 12,
       "images": [
@@ -25,6 +26,7 @@
       "slug": "summer-palace-red-walls-snow",
       "title": "Red Walls in White: Summer Palace After Snow",
       "titleZh": "雪后的颐和园红墙披素、金瓦覆雪，长廊静谧、昆明湖如镜，古建与雪色相映成画",
+      "subtitleEn": "After the snowfall, red walls wear white and golden roofs glisten; the Long Corridor lies quiet, Kunming Lake mirrors the sky — ancient architecture and snow form a living painting",
       "cover": "gallery/summer-palace-red-walls-snow/01.webp",
       "count": 47,
       "images": [
@@ -81,6 +83,7 @@
       "slug": "jingshan-snow-view",
       "title": "Jingshan Overlook: A Snowy Forbidden City",
       "titleZh": "雪落京城，景山俯瞰故宫绝色雪景，北京的这场雪把北平的浪漫都还给了这座城",
+      "subtitleEn": "Snow falls on the capital; from Jingshan Hill the Forbidden City unfolds in its snowy splendor — this snowfall gives the city back all the romance of old Peiping",
       "cover": "gallery/jingshan-snow-view/01.webp",
       "count": 18,
       "images": [
@@ -108,6 +111,7 @@
       "slug": "yonghe-temple-snow",
       "title": "Yonghe Temple in Auspicious Snow",
       "titleZh": "雍和瑞雪，红墙金瓦映白雪",
+      "subtitleEn": "Auspicious snow at Yonghe Temple — red walls and golden roofs set against the white snow",
       "cover": "gallery/yonghe-temple-snow/01.webp",
       "count": 20,
       "images": [
@@ -137,6 +141,7 @@
       "slug": "early-heavy-snow",
       "title": "An Early Heavy Snowfall",
       "titleZh": "“大雪”节气居然提前来了，故宫角楼、北海琼岛、颐和园、天坛一夜银装素裹",
+      "subtitleEn": "The 'Major Snow' solar term arrived early — the Forbidden City corner towers, Beihai's Jade Island, the Summer Palace and the Temple of Heaven all wrapped in silver overnight",
       "cover": "gallery/early-heavy-snow/01.webp",
       "count": 6,
       "images": [
@@ -152,6 +157,7 @@
       "slug": "miaoying-temple-snow",
       "title": "Snow at Miaoying Temple",
       "titleZh": "故宫没约上，转来白塔寺看雪，雪落到地面上，没什么人，安静得刚好",
+      "subtitleEn": "Couldn't get Forbidden City tickets, so came to see the snow at the White Dagoba Temple — snow on the ground, hardly anyone around, perfectly peaceful",
       "cover": "gallery/miaoying-temple-snow/01.webp",
       "count": 5,
       "images": [
@@ -166,6 +172,7 @@
       "slug": "snow-falls-forbidden-city",
       "title": "Snow Turns It Back to the Forbidden City",
       "titleZh": "落雪的故宫就变回了紫禁城（摄于2026年12月8日）",
+      "subtitleEn": "When snow falls, the Palace Museum becomes the Forbidden City again (shot on Dec 8, 2026)",
       "cover": "gallery/snow-falls-forbidden-city/01.webp",
       "count": 20,
       "images": [
@@ -195,6 +202,7 @@
       "slug": "heavy-snow-forbidden-city",
       "title": "The Forbidden City in Heavy Snow",
       "titleZh": "2026年12月6日，大雪落下，北京紫禁城一片素白",
+      "subtitleEn": "December 6, 2026 — heavy snow fell, and the Forbidden City in Beijing turned a pristine white",
       "cover": "gallery/heavy-snow-forbidden-city/01.webp",
       "count": 6,
       "images": [
@@ -210,6 +218,7 @@
       "slug": "white-dagoba-first-snow",
       "title": "The White Dagoba's First Snow",
       "titleZh": "京城初雪，赴白塔初雪之约，揽一捧清雪，纳万般福运",
+      "subtitleEn": "The capital's first snow — keeping a date with the White Dagoba, scooping up a handful of pure snow to welcome every good fortune",
       "cover": "gallery/white-dagoba-first-snow/01.webp",
       "count": 12,
       "images": [
