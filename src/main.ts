@@ -333,8 +333,29 @@ window.addEventListener('popstate', () => {
 });
 
 // ---- boot ----
-void loadSpots();
-showLanding();
+// 按启动 URL 直达对应模块（可分享/收藏的模块级地址）：
+//   /                → 首页（Audio Tour 入口）
+//   /#/browse        → Browse all spots
+//   /#/browse/<id>   → 单个景点详情
+//   /#/favorites     → Favorites
+//   /#/gallery       → 2026 Snow Gallery
+void loadSpots().then(() => {
+  const hash = location.hash;
+  const detailMatch = hash.match(/^#\/browse\/([\w-]+)$/);
+  if (hash === '#/gallery') {
+    openGalleryView();
+  } else if (hash === '#/browse') {
+    openBrowseView();
+  } else if (hash === '#/favorites') {
+    openFavoritesView();
+  } else if (detailMatch && spotsData) {
+    const spot = spotsData.spots.find((s) => s.id === detailMatch[1]);
+    if (spot) openSpotDetail(spotsData, spot, player);
+    else showLanding();
+  } else {
+    showLanding();
+  }
+});
 
 // Debug handle for test mode (Task 8) and manual E2E.
 declare global {
