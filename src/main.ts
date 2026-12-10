@@ -339,24 +339,27 @@ window.addEventListener('popstate', () => {
 //   /#/browse/<id>   → 单个景点详情
 //   /#/favorites     → Favorites
 //   /#/gallery       → 2026 Snow Gallery
-void loadSpots().then(() => {
-  const hash = location.hash;
-  const detailMatch = hash.match(/^#\/browse\/([\w-]+)$/);
-  if (hash === '#/gallery') {
-    showLanding(); // 数据就绪前先显示首页兜底，画廊 overlay 就绪后自动盖上
-    openGalleryView();
-  } else if (hash === '#/browse' && spotsData) {
-    openBrowse(spotsData, player);
-  } else if (hash === '#/favorites' && spotsData) {
-    openFavorites(spotsData, player);
-  } else if (detailMatch && spotsData) {
-    const spot = spotsData.spots.find((s) => s.id === detailMatch[1]);
-    if (spot) openSpotDetail(spotsData, spot, player);
-    else showLanding();
-  } else {
-    showLanding();
-  }
-});
+const bootHash = location.hash;
+if (bootHash === '#/gallery') {
+  // 画廊不依赖景点数据：立即渲染首页兜底并打开（并行拉 gallery.json）
+  showLanding();
+  openGalleryView();
+} else {
+  void loadSpots().then(() => {
+    const detailMatch = bootHash.match(/^#\/browse\/([\w-]+)$/);
+    if (bootHash === '#/browse' && spotsData) {
+      openBrowse(spotsData, player);
+    } else if (bootHash === '#/favorites' && spotsData) {
+      openFavorites(spotsData, player);
+    } else if (detailMatch && spotsData) {
+      const spot = spotsData.spots.find((s) => s.id === detailMatch[1]);
+      if (spot) openSpotDetail(spotsData, spot, player);
+      else showLanding();
+    } else {
+      showLanding();
+    }
+  });
+}
 
 // Debug handle for test mode (Task 8) and manual E2E.
 declare global {
