@@ -32,11 +32,18 @@ SLUGS: dict[str, tuple[str, str]] = {
     '雪后的颐和园红墙披素': ('summer-palace-red-walls-snow', 'Red Walls in White: Summer Palace After Snow'),
     '慕田峪长城赏雪': ('mutianyu-great-wall-snow', 'Snow Day at Mutianyu Great Wall'),
     '中山公园雪景': ('zhongshan-park-snow', 'Zhongshan Park in Snow'),
+    '古北水镇水墨': ('gubei-water-town', 'Gubei Water Town'),
 }
 
 # 画册合并：源文件夹的图片追加到目标画册末尾（不单独成册）
 MERGES: dict[str, str] = {
     '皇上四哥你赢了': 'yonghe-temple-snow',
+    '古北水镇雪后': 'gubei-water-town',
+}
+
+# 构建时旋转（PIL rotate 正值=逆时针）：源素材方向不正的画册在此声明
+ROTATE: dict[str, int] = {
+    '古北水镇水墨': 90,
 }
 
 # 手动撰写的完整中文副标题（抖音接口只返回约30字截断文案，故人工补齐）
@@ -52,6 +59,7 @@ SUBTITLE_OVERRIDES: dict[str, str] = {
     'white-dagoba-first-snow': '京城初雪，赴白塔初雪之约，揽一捧清雪，纳万般福运',
     'mutianyu-great-wall-snow': '今天不上班，今天长城赏雪',
     'zhongshan-park-snow': '中山公园雪景，坛台古柏披银装',
+    'gubei-water-town': '长城脚下的冬日古镇，雪后的古北水镇美成一幅水墨画',
 }
 
 # 中文副标题的英文翻译（详情页与中文并排展示）
@@ -67,6 +75,7 @@ SUBTITLE_EN: dict[str, str] = {
     'white-dagoba-first-snow': "The capital's first snow — keeping a date with the White Dagoba, scooping up a handful of pure snow to welcome every good fortune",
     'mutianyu-great-wall-snow': 'No work today — enjoying the snow at the Great Wall instead',
     'zhongshan-park-snow': 'Snow at Zhongshan Park — altar terraces and ancient cypresses dressed in white',
+    'gubei-water-town': "A winter town at the foot of the Great Wall — after snowfall, Gubei Water Town turns into a living ink painting",
 }
 
 
@@ -77,9 +86,11 @@ def clean_title(raw: str) -> str:
     return main.strip(' 　·.,!?！？')
 
 
-def compress(src: Path, dest: Path) -> None:
+def compress(src: Path, dest: Path, rotate: int = 0) -> None:
     with Image.open(src) as im:
         im = im.convert('RGB')
+        if rotate:
+            im = im.rotate(rotate, expand=True)
         if im.width > MAX_W:
             im = im.resize((MAX_W, round(im.height * MAX_W / im.width)), Image.LANCZOS)
         im.save(dest, 'WEBP', quality=QUALITY, method=6)
@@ -93,6 +104,7 @@ def main() -> None:
         if not dd.is_dir() or folder not in SLUGS:
             continue
         slug, title_en = SLUGS[folder]
+        rotate = ROTATE.get(folder, 0)
         meta = json.loads((dd / 'manifest.json').read_text(encoding='utf-8'))
         album_dir = OUT / slug
         album_dir.mkdir(parents=True, exist_ok=True)
@@ -106,7 +118,7 @@ def main() -> None:
             idx += 1
             dest = album_dir / f'{idx:02d}.webp'
             if not dest.exists():
-                compress(src_file, dest)
+                compress(src_file, dest, rotate)
             images.append(f'gallery/{slug}/{dest.name}')
         total_files += len(images)
         cover = images[0] if images else ''
