@@ -343,11 +343,12 @@ void loadSpots().then(() => {
   const hash = location.hash;
   const detailMatch = hash.match(/^#\/browse\/([\w-]+)$/);
   if (hash === '#/gallery') {
+    showLanding(); // 数据就绪前先显示首页兜底，画廊 overlay 就绪后自动盖上
     openGalleryView();
-  } else if (hash === '#/browse') {
-    openBrowseView();
-  } else if (hash === '#/favorites') {
-    openFavoritesView();
+  } else if (hash === '#/browse' && spotsData) {
+    openBrowse(spotsData, player);
+  } else if (hash === '#/favorites' && spotsData) {
+    openFavorites(spotsData, player);
   } else if (detailMatch && spotsData) {
     const spot = spotsData.spots.find((s) => s.id === detailMatch[1]);
     if (spot) openSpotDetail(spotsData, spot, player);
