@@ -365,6 +365,7 @@ export function renderSpotDetail(
   onBack: () => void,
 ): void {
   container.innerHTML = '';
+  container.scrollTop = 0; // overlay 被复用，必须归零，否则继承列表/上一个详情的滚动位置
   const screen = el('main', 'screen browse-screen');
 
   const header = el('header', 'app-header');
