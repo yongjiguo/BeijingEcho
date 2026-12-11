@@ -943,6 +943,14 @@ body::before {
   line-height: 1.5;
 }
 
+/* 画册页的独立副标题：与图片流同宽（640px 居中列），文字随 16px 内边距对齐 */
+.gallery-overlay > .gallery-note {
+  max-width: 640px;
+  margin: 0 auto 14px;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
 .gallery-note-en {
   display: block;
   margin-bottom: 2px;
