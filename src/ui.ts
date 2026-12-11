@@ -113,7 +113,11 @@ export interface ListeningHandle {
   mapEl: HTMLElement;
 }
 
-export function renderListening(root: HTMLElement, onBrowse: () => void): ListeningHandle {
+export function renderListening(
+  root: HTMLElement,
+  onBrowse: () => void,
+  onClose: () => void,
+): ListeningHandle {
   root.innerHTML = '';
   const screen = el('main', 'screen');
   const header = el('header', 'app-header');
@@ -121,7 +125,10 @@ export function renderListening(root: HTMLElement, onBrowse: () => void): Listen
   brand.append(seal('sm'), document.createTextNode('Beijing Echo'));
   const browseBtn = el('button', 'btn btn-small', 'Browse');
   browseBtn.addEventListener('click', onBrowse);
-  header.append(brand, browseBtn);
+  // 右上角 Close：动态退出导览回首页（复用 history 栈，与浏览器返回键一致）
+  const closeBtn = el('button', 'btn btn-small', '× Close');
+  closeBtn.addEventListener('click', onClose);
+  header.append(brand, browseBtn, closeBtn);
 
   const card = el('section', 'card rise');
   const headline = el('p', 'status-headline', 'Listening — walk near a spot to hear its story');

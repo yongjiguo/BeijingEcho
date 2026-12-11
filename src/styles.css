@@ -901,6 +901,10 @@ body::before {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  max-width: 640px; /* PC 端与其他模块一致：640px 居中列，不铺满全屏 */
+  margin: 0 auto;
+  box-sizing: border-box;
   padding: 14px 16px;
   background: var(--paper);
   border-bottom: 1px solid var(--gold);
@@ -942,6 +946,8 @@ body::before {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+  max-width: 640px; /* PC 端居中列 */
+  margin: 0 auto;
   padding: 0 16px;
 }
 
@@ -1000,7 +1006,7 @@ body::before {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  max-width: 920px;
+  max-width: 640px; /* 与其他模块一致的 640px 居中列 */
   margin: 0 auto;
   padding: 0 16px;
 }

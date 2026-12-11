@@ -180,7 +180,7 @@ function showLanding(): void {
 }
 
 function showListening(): void {
-  listening = renderListening(app, openBrowseView);
+  listening = renderListening(app, openBrowseView, () => history.back());
   tourMap?.destroy(); // release the previous instance before the DOM is replaced
   tourMap = null;
   if (spotsData && listening.mapEl) {
