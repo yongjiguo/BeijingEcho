@@ -946,7 +946,7 @@ body::before {
 /* 画册页的独立副标题：与图片流同宽（640px 居中列），文字随 16px 内边距对齐 */
 .gallery-overlay > .gallery-note {
   max-width: 640px;
-  margin: 0 auto 14px;
+  margin: 12px auto 28px; /* 上与金线、下与首图都拉开距离 */
   padding: 0 16px;
   box-sizing: border-box;
 }
@@ -962,7 +962,7 @@ body::before {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   max-width: 640px; /* PC 端居中列 */
-  margin: 0 auto;
+  margin: 24px auto 0; /* 与头部金线拉开距离 */
   padding: 0 16px;
 }
 
