@@ -106,7 +106,8 @@ function showAlbumList(): void {
   back.addEventListener('click', closeGallery);
   const title = el('h2', 'gallery-title', '2026 Snow Gallery');
   const note = el('p', 'gallery-note', 'Beijing in snow — photo collections from Douyin');
-  head.append(back, title, note);
+  // 标题/副标题靠左，返回按钮放最后由 margin-left:auto 推到行尾（页面右侧）
+  head.append(title, note, back);
 
   const grid = el('div', 'gallery-grid');
   for (const album of cache.albums) {
@@ -136,7 +137,8 @@ function renderAlbum(root: HTMLElement, album: Album): void {
   const back = el('button', 'gallery-close', '←');
   back.setAttribute('aria-label', 'Back to album list');
   back.addEventListener('click', backToList);
-  head.append(back, el('h2', 'gallery-title', album.title));
+  // 标题靠左，返回按钮放最后由 margin-left:auto 推到行尾（页面右侧）
+  head.append(el('h2', 'gallery-title', album.title), back);
   const note = el('p', 'gallery-note');
   if (album.subtitleEn) {
     note.append(el('span', 'gallery-note-en', album.subtitleEn));
