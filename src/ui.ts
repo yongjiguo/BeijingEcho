@@ -128,7 +128,10 @@ export function renderListening(
   // 右上角 Close：动态退出导览回首页（复用 history 栈，与浏览器返回键一致）
   const closeBtn = el('button', 'btn btn-small', '× Close');
   closeBtn.addEventListener('click', onClose);
-  header.append(brand, browseBtn, closeBtn);
+  // Browse 与 Close 包成一组紧挨着靠右（header 是 space-between，散放会被分到两端）
+  const actions = el('div', 'header-actions');
+  actions.append(browseBtn, closeBtn);
+  header.append(brand, actions);
 
   const card = el('section', 'card rise');
   const headline = el('p', 'status-headline', 'Listening — walk near a spot to hear its story');

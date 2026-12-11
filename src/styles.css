@@ -276,6 +276,13 @@ body::before {
   margin-bottom: 18px;
 }
 
+/* header 右侧按钮组：Browse / Close 等紧挨着靠右排列 */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ---------- cards ---------- */
 
 .card {
