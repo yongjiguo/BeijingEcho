@@ -75,8 +75,8 @@ function openLightbox(spot: Spot, startIndex: number, syncIndex: (idx: number) =
     img.loading = 'lazy';
     track.append(img);
   }
-  const close = el('button', 'lightbox-close', '✕');
-  close.setAttribute('aria-label', 'Close full screen');
+  const close = el('button', 'lightbox-close', '←');
+  close.setAttribute('aria-label', 'Back');
   close.addEventListener('click', closeLightbox);
   const count = el('div', 'lightbox-count');
   lightbox.append(track, close, count);
@@ -271,7 +271,7 @@ export function renderBrowseList(
   container.innerHTML = '';
   const screen = el('main', 'screen browse-screen');
   const header = el('header', 'app-header');
-  const closeBtn = el('button', 'btn btn-small', '× Close');
+  const closeBtn = el('button', 'btn btn-small', '← Back');
   closeBtn.addEventListener('click', closeBrowse);
   header.append(el('h1', 'app-title-small', `Beijing Spots (${data.spots.length})`), closeBtn);
   screen.append(header);
@@ -317,7 +317,7 @@ function renderFavoritesList(
   container.innerHTML = '';
   const screen = el('main', 'screen browse-screen');
   const header = el('header', 'app-header');
-  const closeBtn = el('button', 'btn btn-small', '× Close');
+  const closeBtn = el('button', 'btn btn-small', '← Back');
   closeBtn.addEventListener('click', closeBrowse);
   header.append(el('h1', 'app-title-small', `Favorites (${favSpots.length})`), closeBtn);
   screen.append(header);

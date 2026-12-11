@@ -125,10 +125,10 @@ export function renderListening(
   brand.append(seal('sm'), document.createTextNode('Beijing Echo'));
   const browseBtn = el('button', 'btn btn-small', 'Browse');
   browseBtn.addEventListener('click', onBrowse);
-  // 右上角 Close：动态退出导览回首页（复用 history 栈，与浏览器返回键一致）
-  const closeBtn = el('button', 'btn btn-small', '× Close');
+  // 右上角 Back：动态退出导览回首页（复用 history 栈，与浏览器返回键一致）
+  const closeBtn = el('button', 'btn btn-small', '← Back');
   closeBtn.addEventListener('click', onClose);
-  // Browse 与 Close 包成一组紧挨着靠右（header 是 space-between，散放会被分到两端）
+  // Browse 与 Back 包成一组紧挨着靠右（header 是 space-between，散放会被分到两端）
   const actions = el('div', 'header-actions');
   actions.append(browseBtn, closeBtn);
   header.append(brand, actions);

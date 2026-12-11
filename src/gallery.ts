@@ -101,8 +101,8 @@ function showAlbumList(): void {
   if (!overlay || !cache) return;
   overlay.innerHTML = '';
   const head = el('header', 'gallery-head');
-  const back = el('button', 'gallery-close', '✕');
-  back.setAttribute('aria-label', 'Close gallery');
+  const back = el('button', 'gallery-close', '←');
+  back.setAttribute('aria-label', 'Back');
   back.addEventListener('click', closeGallery);
   const title = el('h2', 'gallery-title', '2026 Snow Gallery');
   const note = el('p', 'gallery-note', 'Beijing in snow — photo collections from Douyin');
