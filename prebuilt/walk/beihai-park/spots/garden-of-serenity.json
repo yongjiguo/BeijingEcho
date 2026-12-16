@@ -1,0 +1,12 @@
+{
+ "id": "garden-of-serenity",
+ "scenic_id": "beihai-park",
+ "name_en": "The Garden of Serenity",
+ "name_zh": "静心斋",
+ "order": 8,
+ "lat": 39.931158,
+ "lng": 116.383114,
+ "radius_m": 60.0,
+ "is_must_listen": false,
+ "landmark": "the compact garden of stacked rocks and halls on the north shore"
+}

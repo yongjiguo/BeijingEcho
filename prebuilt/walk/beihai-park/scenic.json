@@ -1,0 +1,231 @@
+{
+ "id": "beihai-park",
+ "name_en": "Beihai Park",
+ "name_zh": "北海公园",
+ "version": "1.0.0-jade-islet",
+ "reviewStatus": "approved",
+ "fence": {
+  "polygon": [
+   [
+    39.933,
+    116.3862
+   ],
+   [
+    39.9325,
+    116.3878
+   ],
+   [
+    39.925,
+    116.389
+   ],
+   [
+    39.9215,
+    116.388
+   ],
+   [
+    39.9203,
+    116.3848
+   ],
+   [
+    39.9205,
+    116.38
+   ],
+   [
+    39.9295,
+    116.3768
+   ],
+   [
+    39.9328,
+    116.3802
+   ]
+  ],
+  "buffer_m": 3000
+ },
+ "map": {
+  "image": "/beihai-park/map.jpg",
+  "calibration": [
+   {
+    "lat": 39.933,
+    "lng": 116.377,
+    "px": [
+     0,
+     0
+    ]
+   },
+   {
+    "lat": 39.92,
+    "lng": 116.388,
+    "px": [
+     2345,
+     3594
+    ]
+   }
+  ]
+ },
+ "spots": [
+  {
+   "id": "introduction",
+   "scenic_id": "beihai-park",
+   "name_en": "Introduction",
+   "name_zh": "园区简介",
+   "order": 1,
+   "lat": 39.9218,
+   "lng": 116.3843,
+   "radius_m": 40.0,
+   "is_must_listen": false,
+   "audio": "/beihai-park/audio/spots/introduction/audio.mp3",
+   "transcript": "Beihai Park is on the west side of Jingshan and the northwest side of the Forbidden City. It is the earliest and most well preserved classical royal garden in the history of China. Let's first learn something about its history. In Beijing, any park or temple may be royal, and Beihai Park is no exception. The construction of this park dates back to the twelfth century. After that, it was continuously expanded by emperors of different dynasties. In the Ming and Qing dynasties, it became a royal forbidden garden. The park is composed of one pond and three islets. One pond refers to Taiye Pond, a commonly used name for lakes in royal gardens in Chinese history. Three islets come from a legend. There are three fairy islets in the East China Sea: Penglai Islet, Yingzhou Islet and Fangzhang Islet. Immortals live on these fairy islets and they have elixir. Since Emperor Wu of the Han dynasty in the second century BC, in order to pray for immortality, most emperors would build one pond and three islets in imperial gardens. Back to Beihai Park: Beihai Lake in the middle of this park is equivalent to Taiye Pond, while the Jade Islet, the Circular City and Xishan Tai Islet symbolize Penglai, Yingzhou and Fangzhang Islets respectively. In Beihai Park, the Jade Islet is the central scenic spot. Surrounded by bushy trees, there are many pavilions, palaces and other buildings on the island, including a lama pagoda — the White Pagoda, which is the landmark of Beihai Park. In addition to the White Pagoda, Yuegu Tower on the island is also worth a visit. The most famous piece there is the Sanxitang Copy Book, collected by Emperor Qianlong of the Qing dynasty, which is a visual feast for calligraphy lovers. The one pond and three islets in today's Beihai Park have their own features. The vast waters are extremely rare in Beijing. Evening is the best time to row a boat and visit the garden, when you can sit near the lake and gossip about pseudo-history with the senior citizens. Okay, let's start visiting now.",
+   "cover": "/beihai-park/audio/spots/introduction/cover.jpg",
+   "duration_sec": null,
+   "landmark": "the park entrance gate on Wenjin Street"
+  },
+  {
+   "id": "circular-city",
+   "scenic_id": "beihai-park",
+   "name_en": "Circular City",
+   "name_zh": "团城",
+   "order": 2,
+   "lat": 39.921877,
+   "lng": 116.382844,
+   "radius_m": 40.0,
+   "is_must_listen": false,
+   "audio": "/beihai-park/audio/spots/circular-city/audio.mp3",
+   "transcript": "Entering from the south gate of Beihai Park, the first spot is the Circular City. It is an independent small garden which symbolizes \"Yingzhou Islet\" of the three fairy islets. Surrounded by a circle of walls, the Circular City is very quaint with an area of more than 4,500 square meters. Today, there are still many treasures in it, such as a jade liquor pot and a Buddha statue made of white jade.\n\nThe white jade Buddha statue is 4.9 feet high and is carved from a piece of white jade. It is white and flawless with rubies and emeralds inlaid in its head and pleats. It is said that this white jade Buddha was collected from Myanmar by a monk named Mingkuan at the end of the 19th century to be dedicated to the Empress Dowager Cixi. There is an obvious knife mark on its left arm, which was left by troops of the Eight-Nation Alliance in 1900. In addition, there is a very bushy Pinus tabuliformis named Zheyinhou that is more than 800 years old here.\n\nAccording to legend, once Emperor Qianlong visited the Circular City in the mid-summer, and his servants placed a table under the tree. Qianlong was very happy with the cool breeze and shade provided by the tree, so he immediately named it \"Zheyinhou\", literally meaning \"Lord of Shade\" in Chinese. Standing on the Circular City and looking north, the White Pagoda on Jade Islet stands out; looking south, Zhongnanhai Park is magnificent; to the east, Jingshan Park can be seen; and the Forbidden City appears in the southeast. The view from each direction is a unique and charming picture.",
+   "cover": "/beihai-park/audio/spots/circular-city/cover.jpg",
+   "duration_sec": null,
+   "landmark": "the walled round city beside the south gate"
+  },
+  {
+   "id": "temple-of-eternal-peace",
+   "scenic_id": "beihai-park",
+   "name_en": "Temple of Eternal Peace",
+   "name_zh": "永安寺",
+   "order": 3,
+   "lat": 39.923002,
+   "lng": 116.383008,
+   "radius_m": 45.0,
+   "is_must_listen": false,
+   "landmark": "the temple gate climbing Jade Islet"
+  },
+  {
+   "id": "pavilion-of-enchanting-scenes",
+   "scenic_id": "beihai-park",
+   "name_en": "The Pavilion of Enchanting Scenes and The Pavilion of Refreshing Mist",
+   "name_zh": "漪澜堂·倚晴楼",
+   "order": 4,
+   "lat": 39.923002,
+   "lng": 116.383008,
+   "radius_m": 45.0,
+   "is_must_listen": false,
+   "landmark": "the waterside halls on the north slope of Jade Islet"
+  },
+  {
+   "id": "yuegu-tower",
+   "scenic_id": "beihai-park",
+   "name_en": "Yuegu Tower",
+   "name_zh": "阅古楼",
+   "order": 5,
+   "lat": 39.924829,
+   "lng": 116.381901,
+   "radius_m": 30.0,
+   "is_must_listen": false,
+   "landmark": "the low gallery on the western shore holding the Sanxitang calligraphy stones"
+  },
+  {
+   "id": "white-pagoda",
+   "scenic_id": "beihai-park",
+   "name_en": "The White Pagoda",
+   "name_zh": "白塔",
+   "order": 6,
+   "lat": 39.924349,
+   "lng": 116.383009,
+   "radius_m": 50.0,
+   "is_must_listen": true,
+   "landmark": "the white Tibetan dagoba crowning Jade Islet"
+  },
+  {
+   "id": "silkworm-god-altar",
+   "scenic_id": "beihai-park",
+   "name_en": "The Silkworm God Altar",
+   "name_zh": "先蚕坛",
+   "order": 7,
+   "lat": 39.930339,
+   "lng": 116.385618,
+   "radius_m": 60.0,
+   "is_must_listen": false,
+   "landmark": "the walled sericulture garden in the northeast corner"
+  },
+  {
+   "id": "garden-of-serenity",
+   "scenic_id": "beihai-park",
+   "name_en": "The Garden of Serenity",
+   "name_zh": "静心斋",
+   "order": 8,
+   "lat": 39.931158,
+   "lng": 116.383114,
+   "radius_m": 60.0,
+   "is_must_listen": false,
+   "landmark": "the compact garden of stacked rocks and halls on the north shore"
+  },
+  {
+   "id": "nine-dragon-screen",
+   "scenic_id": "beihai-park",
+   "name_en": "The Nine-Dragon Screen",
+   "name_zh": "九龙壁",
+   "order": 9,
+   "lat": 39.930468,
+   "lng": 116.381347,
+   "radius_m": 35.0,
+   "is_must_listen": false,
+   "landmark": "the long glazed wall with nine coiling dragons"
+  },
+  {
+   "id": "hall-of-fast-snowfall",
+   "scenic_id": "beihai-park",
+   "name_en": "The Hall of Fast Snowfall",
+   "name_zh": "快雪堂",
+   "order": 10,
+   "lat": 39.929372,
+   "lng": 116.380634,
+   "radius_m": 35.0,
+   "is_must_listen": false,
+   "landmark": "the courtyard of calligraphy steles west of the Nine-Dragon Screen"
+  },
+  {
+   "id": "iron-screen-wall",
+   "scenic_id": "beihai-park",
+   "name_en": "Iron Screen Wall",
+   "name_zh": "铁影壁",
+   "order": 11,
+   "lat": 39.928942,
+   "lng": 116.380361,
+   "radius_m": 25.0,
+   "is_must_listen": false,
+   "landmark": "the dark ancient carved wall in the courtyard"
+  },
+  {
+   "id": "five-dragon-pavilions",
+   "scenic_id": "beihai-park",
+   "name_en": "Five Dragon Pavilions",
+   "name_zh": "五龙亭",
+   "order": 12,
+   "lat": 39.928548,
+   "lng": 116.379786,
+   "radius_m": 50.0,
+   "is_must_listen": false,
+   "landmark": "the row of waterside pavilions stretching into the northwest lake"
+  },
+  {
+   "id": "minor-western-heaven",
+   "scenic_id": "beihai-park",
+   "name_en": "The Minor Western Heaven",
+   "name_zh": "小西天",
+   "order": 13,
+   "lat": 39.928652,
+   "lng": 116.378675,
+   "radius_m": 50.0,
+   "is_must_listen": false,
+   "landmark": "the vast square hall with glazed hills in the northwest corner"
+  }
+ ]
+}

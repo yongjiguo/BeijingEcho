@@ -1,0 +1,12 @@
+{
+ "id": "nine-dragon-screen",
+ "scenic_id": "beihai-park",
+ "name_en": "The Nine-Dragon Screen",
+ "name_zh": "九龙壁",
+ "order": 9,
+ "lat": 39.930468,
+ "lng": 116.381347,
+ "radius_m": 35.0,
+ "is_must_listen": false,
+ "landmark": "the long glazed wall with nine coiling dragons"
+}

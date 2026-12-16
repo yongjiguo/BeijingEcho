@@ -1,0 +1,16 @@
+{
+ "id": "circular-city",
+ "scenic_id": "beihai-park",
+ "name_en": "Circular City",
+ "name_zh": "团城",
+ "order": 2,
+ "lat": 39.921877,
+ "lng": 116.382844,
+ "radius_m": 40.0,
+ "is_must_listen": false,
+ "audio": "/beihai-park/audio/spots/circular-city/audio.mp3",
+ "transcript": "Entering from the south gate of Beihai Park, the first spot is the Circular City. It is an independent small garden which symbolizes \"Yingzhou Islet\" of the three fairy islets. Surrounded by a circle of walls, the Circular City is very quaint with an area of more than 4,500 square meters. Today, there are still many treasures in it, such as a jade liquor pot and a Buddha statue made of white jade.\n\nThe white jade Buddha statue is 4.9 feet high and is carved from a piece of white jade. It is white and flawless with rubies and emeralds inlaid in its head and pleats. It is said that this white jade Buddha was collected from Myanmar by a monk named Mingkuan at the end of the 19th century to be dedicated to the Empress Dowager Cixi. There is an obvious knife mark on its left arm, which was left by troops of the Eight-Nation Alliance in 1900. In addition, there is a very bushy Pinus tabuliformis named Zheyinhou that is more than 800 years old here.\n\nAccording to legend, once Emperor Qianlong visited the Circular City in the mid-summer, and his servants placed a table under the tree. Qianlong was very happy with the cool breeze and shade provided by the tree, so he immediately named it \"Zheyinhou\", literally meaning \"Lord of Shade\" in Chinese. Standing on the Circular City and looking north, the White Pagoda on Jade Islet stands out; looking south, Zhongnanhai Park is magnificent; to the east, Jingshan Park can be seen; and the Forbidden City appears in the southeast. The view from each direction is a unique and charming picture.",
+ "cover": "/beihai-park/audio/spots/circular-city/cover.jpg",
+ "duration_sec": null,
+ "landmark": "the walled round city beside the south gate"
+}

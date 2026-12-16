@@ -1,0 +1,12 @@
+{
+ "id": "iron-screen-wall",
+ "scenic_id": "beihai-park",
+ "name_en": "Iron Screen Wall",
+ "name_zh": "铁影壁",
+ "order": 11,
+ "lat": 39.928942,
+ "lng": 116.380361,
+ "radius_m": 25.0,
+ "is_must_listen": false,
+ "landmark": "the dark ancient carved wall in the courtyard"
+}

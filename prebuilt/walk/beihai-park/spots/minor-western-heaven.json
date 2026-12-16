@@ -1,0 +1,12 @@
+{
+ "id": "minor-western-heaven",
+ "scenic_id": "beihai-park",
+ "name_en": "The Minor Western Heaven",
+ "name_zh": "小西天",
+ "order": 13,
+ "lat": 39.928652,
+ "lng": 116.378675,
+ "radius_m": 50.0,
+ "is_must_listen": false,
+ "landmark": "the vast square hall with glazed hills in the northwest corner"
+}

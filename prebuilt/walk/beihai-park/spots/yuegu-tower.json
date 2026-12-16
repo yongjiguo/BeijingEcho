@@ -1,0 +1,12 @@
+{
+ "id": "yuegu-tower",
+ "scenic_id": "beihai-park",
+ "name_en": "Yuegu Tower",
+ "name_zh": "阅古楼",
+ "order": 5,
+ "lat": 39.924829,
+ "lng": 116.381901,
+ "radius_m": 30.0,
+ "is_must_listen": false,
+ "landmark": "the low gallery on the western shore holding the Sanxitang calligraphy stones"
+}

@@ -1,0 +1,12 @@
+{
+ "id": "white-pagoda",
+ "scenic_id": "beihai-park",
+ "name_en": "The White Pagoda",
+ "name_zh": "白塔",
+ "order": 6,
+ "lat": 39.924349,
+ "lng": 116.383009,
+ "radius_m": 50.0,
+ "is_must_listen": true,
+ "landmark": "the white Tibetan dagoba crowning Jade Islet"
+}

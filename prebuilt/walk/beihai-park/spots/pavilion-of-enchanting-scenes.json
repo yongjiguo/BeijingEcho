@@ -1,0 +1,12 @@
+{
+ "id": "pavilion-of-enchanting-scenes",
+ "scenic_id": "beihai-park",
+ "name_en": "The Pavilion of Enchanting Scenes and The Pavilion of Refreshing Mist",
+ "name_zh": "漪澜堂·倚晴楼",
+ "order": 4,
+ "lat": 39.923002,
+ "lng": 116.383008,
+ "radius_m": 45.0,
+ "is_must_listen": false,
+ "landmark": "the waterside halls on the north slope of Jade Islet"
+}

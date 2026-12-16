@@ -1,0 +1,12 @@
+{
+ "id": "temple-of-eternal-peace",
+ "scenic_id": "beihai-park",
+ "name_en": "Temple of Eternal Peace",
+ "name_zh": "永安寺",
+ "order": 3,
+ "lat": 39.923002,
+ "lng": 116.383008,
+ "radius_m": 45.0,
+ "is_must_listen": false,
+ "landmark": "the temple gate climbing Jade Islet"
+}

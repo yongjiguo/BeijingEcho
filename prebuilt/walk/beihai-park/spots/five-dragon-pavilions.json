@@ -1,0 +1,12 @@
+{
+ "id": "five-dragon-pavilions",
+ "scenic_id": "beihai-park",
+ "name_en": "Five Dragon Pavilions",
+ "name_zh": "五龙亭",
+ "order": 12,
+ "lat": 39.928548,
+ "lng": 116.379786,
+ "radius_m": 50.0,
+ "is_must_listen": false,
+ "landmark": "the row of waterside pavilions stretching into the northwest lake"
+}

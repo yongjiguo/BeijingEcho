@@ -1,0 +1,12 @@
+{
+ "id": "silkworm-god-altar",
+ "scenic_id": "beihai-park",
+ "name_en": "The Silkworm God Altar",
+ "name_zh": "先蚕坛",
+ "order": 7,
+ "lat": 39.930339,
+ "lng": 116.385618,
+ "radius_m": 60.0,
+ "is_must_listen": false,
+ "landmark": "the walled sericulture garden in the northeast corner"
+}

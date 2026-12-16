@@ -1,0 +1,12 @@
+{
+ "id": "hall-of-fast-snowfall",
+ "scenic_id": "beihai-park",
+ "name_en": "The Hall of Fast Snowfall",
+ "name_zh": "快雪堂",
+ "order": 10,
+ "lat": 39.929372,
+ "lng": 116.380634,
+ "radius_m": 35.0,
+ "is_must_listen": false,
+ "landmark": "the courtyard of calligraphy steles west of the Nine-Dragon Screen"
+}
