@@ -15,7 +15,8 @@ var e=Object.create,t=Object.defineProperty,n=Object.getOwnPropertyDescriptor,r=
       </button>${e.ready?`<button class="pack-dl" data-pack="${e.id}"><span class="pack-t">Checking local pack…</span></button>`:``}</div>`).join(``)}
     </div>
     <button class="btn-primary" id="start-tour" ${i?``:`disabled`}>START AUDIO TOUR</button>
-    <div class="assurance"><b>No account.</b> No fees. No sign-up. Just walk.</div>`;let a=t.find(e=>e.ready)?.id??null,o=r.querySelector(`#start-tour`);return r.querySelectorAll(`.scenic-card`).forEach(e=>{e.addEventListener(`click`,()=>{let n=e.dataset.scenic;t.find(e=>e.id===n)?.ready&&(a=n,r.querySelectorAll(`.scenic-card`).forEach(e=>e.classList.remove(`on`)),e.classList.add(`on`),o.disabled=!1)})}),o.addEventListener(`click`,()=>{a&&n(a)}),r}function m(e,t){let n=f(e,`home`),r=t.spots.filter(e=>e.is_must_listen).length;return n.innerHTML=`
+    <div class="assurance"><b>No account.</b> No fees. No sign-up. Just walk.</div>
+    <button class="back-home" id="back-home">← Back to Beijing Echo · 返回主页</button>`;let a=t.find(e=>e.ready)?.id??null,o=r.querySelector(`#start-tour`);return r.querySelectorAll(`.scenic-card`).forEach(e=>{e.addEventListener(`click`,()=>{let n=e.dataset.scenic;t.find(e=>e.id===n)?.ready&&(a=n,r.querySelectorAll(`.scenic-card`).forEach(e=>e.classList.remove(`on`)),e.classList.add(`on`),o.disabled=!1)})}),o.addEventListener(`click`,()=>{a&&n(a)}),r.querySelector(`#back-home`).addEventListener(`click`,()=>{location.href=`/`}),r}function m(e,t){let n=f(e,`home`),r=t.spots.filter(e=>e.is_must_listen).length;return n.innerHTML=`
     <div class="appbar">
       <button class="back" id="btn-back" aria-label="Back to scenic list">‹</button>
       <div class="bar-title">
