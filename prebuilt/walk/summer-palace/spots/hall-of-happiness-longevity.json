@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-happiness-longevity",
+  "scenic_id": "summer-palace",
+  "name_en": "Hall of Happiness and Longevity",
+  "name_zh": "乐寿堂",
+  "order": 3,
+  "lat": 40.0025,
+  "lng": 116.411,
+  "radius_m": 25.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/hall-of-happiness-longevity/audio.mp3",
+  "duration_sec": null,
+  "transcript": "This lakeside hall was home to the most powerful woman in China: the Empress Dowager Cixi lived here during her garden seasons, close to the water and far from the city's formality. In the forecourt stand three bronze figures — a stag, a crane, and paired vases. They are not decoration but a sentence, spoken in rebus: stag and crane for longevity, vases for peace — harmony and peace before your eyes. The hall sits exactly where the court quarter meets the lake, so every errand, visitor, and ceremony passed its gates. Behind it begins the long painted corridor westward along the shore. Walk toward the water, and follow the gallery of ten thousand pictures.",
+  "landmark": "the lakeside residence hall with the bronze animals",
+  "cover": "/summer-palace/audio/spots/hall-of-happiness-longevity/cover.jpg"
+}

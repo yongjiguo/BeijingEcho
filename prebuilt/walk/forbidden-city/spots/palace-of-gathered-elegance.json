@@ -1,0 +1,16 @@
+{
+  "id": "palace-of-gathered-elegance",
+  "scenic_id": "forbidden-city",
+  "name_en": "Palace of Gathered Elegance",
+  "name_zh": "储秀宫",
+  "order": 7,
+  "lat": 39.9177,
+  "lng": 116.3956,
+  "radius_m": 30.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/palace-of-gathered-elegance/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The courtyards around you are the Western Palaces, home of the imperial consorts. This one, the Palace of Gathered Elegance, carries the strongest story. In eighteen fifty-two, a seventeen-year-old girl entered the Forbidden City as a minor concubine and was assigned these rooms. She bore the future Tongzhi Emperor while living in this quarter. From this courtyard she rose to rule China for nearly half a century — the Empress Dowager Cixi. For her fiftieth birthday, in eighteen eighty-four, the palace was rebuilt. The bill: some six hundred thirty thousand taels of silver — a staggering sum for one residence. The rooms keep that birthday arrangement today. Look for the empty scent vessels by the tables; they were used to fumigate the halls. What began as one wing among the consorts' quarters ended as a monument to one person's power. Now walk back east to the Gate of Heavenly Purity, where the Qing emperors held court.",
+  "landmark": "the consort's palace rebuilt for Cixi's birthday",
+  "cover": "/forbidden-city/audio/spots/palace-of-gathered-elegance/cover.jpg"
+}

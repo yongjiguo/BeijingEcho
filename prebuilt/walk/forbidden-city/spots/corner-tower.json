@@ -1,0 +1,16 @@
+{
+  "id": "corner-tower",
+  "scenic_id": "forbidden-city",
+  "name_en": "Corner Tower",
+  "name_zh": "角楼",
+  "order": 15,
+  "lat": 39.9222,
+  "lng": 116.3905,
+  "radius_m": 40.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/corner-tower/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Look along the wall to the west — the Corner Tower balances on the corner of the rampart. Built in fourteen twenty as part of the palace's defense, it rises to a gilded finial. From the base of the wall that is twenty-seven and a half meters. Its roof is the wonder: many hip-and-gable sections assembled into one cross-shaped tower. Folk tradition rounds off the tangle as nine beams, eighteen columns, and seventy-two ridges — a saying that only gestures at the real complexity. Once a watch post, it now guards something lighter: it is the most photographed silhouette in Beijing, mirrored in the moat at sunset. When you leave by the north gate, look back — the tower will be behind you, holding the corner it has held for six hundred years.",
+  "landmark": "the cross-shaped tower on the northwest corner",
+  "cover": "/forbidden-city/audio/spots/corner-tower/cover.jpg"
+}

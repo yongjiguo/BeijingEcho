@@ -1,0 +1,16 @@
+{
+  "id": "south-lake-island",
+  "scenic_id": "summer-palace",
+  "name_en": "South Lake Island",
+  "name_zh": "南湖岛",
+  "order": 13,
+  "lat": 39.9938,
+  "lng": 116.4085,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/south-lake-island/audio.mp3",
+  "duration_sec": null,
+  "transcript": "South Lake Island sits at the southern end of the great bridge — one of the three isles of the lake, and part of the oldest idea in Chinese garden design: one pool, three mountains. The scheme copies the myth of the immortals living on islands in the eastern sea; emperors reproduced it in their ponds for two thousand years, and this lake keeps it with its three islands — this one, the Mirrored-Pavilion isle, and the Algae-View Hall isle farther west. Temples and pavilions crowd the island's small circle, and from its shore the east dike, the tower, and the hill line up across the water like a painted scroll unrolled. Return north across the bridge — and stop at the bronze figure watching the water beside the dike.",
+  "landmark": "the island at the bridge's southern end",
+  "cover": "/summer-palace/audio/spots/south-lake-island/cover.jpg"
+}

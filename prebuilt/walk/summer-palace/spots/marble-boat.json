@@ -1,0 +1,16 @@
+{
+  "id": "marble-boat",
+  "scenic_id": "summer-palace",
+  "name_en": "Marble Boat (Boat of Purity and Ease)",
+  "name_zh": "石舫（清晏舫）",
+  "order": 8,
+  "lat": 40.0037,
+  "lng": 116.398,
+  "radius_m": 25.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/marble-boat/audio.mp3",
+  "duration_sec": null,
+  "transcript": "At the west end of the Long Corridor, a ship is moored that will never sail: the Marble Boat, thirty-six meters of stone carved into a vessel, its name meaning calm waters across the land. A Ming temple once kept a fish-release platform here; the Qianlong Emperor turned the platform into a boat, and the dowager later gave its cabin its western dress — the only western-styled building in the garden, with colored-glass windows and brick ornament. Look beneath the rail: four hollow columns run from the roof through the hull, and on rainy days the water travels down them and out of four dragon heads into the lake — the ship drains itself like a living vessel. It has floated at this mooring for centuries. Now follow the shore north, up the back of the hill.",
+  "landmark": "the stone ship at the west end of the corridor",
+  "cover": "/summer-palace/audio/spots/marble-boat/cover.jpg"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-central-harmony",
+  "scenic_id": "forbidden-city",
+  "name_en": "Hall of Central Harmony",
+  "name_zh": "中和殿",
+  "order": 4,
+  "lat": 39.9172,
+  "lng": 116.3972,
+  "radius_m": 30.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/hall-of-central-harmony/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The small square hall ahead is the Hall of Central Harmony — easily walked past, and once the easiest to overlook of the three great halls. Its plan is a simple square, three bays each way, capped by a gilded bronze finial on a single-eaved pointed roof. The name comes from the Doctrine of the Mean: centrality as the root of the world, harmony as its way. This was the emperor's green room. Before a grand ceremony in the Hall of Supreme Harmony, he rested here and received his attendants. Before sacrificing at the altars of Heaven and Earth, he reviewed the ritual texts in this hall. And before the imperial plowing ceremony, he personally inspected seeds and farming tools. The two larger halls carry the ceremony; this one holds the preparation. Continue north to the Hall of Preserving Harmony, last of the three.",
+  "landmark": "the small square hall with the gilded finial",
+  "cover": "/forbidden-city/audio/spots/hall-of-central-harmony/cover.jpg"
+}

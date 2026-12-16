@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-union",
+  "scenic_id": "forbidden-city",
+  "name_en": "Hall of Union",
+  "name_zh": "交泰殿",
+  "order": 10,
+  "lat": 39.9196,
+  "lng": 116.3972,
+  "radius_m": 25.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/hall-of-union/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The Hall of Union is small — a single square room under a gilded finial. It is a quieter cousin of the Hall of Central Harmony you saw earlier. But what it stores matters. The Qianlong Emperor fixed the empire's seals at twenty-five, sorting out the chaotic collection left by his forebears. In seventeen forty-eight, the complete set was stored here. They ratified edicts, treaties, and appointments — the physical signature of imperial authority. Above the throne hangs the Kangxi Emperor's board reading wu wei — action through non-action. On the western side stands the great chiming clock that set the official time for the entire palace. On the eastern side, an ancient water clock. Exit north — the last hall of the Inner Court, the Palace of Earthly Tranquility, waits ahead.",
+  "landmark": "the small square hall that stores the imperial seals",
+  "cover": "/forbidden-city/audio/spots/hall-of-union/cover.jpg"
+}

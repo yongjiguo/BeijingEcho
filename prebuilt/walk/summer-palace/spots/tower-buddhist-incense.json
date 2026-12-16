@@ -1,0 +1,16 @@
+{
+  "id": "tower-buddhist-incense",
+  "scenic_id": "summer-palace",
+  "name_en": "Tower of Buddhist Incense",
+  "name_zh": "佛香阁",
+  "order": 6,
+  "lat": 40.0054,
+  "lng": 116.4055,
+  "radius_m": 35.0,
+  "is_must_listen": true,
+  "audio": "/summer-palace/audio/spots/tower-buddhist-incense/audio.mp3",
+  "duration_sec": null,
+  "transcript": "This is the Tower of Buddhist Incense — eight faces, three stories, four tiers of eaves, forty-one meters on a high stone base: the visual center of the entire garden, and the first thing you saw from across the lake. Eight great columns of iron wood run its full height. The first tower burned in eighteen sixty, when Anglo-French forces sacked the gardens; the dowager rebuilt it between eighteen ninety-one and ninety-four for some seven hundred eighty thousand taels of silver — the costliest work of the restoration — and enshrined the Buddha of Welcome within. From the balconies, the whole design reveals itself: lake, dike, islands, and the long corridor stitched along the shore. Descend the west slope toward the water, where a stone ship waits at the corridor's end.",
+  "landmark": "the eight-sided tower on the hill",
+  "cover": "/summer-palace/audio/spots/tower-buddhist-incense/cover.jpg"
+}

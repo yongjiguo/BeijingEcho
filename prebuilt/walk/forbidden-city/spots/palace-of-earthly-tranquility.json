@@ -1,0 +1,16 @@
+{
+  "id": "palace-of-earthly-tranquility",
+  "scenic_id": "forbidden-city",
+  "name_en": "Palace of Earthly Tranquility",
+  "name_zh": "坤宁宫",
+  "order": 11,
+  "lat": 39.9203,
+  "lng": 116.3972,
+  "radius_m": 25.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/palace-of-earthly-tranquility/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The Palace of Earthly Tranquility closes the Inner Court's axis. Its story took a strange turn. Built as the empress's residence, it was rebuilt in sixteen fifty-five on the Manchu pattern of the palace in Shenyang. Notice the doorway opens on the east side, not the center — a Manchu touch, kept from the Shenyang design. The western section became the shamanic hall, where Manchu rites were performed daily; the eastern chamber kept a sweeter role — the imperial bridal chamber. Three young emperors, Kangxi, Tongzhi, and Guangxu, each spent their wedding night in this small room. Steady, dynastic business at one end; wedding candles at the other. Beyond this hall the axis opens into the Imperial Garden — pine shade, ancient cypresses, and a twisting rockery hill to end your central walk.",
+  "landmark": "the hall with the east-facing door and wedding chamber",
+  "cover": "/forbidden-city/audio/spots/palace-of-earthly-tranquility/cover.jpg"
+}

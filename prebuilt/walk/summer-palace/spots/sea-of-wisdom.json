@@ -1,0 +1,16 @@
+{
+  "id": "sea-of-wisdom",
+  "scenic_id": "summer-palace",
+  "name_en": "Sea of Wisdom",
+  "name_zh": "智慧海",
+  "order": 7,
+  "lat": 40.0066,
+  "lng": 116.4055,
+  "radius_m": 20.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/sea-of-wisdom/audio.mp3",
+  "duration_sec": null,
+  "transcript": "At the very top of the hill stands the Sea of Wisdom — the highest building on the axis, above the Tower of Buddhist Incense. It is a hall of brick and stone built without a single wooden beam, which is why people call it the Beamless Hall — and why it survived the fire of eighteen sixty that destroyed the timber halls below it. The outside walls carry rows upon rows of glazed buddha figures, small golden tiles of the seated Buddha stacked like shelves, from which the hall takes its name. Step inside for a moment: the vaults are quiet, and the lake windows look south. This is the end of the ascending axis — from the water's archway to this summit in one line of buildings. Walk down the western slope toward the shore.",
+  "landmark": "the brick hall at the very top of the hill",
+  "cover": "/summer-palace/audio/spots/sea-of-wisdom/cover.jpg"
+}

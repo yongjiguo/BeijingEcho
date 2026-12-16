@@ -1,0 +1,16 @@
+{
+  "id": "divine-music-administration",
+  "scenic_id": "temple-of-heaven",
+  "name_en": "Divine Music Administration",
+  "name_zh": "神乐署",
+  "order": 9,
+  "lat": 39.8778,
+  "lng": 116.399,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "audio": "/temple-of-heaven/audio/spots/divine-music-administration/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The compound ahead is the Divine Music Administration — the temple's conservatory. In Ming and Qing times, several hundred musicians and dancers lived and trained here, rehearsing the rites of Heaven: the bells, chimes, flutes, and the formal dances that accompanied sacrifice. The music was not decoration; every note was fixed by ritual law, played by scholars and supervised by court officials. The compound survived the centuries and now houses a small museum of sacrificial music — on quiet days you may catch rehearsal sounds drifting over the walls. From here the park spreads west and south into woods; the axis you have walked — altar, vault, bridge, prayer hall — is the oldest continuous idea in Beijing: a city aligned with Heaven.",
+  "landmark": "the western compound of ritual music",
+  "cover": "/temple-of-heaven/audio/spots/divine-music-administration/cover.jpg"
+}

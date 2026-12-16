@@ -1,0 +1,16 @@
+{
+  "id": "suzhou-street",
+  "scenic_id": "summer-palace",
+  "name_en": "Suzhou Street",
+  "name_zh": "苏州街",
+  "order": 9,
+  "lat": 40.0078,
+  "lng": 116.399,
+  "radius_m": 30.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/suzhou-street/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Behind Longevity Hill lies a street that should not exist inside a royal garden: Suzhou Street, a canal-side market copying the riverside towns of Suzhou, shops shouldered together along a narrow stream. It was built for one family — the court could stroll a merchants' quarter without leaving home, and during imperial visits the shops were staffed by eunuchs and clerks in costume, hawking and bargaining for the emperor's amusement. Fire took the street in eighteen sixty with the rest of the back hill; it was rebuilt in the nineteen eighties from the old plans, and today it sells crafts in the old style, on the water as before. Cross the canal and climb through the trees — the hill path returns you to the tower above.",
+  "landmark": "the canal-side market behind the hill",
+  "cover": "/summer-palace/audio/spots/suzhou-street/cover.jpg"
+}

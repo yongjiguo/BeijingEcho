@@ -1,0 +1,16 @@
+{
+  "id": "longevity-hill",
+  "scenic_id": "summer-palace",
+  "name_en": "Longevity Hill",
+  "name_zh": "万寿山",
+  "order": 10,
+  "lat": 40.0058,
+  "lng": 116.404,
+  "radius_m": 50.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/longevity-hill/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The hill under you is Longevity Hill — fifty-eight point six meters of rock and history, an outlier of the Yanshan range. Its shape is partly artificial: when the lake was dug out, the excavated earth was carried up and raised this slope, so the water and the hill made each other. The front face carries the great axis — the birthday halls and the tower you have climbed; pavilions and terraces thread the slopes on either side. The back hill keeps a different temper: darker paths, the canal market, and traces of Tibetan-style buildings among the trees. From the ridge you can read the whole plan of the garden at a glance — hill, axis, corridor, and lake in one composition. Descend toward the lake's east shore, where the great bridge waits.",
+  "landmark": "the hill the whole garden climbs",
+  "cover": "/summer-palace/audio/spots/longevity-hill/cover.jpg"
+}

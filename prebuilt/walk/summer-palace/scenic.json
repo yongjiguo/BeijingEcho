@@ -1,0 +1,333 @@
+{
+  "id": "summer-palace",
+  "name_en": "Summer Palace",
+  "name_zh": "颐和园",
+  "version": "1.0.0-bronze-ox",
+  "reviewStatus": "approved",
+  "fence": {
+    "polygon": [
+      [
+        40.0085,
+        116.394
+      ],
+      [
+        40.0085,
+        116.418
+      ],
+      [
+        40.004,
+        116.42
+      ],
+      [
+        39.999,
+        116.418
+      ],
+      [
+        39.9925,
+        116.415
+      ],
+      [
+        39.991,
+        116.41
+      ],
+      [
+        39.993,
+        116.405
+      ],
+      [
+        39.9995,
+        116.403
+      ],
+      [
+        40.003,
+        116.395
+      ]
+    ],
+    "buffer_m": 3000
+  },
+  "spots": [
+    {
+      "id": "hall-of-benevolence-longevity",
+      "scenic_id": "summer-palace",
+      "name_en": "Hall of Benevolence and Longevity",
+      "name_zh": "仁寿殿",
+      "order": 1,
+      "lat": 39.9998,
+      "lng": 116.4147,
+      "radius_m": 30.0,
+      "is_must_listen": true,
+      "audio": "/summer-palace/audio/spots/hall-of-benevolence-longevity/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Inside the East Palace Gate, this is the Hall of Benevolence and Longevity — the garden's throne room. When the court stayed here, business moved with it: audiences, decrees, and receptions happened under this roof, just as in the palaces of the city. Notice how the ground in front is broad and plain — courtiers knelt here in ranks on audience mornings. The rest of the garden was built for pleasure, but this hall was built for power, and it stands guard at the entrance like a reminder: even a garden had a government. From here the visiting route runs through the theatre garden and the residence halls toward the lake — the private world behind the public room. Walk east and north, toward the theatre in its own walled garden.",
+      "landmark": "the first great hall inside the East Palace Gate",
+      "cover": "/summer-palace/audio/spots/hall-of-benevolence-longevity/cover.jpg"
+    },
+    {
+      "id": "garden-of-virtue-harmony",
+      "scenic_id": "summer-palace",
+      "name_en": "Garden of Virtue and Harmony",
+      "name_zh": "德和园",
+      "order": 2,
+      "lat": 40.0005,
+      "lng": 116.4163,
+      "radius_m": 25.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/garden-of-virtue-harmony/audio.mp3",
+      "duration_sec": null,
+      "transcript": "This walled garden hides the greatest stage of the empire: the Garden of Virtue and Harmony, home of the court opera. Its theatre is the largest and best-preserved traditional stage in China, and it was engineered like an instrument. The stage stacks three tiers — scenes played in the sky above, on the earth of the main boards, and from the level below — while wells and pulleys under the floor lifted actors, props, and water effects into view. Opera was the dowager's passion; performances here could run for days, with the audience seated across the courtyard under canopies. Stand on the viewing side and look up: the top tier was reserved for celestial characters descending on wires. Then continue west, toward the lakeside residence halls.",
+      "landmark": "the great three-tier theatre",
+      "cover": "/summer-palace/audio/spots/garden-of-virtue-harmony/cover.jpg"
+    },
+    {
+      "id": "hall-of-happiness-longevity",
+      "scenic_id": "summer-palace",
+      "name_en": "Hall of Happiness and Longevity",
+      "name_zh": "乐寿堂",
+      "order": 3,
+      "lat": 40.0025,
+      "lng": 116.411,
+      "radius_m": 25.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/hall-of-happiness-longevity/audio.mp3",
+      "duration_sec": null,
+      "transcript": "This lakeside hall was home to the most powerful woman in China: the Empress Dowager Cixi lived here during her garden seasons, close to the water and far from the city's formality. In the forecourt stand three bronze figures — a stag, a crane, and paired vases. They are not decoration but a sentence, spoken in rebus: stag and crane for longevity, vases for peace — harmony and peace before your eyes. The hall sits exactly where the court quarter meets the lake, so every errand, visitor, and ceremony passed its gates. Behind it begins the long painted corridor westward along the shore. Walk toward the water, and follow the gallery of ten thousand pictures.",
+      "landmark": "the lakeside residence hall with the bronze animals",
+      "cover": "/summer-palace/audio/spots/hall-of-happiness-longevity/cover.jpg"
+    },
+    {
+      "id": "long-corridor-summer-palace",
+      "scenic_id": "summer-palace",
+      "name_en": "Long Corridor",
+      "name_zh": "长廊",
+      "order": 4,
+      "lat": 40.0032,
+      "lng": 116.408,
+      "radius_m": 60.0,
+      "is_must_listen": true,
+      "audio": "/summer-palace/audio/spots/long-corridor-summer-palace/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The walkway you have entered is the Long Corridor — seven hundred twenty-eight meters of roofed gallery along the north shore of Kunming Lake, two hundred seventy-three bays from end to end. On its beams paint more than fourteen thousand pictures: landscapes, flowers and birds, and scenes from the classical novels every visitor once knew by heart. It is often called the longest painted gallery on earth. But the original purpose was weather — the court strolling beside the lake without sun or snow, from the residence halls at the east end to the Marble Boat at the west. Walk it slowly; the lake appears and disappears between the posts, framed like the paintings overhead. Ahead the ground rises toward the great ascending axis of the hill.",
+      "landmark": "the painted walkway along the north lake shore",
+      "cover": "/summer-palace/audio/spots/long-corridor-summer-palace/cover.jpg"
+    },
+    {
+      "id": "hall-of-dispelling-clouds",
+      "scenic_id": "summer-palace",
+      "name_en": "Hall of Dispelling Clouds",
+      "name_zh": "排云殿",
+      "order": 5,
+      "lat": 40.0037,
+      "lng": 116.4055,
+      "radius_m": 30.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/hall-of-dispelling-clouds/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Below you rise the terraces of the Hall of Dispelling Clouds — the garden's ceremonial heart, built so the Empress Dowager could receive birthday congratulations in state. The name comes from an old verse: a hall so high it meets the dispersing clouds. From the memorial archway at the water through gates, courtyards, and stairs, one axis climbs without a break — palace, bridge-halls, tower, and the summit hall above — around twenty thousand square meters rising toward the sky. On celebration mornings the dowager sat here while the ranks of the court bowed up the stairs. The axis is designed to be seen from below, one level of golden roofs above another. Climb it — the tower at the top is the landmark of the whole garden.",
+      "landmark": "the ascending ceremonial court on the hillside",
+      "cover": "/summer-palace/audio/spots/hall-of-dispelling-clouds/cover.jpg"
+    },
+    {
+      "id": "tower-buddhist-incense",
+      "scenic_id": "summer-palace",
+      "name_en": "Tower of Buddhist Incense",
+      "name_zh": "佛香阁",
+      "order": 6,
+      "lat": 40.0054,
+      "lng": 116.4055,
+      "radius_m": 35.0,
+      "is_must_listen": true,
+      "audio": "/summer-palace/audio/spots/tower-buddhist-incense/audio.mp3",
+      "duration_sec": null,
+      "transcript": "This is the Tower of Buddhist Incense — eight faces, three stories, four tiers of eaves, forty-one meters on a high stone base: the visual center of the entire garden, and the first thing you saw from across the lake. Eight great columns of iron wood run its full height. The first tower burned in eighteen sixty, when Anglo-French forces sacked the gardens; the dowager rebuilt it between eighteen ninety-one and ninety-four for some seven hundred eighty thousand taels of silver — the costliest work of the restoration — and enshrined the Buddha of Welcome within. From the balconies, the whole design reveals itself: lake, dike, islands, and the long corridor stitched along the shore. Descend the west slope toward the water, where a stone ship waits at the corridor's end.",
+      "landmark": "the eight-sided tower on the hill",
+      "cover": "/summer-palace/audio/spots/tower-buddhist-incense/cover.jpg"
+    },
+    {
+      "id": "sea-of-wisdom",
+      "scenic_id": "summer-palace",
+      "name_en": "Sea of Wisdom",
+      "name_zh": "智慧海",
+      "order": 7,
+      "lat": 40.0066,
+      "lng": 116.4055,
+      "radius_m": 20.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/sea-of-wisdom/audio.mp3",
+      "duration_sec": null,
+      "transcript": "At the very top of the hill stands the Sea of Wisdom — the highest building on the axis, above the Tower of Buddhist Incense. It is a hall of brick and stone built without a single wooden beam, which is why people call it the Beamless Hall — and why it survived the fire of eighteen sixty that destroyed the timber halls below it. The outside walls carry rows upon rows of glazed buddha figures, small golden tiles of the seated Buddha stacked like shelves, from which the hall takes its name. Step inside for a moment: the vaults are quiet, and the lake windows look south. This is the end of the ascending axis — from the water's archway to this summit in one line of buildings. Walk down the western slope toward the shore.",
+      "landmark": "the brick hall at the very top of the hill",
+      "cover": "/summer-palace/audio/spots/sea-of-wisdom/cover.jpg"
+    },
+    {
+      "id": "marble-boat",
+      "scenic_id": "summer-palace",
+      "name_en": "Marble Boat (Boat of Purity and Ease)",
+      "name_zh": "石舫（清晏舫）",
+      "order": 8,
+      "lat": 40.0037,
+      "lng": 116.398,
+      "radius_m": 25.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/marble-boat/audio.mp3",
+      "duration_sec": null,
+      "transcript": "At the west end of the Long Corridor, a ship is moored that will never sail: the Marble Boat, thirty-six meters of stone carved into a vessel, its name meaning calm waters across the land. A Ming temple once kept a fish-release platform here; the Qianlong Emperor turned the platform into a boat, and the dowager later gave its cabin its western dress — the only western-styled building in the garden, with colored-glass windows and brick ornament. Look beneath the rail: four hollow columns run from the roof through the hull, and on rainy days the water travels down them and out of four dragon heads into the lake — the ship drains itself like a living vessel. It has floated at this mooring for centuries. Now follow the shore north, up the back of the hill.",
+      "landmark": "the stone ship at the west end of the corridor",
+      "cover": "/summer-palace/audio/spots/marble-boat/cover.jpg"
+    },
+    {
+      "id": "suzhou-street",
+      "scenic_id": "summer-palace",
+      "name_en": "Suzhou Street",
+      "name_zh": "苏州街",
+      "order": 9,
+      "lat": 40.0078,
+      "lng": 116.399,
+      "radius_m": 30.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/suzhou-street/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Behind Longevity Hill lies a street that should not exist inside a royal garden: Suzhou Street, a canal-side market copying the riverside towns of Suzhou, shops shouldered together along a narrow stream. It was built for one family — the court could stroll a merchants' quarter without leaving home, and during imperial visits the shops were staffed by eunuchs and clerks in costume, hawking and bargaining for the emperor's amusement. Fire took the street in eighteen sixty with the rest of the back hill; it was rebuilt in the nineteen eighties from the old plans, and today it sells crafts in the old style, on the water as before. Cross the canal and climb through the trees — the hill path returns you to the tower above.",
+      "landmark": "the canal-side market behind the hill",
+      "cover": "/summer-palace/audio/spots/suzhou-street/cover.jpg"
+    },
+    {
+      "id": "longevity-hill",
+      "scenic_id": "summer-palace",
+      "name_en": "Longevity Hill",
+      "name_zh": "万寿山",
+      "order": 10,
+      "lat": 40.0058,
+      "lng": 116.404,
+      "radius_m": 50.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/longevity-hill/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The hill under you is Longevity Hill — fifty-eight point six meters of rock and history, an outlier of the Yanshan range. Its shape is partly artificial: when the lake was dug out, the excavated earth was carried up and raised this slope, so the water and the hill made each other. The front face carries the great axis — the birthday halls and the tower you have climbed; pavilions and terraces thread the slopes on either side. The back hill keeps a different temper: darker paths, the canal market, and traces of Tibetan-style buildings among the trees. From the ridge you can read the whole plan of the garden at a glance — hill, axis, corridor, and lake in one composition. Descend toward the lake's east shore, where the great bridge waits.",
+      "landmark": "the hill the whole garden climbs",
+      "cover": "/summer-palace/audio/spots/longevity-hill/cover.jpg"
+    },
+    {
+      "id": "kunming-lake",
+      "scenic_id": "summer-palace",
+      "name_en": "Kunming Lake",
+      "name_zh": "昆明湖",
+      "order": 11,
+      "lat": 39.999,
+      "lng": 116.409,
+      "radius_m": 80.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/kunming-lake/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Before you lies Kunming Lake — the largest lake of any Qing imperial park, about two hundred twenty hectares, three quarters of the whole garden. Its story is deep: research in the nineteen nineties traced water on this site back three thousand five hundred years, long before any palace. The West Dike runs south in imitation of the Su Causeway at Hangzhou's West Lake, dividing the water into three basins, and each basin holds an island — South Lake Island, Mirrored-Pavilion Island, Algae-View Hall Island — the ancient scheme of one pool and three mountains, the mythical isles of the immortals reproduced in stone and water. Stand here and the garden resolves into its two halves: hill and lake, work and reward. Walk south along the dike toward the seventeen-arched bridge.",
+      "landmark": "the great lake filling three quarters of the garden",
+      "cover": "/summer-palace/audio/spots/kunming-lake/cover.jpg"
+    },
+    {
+      "id": "seventeen-arch-bridge",
+      "scenic_id": "summer-palace",
+      "name_en": "Seventeen-Arch Bridge",
+      "name_zh": "十七孔桥",
+      "order": 12,
+      "lat": 39.9955,
+      "lng": 116.409,
+      "radius_m": 45.0,
+      "is_must_listen": true,
+      "audio": "/summer-palace/audio/spots/seventeen-arch-bridge/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The bridge ahead is the largest in the garden: the Seventeen-Arch Bridge, one hundred fifty meters long and eight meters wide, joining the east dike to South Lake Island. Its seventeen arches shrink from the middle outward — and the number is a puzzle worth counting: from either end, the central arch is the ninth, and nine is the number of longevity and good fortune. Along the rails stand one hundred twenty-four baluster posts carrying more than five hundred stone lions, no two alike — a carnival of carving in miniature. And once a year the bridge performs: near the winter solstice the setting sun lines up with the arches and lights all seventeen at once — the golden light that pulls photographers to this shore in the cold. Cross to the island at the southern end.",
+      "landmark": "the long stone bridge to South Lake Island",
+      "cover": "/summer-palace/audio/spots/seventeen-arch-bridge/cover.jpg"
+    },
+    {
+      "id": "south-lake-island",
+      "scenic_id": "summer-palace",
+      "name_en": "South Lake Island",
+      "name_zh": "南湖岛",
+      "order": 13,
+      "lat": 39.9938,
+      "lng": 116.4085,
+      "radius_m": 35.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/south-lake-island/audio.mp3",
+      "duration_sec": null,
+      "transcript": "South Lake Island sits at the southern end of the great bridge — one of the three isles of the lake, and part of the oldest idea in Chinese garden design: one pool, three mountains. The scheme copies the myth of the immortals living on islands in the eastern sea; emperors reproduced it in their ponds for two thousand years, and this lake keeps it with its three islands — this one, the Mirrored-Pavilion isle, and the Algae-View Hall isle farther west. Temples and pavilions crowd the island's small circle, and from its shore the east dike, the tower, and the hill line up across the water like a painted scroll unrolled. Return north across the bridge — and stop at the bronze figure watching the water beside the dike.",
+      "landmark": "the island at the bridge's southern end",
+      "cover": "/summer-palace/audio/spots/south-lake-island/cover.jpg"
+    },
+    {
+      "id": "bronze-ox",
+      "scenic_id": "summer-palace",
+      "name_en": "Bronze Ox",
+      "name_zh": "铜牛",
+      "order": 14,
+      "lat": 39.9958,
+      "lng": 116.41,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "/summer-palace/audio/spots/bronze-ox/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Beside the dike stands the garden's oldest silent servant: the Bronze Ox, cast in seventeen fifty-five, life-size, gazing across the water toward the bridge and the island. It was set here to calm the floods — an old belief held that a bronze ox had power over water, and for a garden built around a lake, a guardian at the dike was sound theology. The casting is fine enough that you can still read the inscription on its back, lines composed by the emperor himself. Two hundred seventy years of weather have turned it the deep green of old bronze; it has watched every flood, every frozen winter, and every golden sunset on the seventeen arches. Your walk through the Summer Palace ends here — hill, corridor, tower, and lake behind you, the ox still on watch.",
+      "landmark": "the bronze bull watching the bridge",
+      "cover": "/summer-palace/audio/spots/bronze-ox/cover.jpg"
+    }
+  ],
+  "audio_intro": null,
+  "files": [
+    {
+      "url": "/summer-palace/audio/spots/hall-of-benevolence-longevity/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/garden-of-virtue-harmony/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/hall-of-happiness-longevity/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/long-corridor-summer-palace/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/hall-of-dispelling-clouds/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/tower-buddhist-incense/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/sea-of-wisdom/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/marble-boat/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/suzhou-street/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/longevity-hill/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/kunming-lake/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/seventeen-arch-bridge/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/south-lake-island/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/summer-palace/audio/spots/bronze-ox/audio.mp3",
+      "bytes": 0
+    }
+  ]
+}

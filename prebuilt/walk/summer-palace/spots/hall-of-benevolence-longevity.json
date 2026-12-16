@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-benevolence-longevity",
+  "scenic_id": "summer-palace",
+  "name_en": "Hall of Benevolence and Longevity",
+  "name_zh": "仁寿殿",
+  "order": 1,
+  "lat": 39.9998,
+  "lng": 116.4147,
+  "radius_m": 30.0,
+  "is_must_listen": true,
+  "audio": "/summer-palace/audio/spots/hall-of-benevolence-longevity/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Inside the East Palace Gate, this is the Hall of Benevolence and Longevity — the garden's throne room. When the court stayed here, business moved with it: audiences, decrees, and receptions happened under this roof, just as in the palaces of the city. Notice how the ground in front is broad and plain — courtiers knelt here in ranks on audience mornings. The rest of the garden was built for pleasure, but this hall was built for power, and it stands guard at the entrance like a reminder: even a garden had a government. From here the visiting route runs through the theatre garden and the residence halls toward the lake — the private world behind the public room. Walk east and north, toward the theatre in its own walled garden.",
+  "landmark": "the first great hall inside the East Palace Gate",
+  "cover": "/summer-palace/audio/spots/hall-of-benevolence-longevity/cover.jpg"
+}

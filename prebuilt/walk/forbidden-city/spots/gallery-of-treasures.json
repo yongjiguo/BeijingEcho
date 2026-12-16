@@ -1,0 +1,16 @@
+{
+  "id": "gallery-of-treasures",
+  "scenic_id": "forbidden-city",
+  "name_en": "Treasure Gallery (Ningshou Quarter)",
+  "name_zh": "珍宝馆（宁寿宫区）",
+  "order": 13,
+  "lat": 39.9204,
+  "lng": 116.4005,
+  "radius_m": 45.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/gallery-of-treasures/audio.mp3",
+  "duration_sec": null,
+  "transcript": "East of the central axis lies the Ningshou quarter — a palace inside the palace. The Qianlong Emperor built it for his retirement, planning to hand over the throne and grow old here. He never lived in it, but his plan gave the Forbidden City its finest side gallery. The Treasure Gallery fills the halls around: about four hundred pieces of gold, silver, jade, and pearl. Do not miss the jeweled bonsai — landscape scenes built stone by stone and coral by coral for the court's tables. At the quarter's gate, look for the Nine-Dragon Wall: nine glazed dragons chasing a pearl. Its tiles were fired separately; a mistake in one would have ruined the whole row. Walk the quarter slowly; the ticket is small, the objects are not.",
+  "landmark": "the eastern quarter behind the Nine-Dragon Wall",
+  "cover": "/forbidden-city/audio/spots/gallery-of-treasures/cover.jpg"
+}

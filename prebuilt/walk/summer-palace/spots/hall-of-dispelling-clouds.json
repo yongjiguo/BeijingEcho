@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-dispelling-clouds",
+  "scenic_id": "summer-palace",
+  "name_en": "Hall of Dispelling Clouds",
+  "name_zh": "排云殿",
+  "order": 5,
+  "lat": 40.0037,
+  "lng": 116.4055,
+  "radius_m": 30.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/hall-of-dispelling-clouds/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Below you rise the terraces of the Hall of Dispelling Clouds — the garden's ceremonial heart, built so the Empress Dowager could receive birthday congratulations in state. The name comes from an old verse: a hall so high it meets the dispersing clouds. From the memorial archway at the water through gates, courtyards, and stairs, one axis climbs without a break — palace, bridge-halls, tower, and the summit hall above — around twenty thousand square meters rising toward the sky. On celebration mornings the dowager sat here while the ranks of the court bowed up the stairs. The axis is designed to be seen from below, one level of golden roofs above another. Climb it — the tower at the top is the landmark of the whole garden.",
+  "landmark": "the ascending ceremonial court on the hillside",
+  "cover": "/summer-palace/audio/spots/hall-of-dispelling-clouds/cover.jpg"
+}

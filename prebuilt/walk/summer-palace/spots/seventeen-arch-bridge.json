@@ -1,0 +1,16 @@
+{
+  "id": "seventeen-arch-bridge",
+  "scenic_id": "summer-palace",
+  "name_en": "Seventeen-Arch Bridge",
+  "name_zh": "十七孔桥",
+  "order": 12,
+  "lat": 39.9955,
+  "lng": 116.409,
+  "radius_m": 45.0,
+  "is_must_listen": true,
+  "audio": "/summer-palace/audio/spots/seventeen-arch-bridge/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The bridge ahead is the largest in the garden: the Seventeen-Arch Bridge, one hundred fifty meters long and eight meters wide, joining the east dike to South Lake Island. Its seventeen arches shrink from the middle outward — and the number is a puzzle worth counting: from either end, the central arch is the ninth, and nine is the number of longevity and good fortune. Along the rails stand one hundred twenty-four baluster posts carrying more than five hundred stone lions, no two alike — a carnival of carving in miniature. And once a year the bridge performs: near the winter solstice the setting sun lines up with the arches and lights all seventeen at once — the golden light that pulls photographers to this shore in the cold. Cross to the island at the southern end.",
+  "landmark": "the long stone bridge to South Lake Island",
+  "cover": "/summer-palace/audio/spots/seventeen-arch-bridge/cover.jpg"
+}

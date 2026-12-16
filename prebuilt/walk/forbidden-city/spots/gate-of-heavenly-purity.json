@@ -1,0 +1,16 @@
+{
+  "id": "gate-of-heavenly-purity",
+  "scenic_id": "forbidden-city",
+  "name_en": "Gate of Heavenly Purity",
+  "name_zh": "乾清门",
+  "order": 8,
+  "lat": 39.9183,
+  "lng": 116.3972,
+  "radius_m": 30.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/gate-of-heavenly-purity/audio.mp3",
+  "duration_sec": null,
+  "transcript": "This is the Gate of Heavenly Purity, the formal front gate of the Inner Court — private quarters begin here. Under the Qing, morning court moved here from the Outer Court, and this doorway became the empire's busiest office. The emperor took a throne set outside the gate, with ministers kneeling on felt mats in the courtyard. Court met before dawn — officials rose at three or four in the morning to attend. In sixteen eighty-one, some ministers, worn out, petitioned to move the hour. The emperors refused; the Kangxi Emperor held court here almost daily for decades. Note the gilded bronze lions and the tall glazed-tile screen walls flanking the gate. Beyond it the palace changes character: state ceremony behind you, family life ahead. Walk through toward the Palace of Heavenly Purity.",
+  "landmark": "the gilded-lion gate between Outer and Inner Court",
+  "cover": "/forbidden-city/audio/spots/gate-of-heavenly-purity/cover.jpg"
+}

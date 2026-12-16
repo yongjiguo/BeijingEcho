@@ -1,0 +1,16 @@
+{
+  "id": "imperial-garden",
+  "scenic_id": "forbidden-city",
+  "name_en": "Imperial Garden",
+  "name_zh": "御花园",
+  "order": 14,
+  "lat": 39.9216,
+  "lng": 116.3972,
+  "radius_m": 40.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/imperial-garden/audio.mp3",
+  "duration_sec": null,
+  "transcript": "You have reached the Imperial Garden — the garden behind the palaces, laid out in fourteen twenty and little changed since. It is small and dense: eighty meters deep and one hundred forty wide, packed with pines, cypresses, and scholar's rocks around one central hall. The axis ends at the Hall of Imperial Peace, the single building here that sits on the central line. To the northeast, look up at the rock mound called Gathered Elegance. Twin stone dragons once spouted water from its face for the emperor's pleasure — the only fountain of its kind left in the palace. Ancient trees crowd the paths; a few pairs have grown fused, twin trunks sharing one bark, known as the linked trees. Rest a moment. When you are ready, the north gate waits at the end of the axis.",
+  "landmark": "the walled garden of pines and rockery",
+  "cover": "/forbidden-city/audio/spots/imperial-garden/cover.jpg"
+}

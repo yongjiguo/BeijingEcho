@@ -1,0 +1,16 @@
+{
+  "id": "long-corridor-summer-palace",
+  "scenic_id": "summer-palace",
+  "name_en": "Long Corridor",
+  "name_zh": "长廊",
+  "order": 4,
+  "lat": 40.0032,
+  "lng": 116.408,
+  "radius_m": 60.0,
+  "is_must_listen": true,
+  "audio": "/summer-palace/audio/spots/long-corridor-summer-palace/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The walkway you have entered is the Long Corridor — seven hundred twenty-eight meters of roofed gallery along the north shore of Kunming Lake, two hundred seventy-three bays from end to end. On its beams paint more than fourteen thousand pictures: landscapes, flowers and birds, and scenes from the classical novels every visitor once knew by heart. It is often called the longest painted gallery on earth. But the original purpose was weather — the court strolling beside the lake without sun or snow, from the residence halls at the east end to the Marble Boat at the west. Walk it slowly; the lake appears and disappears between the posts, framed like the paintings overhead. Ahead the ground rises toward the great ascending axis of the hill.",
+  "landmark": "the painted walkway along the north lake shore",
+  "cover": "/summer-palace/audio/spots/long-corridor-summer-palace/cover.jpg"
+}

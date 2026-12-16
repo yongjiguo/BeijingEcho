@@ -1,0 +1,16 @@
+{
+  "id": "bronze-ox",
+  "scenic_id": "summer-palace",
+  "name_en": "Bronze Ox",
+  "name_zh": "铜牛",
+  "order": 14,
+  "lat": 39.9958,
+  "lng": 116.41,
+  "radius_m": 15.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/bronze-ox/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Beside the dike stands the garden's oldest silent servant: the Bronze Ox, cast in seventeen fifty-five, life-size, gazing across the water toward the bridge and the island. It was set here to calm the floods — an old belief held that a bronze ox had power over water, and for a garden built around a lake, a guardian at the dike was sound theology. The casting is fine enough that you can still read the inscription on its back, lines composed by the emperor himself. Two hundred seventy years of weather have turned it the deep green of old bronze; it has watched every flood, every frozen winter, and every golden sunset on the seventeen arches. Your walk through the Summer Palace ends here — hill, corridor, tower, and lake behind you, the ox still on watch.",
+  "landmark": "the bronze bull watching the bridge",
+  "cover": "/summer-palace/audio/spots/bronze-ox/cover.jpg"
+}

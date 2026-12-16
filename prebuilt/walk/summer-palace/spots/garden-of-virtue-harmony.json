@@ -1,0 +1,16 @@
+{
+  "id": "garden-of-virtue-harmony",
+  "scenic_id": "summer-palace",
+  "name_en": "Garden of Virtue and Harmony",
+  "name_zh": "德和园",
+  "order": 2,
+  "lat": 40.0005,
+  "lng": 116.4163,
+  "radius_m": 25.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/garden-of-virtue-harmony/audio.mp3",
+  "duration_sec": null,
+  "transcript": "This walled garden hides the greatest stage of the empire: the Garden of Virtue and Harmony, home of the court opera. Its theatre is the largest and best-preserved traditional stage in China, and it was engineered like an instrument. The stage stacks three tiers — scenes played in the sky above, on the earth of the main boards, and from the level below — while wells and pulleys under the floor lifted actors, props, and water effects into view. Opera was the dowager's passion; performances here could run for days, with the audience seated across the courtyard under canopies. Stand on the viewing side and look up: the top tier was reserved for celestial characters descending on wires. Then continue west, toward the lakeside residence halls.",
+  "landmark": "the great three-tier theatre",
+  "cover": "/summer-palace/audio/spots/garden-of-virtue-harmony/cover.jpg"
+}

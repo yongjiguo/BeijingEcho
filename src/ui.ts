@@ -78,7 +78,11 @@ export function renderLanding(root: HTMLElement, opts: LandingOptions): void {
   favorites.addEventListener('click', opts.onFavorites);
   const gallery = el('button', 'btn btn-secondary rise d6', '❄ 2026 Snow Gallery');
   gallery.addEventListener('click', opts.onGallery);
-  screen.append(start, browse, favorites, gallery);
+  const walk = el('button', 'btn btn-secondary rise d6', '🏛 Scenic Walk-in Guide · 景区深度导览');
+  walk.addEventListener('click', () => {
+    location.href = '/walk/';
+  });
+  screen.append(start, browse, favorites, gallery, walk);
 
   screen.append(el('p', 'landing-foot rise d6', '古都 · 回声 · 足下'));
   root.append(screen);

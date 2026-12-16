@@ -1,0 +1,16 @@
+{
+  "id": "palace-of-mental-cultivation",
+  "scenic_id": "forbidden-city",
+  "name_en": "Hall of Mental Cultivation",
+  "name_zh": "养心殿",
+  "order": 6,
+  "lat": 39.9164,
+  "lng": 116.3955,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/palace-of-mental-cultivation/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Turn west now, into the Hall of Mental Cultivation. From seventeen twenty-three onward, every Qing emperor from Yongzheng to Puyi lived and worked here. Palace and office shared one compound — the real heart of late Qing power. Above the throne hangs a panel in the Yongzheng Emperor's own hand: uprightness, balance, benevolence, harmony — his formula for rule. In the eastern chamber, look for the curtained seat. After eighteen sixty-one, two empresses dowager governed the empire from behind that curtain, while child emperors sat on the throne. In the western chambers, privacy: a study where ministers were received behind closed doors. Farther in sits the famous Studio of Three Rarities, where the Qianlong Emperor kept three treasured calligraphy masterpieces. Continue north into the Western Palaces, toward the Palace of Gathered Elegance, home of Cixi.",
+  "landmark": "the modest courtyard complex west of the central axis",
+  "cover": "/forbidden-city/audio/spots/palace-of-mental-cultivation/cover.jpg"
+}

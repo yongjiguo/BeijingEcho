@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>景点预览图 · 17 spots × 3</title>
+<style>
+  body { margin: 0; padding: 24px; background: #f4f2ee; color: #222;
+    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #888; font-size: 13px; margin-bottom: 24px; }
+  .spot { background: #fff; border-radius: 12px; padding: 14px 16px; margin-bottom: 18px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07); }
+  .spot h2 { font-size: 15px; margin: 0 0 2px; }
+  .spot .en { font-size: 12px; color: #999; margin-bottom: 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row figure { margin: 0; width: 180px; }
+  .row img { width: 180px; height: 130px; object-fit: cover; border-radius: 8px;
+    display: block; background: #eee; }
+  .row figcaption { font-size: 11px; color: #aaa; margin-top: 3px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>故宫 · 景点预览图</h1>
+<div class="sub">17 个有解说词的景点 × 每点 3 张（百度图片） · 共 51 张 · cover1 用于气泡与轮播首图</div>
+<div id="root"></div>
+<script>
+const SPOTS = [
+  ['meridian-gate', '午门', 'Meridian Gate'],
+  ['taihe-men', '太和门', 'Gate of Supreme Harmony'],
+  ['hall-of-supreme-harmony', '太和殿', 'Hall of Supreme Harmony'],
+  ['hall-of-central-harmony', '中和殿', 'Hall of Central Harmony'],
+  ['hall-of-preserving-harmony', '保和殿', 'Hall of Preserving Harmony'],
+  ['gate-of-heavenly-purity', '乾清门', 'Gate of Heavenly Purity'],
+  ['palace-of-heavenly-purity', '乾清宫', 'Palace of Heavenly Purity'],
+  ['hall-of-union', '交泰殿', 'Hall of Union'],
+  ['palace-of-earthly-tranquility', '坤宁宫', 'Palace of Earthly Tranquility'],
+  ['imperial-garden', '御花园', 'Imperial Garden'],
+  ['palace-of-mental-cultivation', '养心殿', 'Hall of Mental Cultivation'],
+  ['palace-of-gathered-elegance', '储秀宫', 'Palace of Gathered Elegance'],
+  ['shenwu-men', '神武门', 'Gate of Divine Prowess'],
+  ['palace-of-compassion-and-tranquility', '慈宁宫', 'Palace of Compassion and Tranquility'],
+  ['gallery-of-treasures', '珍宝馆（宁寿宫区）', 'Treasure Gallery'],
+  ['hall-for-ancestral-worship', '奉先殿（钟表馆）', 'Hall for Ancestral Worship'],
+  ['corner-tower', '角楼', 'Corner Tower'],
+];
+document.getElementById('root').innerHTML = SPOTS.map(([id, zh, en]) => `
+  <div class="spot">
+    <h2>${zh}</h2>
+    <div class="en">${en} · ${id}</div>
+    <div class="row">
+      ${[1, 2, 3]
+        .map(
+          (n) => `<figure><img src="forbidden-city/audio/spots/${id}/cover${n}.jpg" loading="lazy"
+            onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'missing',style:'width:180px;height:130px;border-radius:8px;background:#eee;display:flex;align-items:center;justify-content:center;color:#bbb'}))" />
+            <figcaption>cover${n}.jpg</figcaption></figure>`,
+        )
+        .join('')}
+    </div>
+  </div>`).join('');
+</script>
+</body>
+</html>

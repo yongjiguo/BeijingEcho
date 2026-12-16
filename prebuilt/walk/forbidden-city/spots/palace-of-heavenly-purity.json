@@ -1,0 +1,16 @@
+{
+  "id": "palace-of-heavenly-purity",
+  "scenic_id": "forbidden-city",
+  "name_en": "Palace of Heavenly Purity",
+  "name_zh": "乾清宫",
+  "order": 9,
+  "lat": 39.9189,
+  "lng": 116.3972,
+  "radius_m": 40.0,
+  "is_must_listen": true,
+  "audio": "/forbidden-city/audio/spots/palace-of-heavenly-purity/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Ahead rises the Palace of Heavenly Purity — the emperor's own home. Ming emperors and the first Qing rulers slept and worked here until seventeen twenty-three. Above the throne hangs a board written by the Shunzhi Emperor: zheng da guang ming — uprightness shining before Heaven. It hid a state secret. From Yongzheng's reign, the chosen heir's name was sealed in a box and placed behind this very board, opened only when the emperor died. The future of the empire once waited behind those four characters. This courtyard also feasted: here the Kangxi and Qianlong emperors held their banquets of the thousand elders, entertaining thousands of guests past sixty-five. Keep walking — the small hall ahead, the Hall of Union, keeps the empire's most guarded objects: the twenty-five imperial seals.",
+  "landmark": "the double-eaved hall under the Zhengda Guangming board",
+  "cover": "/forbidden-city/audio/spots/palace-of-heavenly-purity/cover.jpg"
+}

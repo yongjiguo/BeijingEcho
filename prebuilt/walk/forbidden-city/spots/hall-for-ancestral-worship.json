@@ -1,0 +1,16 @@
+{
+  "id": "hall-for-ancestral-worship",
+  "scenic_id": "forbidden-city",
+  "name_en": "Hall for Ancestral Worship (Clock Gallery)",
+  "name_zh": "奉先殿（钟表馆）",
+  "order": 12,
+  "lat": 39.9189,
+  "lng": 116.3995,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/hall-for-ancestral-worship/audio.mp3",
+  "duration_sec": null,
+  "transcript": "A short detour east brings you to the Hall for Ancestral Worship, the imperial family temple, now home of the Clock Gallery. Inside are mechanical clocks gathered by the Qing court from England, France, Switzerland, and the palace's own workshops. They take the shape of gilded pagodas, pavilions, carriages — automatons by the dozen. The star performs on schedule: an English clockwork figure that kneels, dips its brush, and writes eight Chinese characters in neat strokes. Two centuries old, it still writes on demonstration days. The court adored these machines, and tribute embassies knew it; Europe's best workshops shipped their showpieces here. When you finish, cross back toward the central axis. The Treasure Gallery in the Ningshou quarter lies just beyond — and its Nine-Dragon Wall is worth the walk.",
+  "landmark": "the eastern hall of the Clock Gallery",
+  "cover": "/forbidden-city/audio/spots/hall-for-ancestral-worship/cover.jpg"
+}

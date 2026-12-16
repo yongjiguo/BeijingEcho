@@ -1,0 +1,16 @@
+{
+  "id": "kunming-lake",
+  "scenic_id": "summer-palace",
+  "name_en": "Kunming Lake",
+  "name_zh": "昆明湖",
+  "order": 11,
+  "lat": 39.999,
+  "lng": 116.409,
+  "radius_m": 80.0,
+  "is_must_listen": false,
+  "audio": "/summer-palace/audio/spots/kunming-lake/audio.mp3",
+  "duration_sec": null,
+  "transcript": "Before you lies Kunming Lake — the largest lake of any Qing imperial park, about two hundred twenty hectares, three quarters of the whole garden. Its story is deep: research in the nineteen nineties traced water on this site back three thousand five hundred years, long before any palace. The West Dike runs south in imitation of the Su Causeway at Hangzhou's West Lake, dividing the water into three basins, and each basin holds an island — South Lake Island, Mirrored-Pavilion Island, Algae-View Hall Island — the ancient scheme of one pool and three mountains, the mythical isles of the immortals reproduced in stone and water. Stand here and the garden resolves into its two halves: hill and lake, work and reward. Walk south along the dike toward the seventeen-arched bridge.",
+  "landmark": "the great lake filling three quarters of the garden",
+  "cover": "/summer-palace/audio/spots/kunming-lake/cover.jpg"
+}

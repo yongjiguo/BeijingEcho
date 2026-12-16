@@ -1,0 +1,16 @@
+{
+  "id": "palace-of-abstinence",
+  "scenic_id": "temple-of-heaven",
+  "name_en": "Palace of Abstinence",
+  "name_zh": "斋宫",
+  "order": 7,
+  "lat": 39.8794,
+  "lng": 116.404,
+  "radius_m": 40.0,
+  "is_must_listen": false,
+  "audio": "/temple-of-heaven/audio/spots/palace-of-abstinence/audio.mp3",
+  "duration_sec": null,
+  "transcript": "West of the axis lies the Palace of Abstinence — a small fortress for one man's purification. Before each great sacrifice the emperor moved here for three days, under rules as strict as law: no meat, no wine, no music, no bedroom life, no criminal cases, no visits to the sick or the mourning. The main hall, the Beamless Hall, is a vaulted brick chamber with no wooden beams at all — fire-proof, plain, and serious. Two walls and two moats surround the compound; a bell tower was added in seventeen forty-three, and on sacrifice morning the bell rang from the moment the emperor left this gate until he reached the altar. Few tourists come here; the courtyard is one of the quietest in Beijing.",
+  "landmark": "the walled purification compound west of the axis",
+  "cover": "/temple-of-heaven/audio/spots/palace-of-abstinence/cover.jpg"
+}

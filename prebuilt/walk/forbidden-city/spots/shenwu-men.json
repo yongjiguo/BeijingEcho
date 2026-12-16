@@ -1,0 +1,16 @@
+{
+  "id": "shenwu-men",
+  "scenic_id": "forbidden-city",
+  "name_en": "Gate of Divine Prowess",
+  "name_zh": "神武门",
+  "order": 16,
+  "lat": 39.923,
+  "lng": 116.3972,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/shenwu-men/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The Gate of Divine Prowess stands ahead — your exit, and the palace's north gate since fourteen twenty. Its first name, Xuanwu Men, honored a dark warrior god of the north. It was changed in the Kangxi era to avoid the emperor's personal name. History turned at this doorway. On the fifth of November, nineteen twenty-four, the last emperor, Puyi, left through this gate under escort — and the imperial era in China truly ended. The museum later hung its own name board here, and this gate became the visitor exit. The tower above you is smaller than its southern twin, as a north gate should be. Step through, cross the moat, and the city of Beijing takes you back — from the emperor's forbidden city to yours.",
+  "landmark": "the north gate tower where the museum exit stands",
+  "cover": "/forbidden-city/audio/spots/shenwu-men/cover.jpg"
+}

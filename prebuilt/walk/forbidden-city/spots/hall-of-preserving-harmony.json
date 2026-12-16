@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-preserving-harmony",
+  "scenic_id": "forbidden-city",
+  "name_en": "Hall of Preserving Harmony",
+  "name_zh": "保和殿",
+  "order": 5,
+  "lat": 39.9178,
+  "lng": 116.3972,
+  "radius_m": 40.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/hall-of-preserving-harmony/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The last of the three great halls stands before you: the Hall of Preserving Harmony. Nine bays wide and twenty-nine and a half meters tall, its double-eaved roof carries nine guardian figures. Inside, the front columns were deliberately removed — an old building trick that opens the floor. From the Qianlong reign onward this hall hosted the final stage of the imperial civil-service examination. Thousands had survived the provincial rounds; the finalists wrote for a day here. The top three walked out through the emperor's own gate, as you heard at the Meridian Gate. Two child emperors also lived here in the dynasty's first years: first Shunzhi, then the young Kangxi. The hall even changed names to mark each temporary residence. Cross the terrace and descend to the western quarters, toward the Hall of Mental Cultivation.",
+  "landmark": "the last great hall of the central terrace",
+  "cover": "/forbidden-city/audio/spots/hall-of-preserving-harmony/cover.jpg"
+}

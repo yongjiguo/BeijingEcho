@@ -1,0 +1,16 @@
+{
+  "id": "meridian-gate",
+  "scenic_id": "forbidden-city",
+  "name_en": "Meridian Gate",
+  "name_zh": "午门",
+  "order": 1,
+  "lat": 39.9132,
+  "lng": 116.3972,
+  "radius_m": 40.0,
+  "is_must_listen": true,
+  "audio": "/forbidden-city/audio/spots/meridian-gate/audio.mp3",
+  "duration_sec": null,
+  "transcript": "You are standing before the Meridian Gate, the formal southern entrance of the Forbidden City. Raised in fourteen twenty under the Yongle Emperor, it was rebuilt in sixteen forty-seven and repaired again in eighteen oh-one. At nearly thirty-eight meters it remains the tallest structure in the palace — higher, in fact, than the Hall of Supreme Harmony you will meet shortly. The plan is a deep U. Two galleries of thirteen bays curve forward like wild-goose wings, and the whole composition was read as a phoenix spreading its tail, which is why people long called it the Tower of Five Phoenixes. Count the openings: three from where you stand, five from the courtyard beyond. The central passage belonged to the emperor alone — no one else walked it, save a bride-empress on her wedding day and, once in a lifetime, the three top scholars of the empire. Walk through toward the Gate of Supreme Harmony.",
+  "landmark": "the vast U-shaped gate tower rising ahead of you",
+  "cover": "/forbidden-city/audio/spots/meridian-gate/cover.jpg"
+}

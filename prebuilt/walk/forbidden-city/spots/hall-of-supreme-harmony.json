@@ -1,0 +1,16 @@
+{
+  "id": "hall-of-supreme-harmony",
+  "scenic_id": "forbidden-city",
+  "name_en": "Hall of Supreme Harmony",
+  "name_zh": "太和殿",
+  "order": 3,
+  "lat": 39.9163,
+  "lng": 116.3972,
+  "radius_m": 50.0,
+  "is_must_listen": true,
+  "audio": "/forbidden-city/audio/spots/hall-of-supreme-harmony/audio.mp3",
+  "duration_sec": null,
+  "transcript": "You are now facing the Hall of Supreme Harmony — the Golden Throne Hall, the largest building in the Forbidden City. Eleven bays wide and rising thirty-five meters with its terrace, it burned down and was rebuilt many times. The hall before you dates from sixteen ninety-five, under the Kangxi Emperor. Look at the roof corners: ten guardian figures perch along the eaves — no other building in China was allowed ten. Note what this hall was not: it was never an office. Emperors held court at gates, as you heard earlier. This hall opened only for grand state occasions — coronations, royal weddings, the dispatch of armies — a handful of days in any given year. For most of the dynasty it stood empty, awaiting an occasion. When you are ready, walk to the smaller square hall ahead — the Hall of Central Harmony.",
+  "landmark": "the vast double-eaved hall on the three-tier marble terrace",
+  "cover": "/forbidden-city/audio/spots/hall-of-supreme-harmony/cover.jpg"
+}

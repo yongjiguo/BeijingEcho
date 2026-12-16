@@ -1,0 +1,16 @@
+{
+  "id": "taihe-men",
+  "scenic_id": "forbidden-city",
+  "name_en": "Gate of Supreme Harmony",
+  "name_zh": "太和门",
+  "order": 2,
+  "lat": 39.9143,
+  "lng": 116.3971,
+  "radius_m": 40.0,
+  "is_must_listen": false,
+  "audio": "/forbidden-city/audio/spots/taihe-men/audio.mp3",
+  "duration_sec": null,
+  "transcript": "The gate ahead is the Gate of Supreme Harmony, the largest gate in the Forbidden City and the formal entrance to the Outer Court. The river you just crossed is the Inner Golden Water, spanned by five marble bridges. The open square around it covers some twenty-six thousand square meters. In the Ming dynasty this was where emperors held court at dawn, hearing reports and issuing orders in the open air. Look at the bronze lions by the door — Ming castings, standing guard for centuries. The gate itself carries a story of crisis: in eighteen eighty-eight, weeks before the Guangxu Emperor's wedding, fire burned it down. With no time to rebuild, craftsmen raised a full-scale replica in painted canvas and paper. It was so convincing that long-serving courtiers could not tell the difference, and the bride passed through the replica on her wedding day. What you see now is the reconstruction of the following year. Continue north toward the Hall of Supreme Harmony.",
+  "landmark": "the largest gate in the palace, flanked by bronze lions",
+  "cover": "/forbidden-city/audio/spots/taihe-men/cover.jpg"
+}

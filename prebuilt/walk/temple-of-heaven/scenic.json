@@ -1,0 +1,229 @@
+{
+  "id": "temple-of-heaven",
+  "name_en": "Temple of Heaven",
+  "name_zh": "天坛",
+  "version": "1.0.0-divine-music-administration",
+  "reviewStatus": "approved",
+  "fence": {
+    "polygon": [
+      [
+        39.8745,
+        116.402
+      ],
+      [
+        39.8745,
+        116.41
+      ],
+      [
+        39.878,
+        116.4128
+      ],
+      [
+        39.8885,
+        116.4128
+      ],
+      [
+        39.89,
+        116.41
+      ],
+      [
+        39.8898,
+        116.3995
+      ],
+      [
+        39.8855,
+        116.3965
+      ],
+      [
+        39.8765,
+        116.3965
+      ]
+    ],
+    "buffer_m": 3000
+  },
+  "spots": [
+    {
+      "id": "circular-mound-altar",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Circular Mound Altar",
+      "name_zh": "圜丘坛",
+      "order": 1,
+      "lat": 39.8765,
+      "lng": 116.4082,
+      "radius_m": 45.0,
+      "is_must_listen": true,
+      "audio": "/temple-of-heaven/audio/spots/circular-mound-altar/audio.mp3",
+      "duration_sec": null,
+      "transcript": "You are standing before the Circular Mound Altar, the open-air heart of the Temple of Heaven. Built in fifteen thirty under the Jiajing Emperor, this three-tier marble platform was where the emperor came each winter solstice to sacrifice to Heaven itself — no roof, no walls around the altar: nothing between the emperor and the sky. The numbers are all nines. The top tier is nine zhang across, the middle fifteen, the lower twenty-one — one, three, five, seven, nine: the five ancient heaven numbers. Count the stone panels: nine rings around the center, each ring a multiple of nine, three thousand four hundred two stones in all. Stand on the round stone at the center — the Heart of Heaven — speak, and hear your own voice return amplified. Walk north toward the Imperial Vault, a small hall behind the round wall.",
+      "landmark": "the three-tier open marble altar",
+      "cover": "/temple-of-heaven/audio/spots/circular-mound-altar/cover.jpg"
+    },
+    {
+      "id": "imperial-vault-echo-wall",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Imperial Vault of Heaven & Echo Wall",
+      "name_zh": "皇穹宇与回音壁",
+      "order": 2,
+      "lat": 39.8789,
+      "lng": 116.4082,
+      "radius_m": 40.0,
+      "is_must_listen": true,
+      "audio": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The Imperial Vault of Heaven sits inside a perfect circular wall. Built in fifteen thirty as the storing place for the tablets of Heaven — the god's name plate lived here, brought out to the altar on sacrifice days. The hall is small and precise: nineteen meters tall, fifteen and a half across, a single-eaved cone under a gilded finial, blue tiles for the color of the sky. Eight inner columns and eight outer ones hold the roof. But the wall behind you is the fame. It is the Echo Wall — three point seven meters high, built of dense grey brick polished so smooth that sound travels along its curve. Stand at one end, whisper to the wall, and a listener at the far end hears you clearly. In front of the hall, the third flagstone marks the wall's center: clap once there, and the echo comes back three times. Then walk north along the raised bridge.",
+      "landmark": "the small cone-roofed hall inside the round wall",
+      "cover": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/cover.jpg"
+    },
+    {
+      "id": "danbi-bridge",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Danbi Bridge",
+      "name_zh": "丹陛桥",
+      "order": 3,
+      "lat": 39.8812,
+      "lng": 116.4082,
+      "radius_m": 60.0,
+      "is_must_listen": false,
+      "audio": "/temple-of-heaven/audio/spots/danbi-bridge/audio.mp3",
+      "duration_sec": null,
+      "transcript": "This raised walkway under you is the Danbi Bridge — not a bridge over water, but a bridge over ground: three hundred sixty meters long and taller than the earth it crosses. It links the two halves of the Temple of Heaven, from the Circular Mound in the south to the Hall of Prayer in the north. On sacrifice days the emperor walked here along the center — the way was reserved for Heaven's son, and carved cloud-and-stone slabs still mark it underfoot. Look left and right: old cypresses line the bridge, some planted when the temple was new, six hundred years ago. Halfway along, a path forks east toward the Slaughter Pavilion, where animals were made ready for the rite. Keep north — the great triple-roofed hall is ahead.",
+      "landmark": "the raised sacred way between the two altars",
+      "cover": "/temple-of-heaven/audio/spots/danbi-bridge/cover.jpg"
+    },
+    {
+      "id": "hall-of-prayer-good-harvests",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Hall of Prayer for Good Harvests",
+      "name_zh": "祈年殿",
+      "order": 4,
+      "lat": 39.8849,
+      "lng": 116.4082,
+      "radius_m": 50.0,
+      "is_must_listen": true,
+      "audio": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Ahead is the Hall of Prayer for Good Harvests — the image on every Beijing postcard, and the whole point of the temple. Thirty-eight meters tall on a three-tier marble base, round under three blue roofs, it was rebuilt in eighteen ninety after a lightning fire, exactly on the old plan. There is no nail-bearing wall inside: twenty-eight great pillars of nanmu wood hold the whole roof, and the counting is astronomy. The four center pillars are the four seasons; the twelve around them, the months; the outer twelve, the hours of the day; the middle rings together make twenty-four — the solar terms — and all twenty-eight stand for the lunar mansions. The emperor came each spring to pray for harvest here. Walk to the north side, where a smaller hall guarded the tablets year-round.",
+      "landmark": "the triple blue roofs on the three-tier terrace",
+      "cover": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/cover.jpg"
+    },
+    {
+      "id": "imperial-hall-heaven",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Imperial Hall of Heaven",
+      "name_zh": "皇乾殿",
+      "order": 5,
+      "lat": 39.8865,
+      "lng": 116.4082,
+      "radius_m": 25.0,
+      "is_must_listen": false,
+      "audio": "/temple-of-heaven/audio/spots/imperial-hall-heaven/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The smaller hall north of the great one is the Imperial Hall of Heaven — the quiet storehouse of the prayer temple. While the Round Altar kept the tablets of Heaven in the south, this hall held the tablets used at the Hall of Prayer, brought out each spring for the harvest rite and returned after. Built with the original temple in fourteen twenty, it sits behind its own gate, quieter than the crowds in front — few visitors walk this far, and the courtyard keeps its old silence. Note the blue tiles and the stone terrace; the proportions echo the great hall without competing with it. From here the route turns east, along a long covered walkway of seventy-two bays.",
+      "landmark": "the quiet tablet hall behind the prayer hall",
+      "cover": "/temple-of-heaven/audio/spots/imperial-hall-heaven/cover.jpg"
+    },
+    {
+      "id": "long-corridor-tiantan",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Seventy-Two Bays Corridor",
+      "name_zh": "七十二长廊",
+      "order": 6,
+      "lat": 39.8845,
+      "lng": 116.4105,
+      "radius_m": 45.0,
+      "is_must_listen": false,
+      "audio": "/temple-of-heaven/audio/spots/long-corridor-tiantan/audio.mp3",
+      "duration_sec": null,
+      "transcript": "This long covered walkway is the Seventy-Two Bays — a roofed corridor on the east side of the prayer-hall terrace, also called the Seventy-Two Connected Rooms. In temple days it was a service route: offerings and sacrificial animals traveled under this roof from the preparation kitchen to the altar area, out of the rain and out of the emperor's sight. Today it belongs to the park's morning people — locals with birdcages, chess boards, and dancing groups fill it from dawn. Walk it slowly: the bays frame the old cypresses one by one, and the red pillars make a rhythm you can feel. At the far end you will reach the western quarter of the temple, where the emperor prepared himself for Heaven.",
+      "landmark": "the long roofed walkway east of the prayer hall",
+      "cover": "/temple-of-heaven/audio/spots/long-corridor-tiantan/cover.jpg"
+    },
+    {
+      "id": "palace-of-abstinence",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Palace of Abstinence",
+      "name_zh": "斋宫",
+      "order": 7,
+      "lat": 39.8794,
+      "lng": 116.404,
+      "radius_m": 40.0,
+      "is_must_listen": false,
+      "audio": "/temple-of-heaven/audio/spots/palace-of-abstinence/audio.mp3",
+      "duration_sec": null,
+      "transcript": "West of the axis lies the Palace of Abstinence — a small fortress for one man's purification. Before each great sacrifice the emperor moved here for three days, under rules as strict as law: no meat, no wine, no music, no bedroom life, no criminal cases, no visits to the sick or the mourning. The main hall, the Beamless Hall, is a vaulted brick chamber with no wooden beams at all — fire-proof, plain, and serious. Two walls and two moats surround the compound; a bell tower was added in seventeen forty-three, and on sacrifice morning the bell rang from the moment the emperor left this gate until he reached the altar. Few tourists come here; the courtyard is one of the quietest in Beijing.",
+      "landmark": "the walled purification compound west of the axis",
+      "cover": "/temple-of-heaven/audio/spots/palace-of-abstinence/cover.jpg"
+    },
+    {
+      "id": "double-ring-pavilion",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Double-Ring Longevity Pavilion",
+      "name_zh": "双环万寿亭",
+      "order": 8,
+      "lat": 39.879,
+      "lng": 116.4018,
+      "radius_m": 30.0,
+      "is_must_listen": false,
+      "audio": "/temple-of-heaven/audio/spots/double-ring-pavilion/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Ahead in the northwest garden stands the strangest pavilion in the park: the Double-Ring Longevity Pavilion — two round pavilions joined into one, sharing a single roof ridge. It was built in seventeen forty-one by the Qianlong Emperor for his mother's fiftieth birthday; the paired rings mean twin peaches of longevity — harmony, luck, long life. Its roof tiles are peacock blue, a color found nowhere else in this park. And it is not native here: the pavilion stood inside the Zhongnanhai lake complex for two centuries, until nineteen seventy-five, when the whole wooden structure was taken apart, moved, and rebuilt in this garden, piece by numbered piece. It remains the only example of its form in Chinese classical architecture.",
+      "landmark": "the twin-ring pavilion with peacock-blue tiles",
+      "cover": "/temple-of-heaven/audio/spots/double-ring-pavilion/cover.jpg"
+    },
+    {
+      "id": "divine-music-administration",
+      "scenic_id": "temple-of-heaven",
+      "name_en": "Divine Music Administration",
+      "name_zh": "神乐署",
+      "order": 9,
+      "lat": 39.8778,
+      "lng": 116.399,
+      "radius_m": 35.0,
+      "is_must_listen": false,
+      "audio": "/temple-of-heaven/audio/spots/divine-music-administration/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The compound ahead is the Divine Music Administration — the temple's conservatory. In Ming and Qing times, several hundred musicians and dancers lived and trained here, rehearsing the rites of Heaven: the bells, chimes, flutes, and the formal dances that accompanied sacrifice. The music was not decoration; every note was fixed by ritual law, played by scholars and supervised by court officials. The compound survived the centuries and now houses a small museum of sacrificial music — on quiet days you may catch rehearsal sounds drifting over the walls. From here the park spreads west and south into woods; the axis you have walked — altar, vault, bridge, prayer hall — is the oldest continuous idea in Beijing: a city aligned with Heaven.",
+      "landmark": "the western compound of ritual music",
+      "cover": "/temple-of-heaven/audio/spots/divine-music-administration/cover.jpg"
+    }
+  ],
+  "audio_intro": null,
+  "files": [
+    {
+      "url": "/temple-of-heaven/audio/spots/circular-mound-altar/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/danbi-bridge/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/imperial-hall-heaven/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/long-corridor-tiantan/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/palace-of-abstinence/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/double-ring-pavilion/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/temple-of-heaven/audio/spots/divine-music-administration/audio.mp3",
+      "bytes": 0
+    }
+  ]
+}

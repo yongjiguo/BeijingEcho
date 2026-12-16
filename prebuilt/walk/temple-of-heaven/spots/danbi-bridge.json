@@ -1,0 +1,16 @@
+{
+  "id": "danbi-bridge",
+  "scenic_id": "temple-of-heaven",
+  "name_en": "Danbi Bridge",
+  "name_zh": "丹陛桥",
+  "order": 3,
+  "lat": 39.8812,
+  "lng": 116.4082,
+  "radius_m": 60.0,
+  "is_must_listen": false,
+  "audio": "/temple-of-heaven/audio/spots/danbi-bridge/audio.mp3",
+  "duration_sec": null,
+  "transcript": "This raised walkway under you is the Danbi Bridge — not a bridge over water, but a bridge over ground: three hundred sixty meters long and taller than the earth it crosses. It links the two halves of the Temple of Heaven, from the Circular Mound in the south to the Hall of Prayer in the north. On sacrifice days the emperor walked here along the center — the way was reserved for Heaven's son, and carved cloud-and-stone slabs still mark it underfoot. Look left and right: old cypresses line the bridge, some planted when the temple was new, six hundred years ago. Halfway along, a path forks east toward the Slaughter Pavilion, where animals were made ready for the rite. Keep north — the great triple-roofed hall is ahead.",
+  "landmark": "the raised sacred way between the two altars",
+  "cover": "/temple-of-heaven/audio/spots/danbi-bridge/cover.jpg"
+}

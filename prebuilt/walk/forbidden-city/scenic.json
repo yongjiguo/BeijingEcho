@@ -1,0 +1,897 @@
+{
+  "id": "forbidden-city",
+  "name_en": "The Forbidden City",
+  "name_zh": "故宫 · 紫禁城",
+  "version": "1.2.0-full-46",
+  "reviewStatus": "approved",
+  "map": {
+    "image": "/forbidden-city/map.jpg",
+    "calibration": [
+      {
+        "lat": 39.9255,
+        "lng": 116.3875,
+        "px": [
+          0,
+          0
+        ]
+      },
+      {
+        "lat": 39.9095,
+        "lng": 116.4055,
+        "px": [
+          4389,
+          5088
+        ]
+      }
+    ]
+  },
+  "fence": {
+    "polygon": [
+      [
+        39.9118,
+        116.3966
+      ],
+      [
+        39.9121,
+        116.3979
+      ],
+      [
+        39.9136,
+        116.4027
+      ],
+      [
+        39.923,
+        116.4033
+      ],
+      [
+        39.9237,
+        116.3976
+      ],
+      [
+        39.9229,
+        116.3901
+      ],
+      [
+        39.9149,
+        116.3898
+      ]
+    ],
+    "buffer_m": 3000
+  },
+  "spots": [
+    {
+      "id": "meridian-gate",
+      "scenic_id": "forbidden-city",
+      "name_en": "Meridian Gate",
+      "name_zh": "午门",
+      "order": 1,
+      "lat": 39.913817,
+      "lng": 116.397168,
+      "radius_m": 40,
+      "is_must_listen": true,
+      "audio": "/forbidden-city/audio/spots/meridian-gate/audio.mp3",
+      "duration_sec": null,
+      "transcript": "You are standing before the Meridian Gate, the formal southern entrance of the Forbidden City. Raised in fourteen twenty under the Yongle Emperor, it was rebuilt in sixteen forty-seven and repaired again in eighteen oh-one. At nearly thirty-eight meters it remains the tallest structure in the palace — higher, in fact, than the Hall of Supreme Harmony you will meet shortly. The plan is a deep U. Two galleries of thirteen bays curve forward like wild-goose wings, and the whole composition was read as a phoenix spreading its tail, which is why people long called it the Tower of Five Phoenixes. Count the openings: three from where you stand, five from the courtyard beyond. The central passage belonged to the emperor alone — no one else walked it, save a bride-empress on her wedding day and, once in a lifetime, the three top scholars of the empire. Walk through toward the Gate of Supreme Harmony.",
+      "landmark": "the vast U-shaped gate tower rising ahead of you",
+      "cover": "/forbidden-city/audio/spots/meridian-gate/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/meridian-gate/cover1.jpg",
+        "/forbidden-city/audio/spots/meridian-gate/cover2.jpg",
+        "/forbidden-city/audio/spots/meridian-gate/cover3.jpg"
+      ]
+    },
+    {
+      "id": "the-golden-water-bridge",
+      "scenic_id": "forbidden-city",
+      "name_en": "The Golden Water Bridge",
+      "name_zh": "",
+      "order": 2,
+      "lat": 39.914455520088815,
+      "lng": 116.39756041730016,
+      "radius_m": 18.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "taihe-men",
+      "scenic_id": "forbidden-city",
+      "name_en": "Gate of Supreme Harmony",
+      "name_zh": "太和门",
+      "order": 3,
+      "lat": 39.915287,
+      "lng": 116.397106,
+      "radius_m": 20,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/taihe-men/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The gate ahead is the Gate of Supreme Harmony, the largest gate in the Forbidden City and the formal entrance to the Outer Court. The river you just crossed is the Inner Golden Water, spanned by five marble bridges. The open square around it covers some twenty-six thousand square meters. In the Ming dynasty this was where emperors held court at dawn, hearing reports and issuing orders in the open air. Look at the bronze lions by the door — Ming castings, standing guard for centuries. The gate itself carries a story of crisis: in eighteen eighty-eight, weeks before the Guangxu Emperor's wedding, fire burned it down. With no time to rebuild, craftsmen raised a full-scale replica in painted canvas and paper. It was so convincing that long-serving courtiers could not tell the difference, and the bride passed through the replica on her wedding day. What you see now is the reconstruction of the following year. Continue north toward the Hall of Supreme Harmony.",
+      "landmark": "the largest gate in the palace, flanked by bronze lions",
+      "cover": "/forbidden-city/audio/spots/taihe-men/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/taihe-men/cover1.jpg",
+        "/forbidden-city/audio/spots/taihe-men/cover2.jpg",
+        "/forbidden-city/audio/spots/taihe-men/cover3.jpg"
+      ]
+    },
+    {
+      "id": "square-of-hall-of-supreme-harmony",
+      "scenic_id": "forbidden-city",
+      "name_en": "Square of Hall of Supreme Harmony",
+      "name_zh": "",
+      "order": 4,
+      "lat": 39.9160365019299,
+      "lng": 116.39708707636542,
+      "radius_m": 30.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-supreme-harmony",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Supreme Harmony",
+      "name_zh": "太和殿",
+      "order": 5,
+      "lat": 39.917168,
+      "lng": 116.397005,
+      "radius_m": 20,
+      "is_must_listen": true,
+      "audio": "/forbidden-city/audio/spots/hall-of-supreme-harmony/audio.mp3",
+      "duration_sec": null,
+      "transcript": "You are now facing the Hall of Supreme Harmony — the Golden Throne Hall, the largest building in the Forbidden City. Eleven bays wide and rising thirty-five meters with its terrace, it burned down and was rebuilt many times. The hall before you dates from sixteen ninety-five, under the Kangxi Emperor. Look at the roof corners: ten guardian figures perch along the eaves — no other building in China was allowed ten. Note what this hall was not: it was never an office. Emperors held court at gates, as you heard earlier. This hall opened only for grand state occasions — coronations, royal weddings, the dispatch of armies — a handful of days in any given year. For most of the dynasty it stood empty, awaiting an occasion. When you are ready, walk to the smaller square hall ahead — the Hall of Central Harmony.",
+      "landmark": "the vast double-eaved hall on the three-tier marble terrace",
+      "cover": "/forbidden-city/audio/spots/hall-of-supreme-harmony/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/hall-of-supreme-harmony/cover1.jpg",
+        "/forbidden-city/audio/spots/hall-of-supreme-harmony/cover2.jpg",
+        "/forbidden-city/audio/spots/hall-of-supreme-harmony/cover3.jpg"
+      ]
+    },
+    {
+      "id": "hall-of-central-harmony",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Central Harmony",
+      "name_zh": "中和殿",
+      "order": 6,
+      "lat": 39.917807,
+      "lng": 116.396982,
+      "radius_m": 25,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/hall-of-central-harmony/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The small square hall ahead is the Hall of Central Harmony — easily walked past, and once the easiest to overlook of the three great halls. Its plan is a simple square, three bays each way, capped by a gilded bronze finial on a single-eaved pointed roof. The name comes from the Doctrine of the Mean: centrality as the root of the world, harmony as its way. This was the emperor's green room. Before a grand ceremony in the Hall of Supreme Harmony, he rested here and received his attendants. Before sacrificing at the altars of Heaven and Earth, he reviewed the ritual texts in this hall. And before the imperial plowing ceremony, he personally inspected seeds and farming tools. The two larger halls carry the ceremony; this one holds the preparation. Continue north to the Hall of Preserving Harmony, last of the three.",
+      "landmark": "the small square hall with the gilded finial",
+      "cover": "/forbidden-city/audio/spots/hall-of-central-harmony/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/hall-of-central-harmony/cover1.jpg",
+        "/forbidden-city/audio/spots/hall-of-central-harmony/cover2.jpg",
+        "/forbidden-city/audio/spots/hall-of-central-harmony/cover3.jpg"
+      ]
+    },
+    {
+      "id": "hall-of-preserving-harmony",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Preserving Harmony",
+      "name_zh": "保和殿",
+      "order": 7,
+      "lat": 39.918342,
+      "lng": 116.396954,
+      "radius_m": 25,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/hall-of-preserving-harmony/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The last of the three great halls stands before you: the Hall of Preserving Harmony. Nine bays wide and twenty-nine and a half meters tall, its double-eaved roof carries nine guardian figures. Inside, the front columns were deliberately removed — an old building trick that opens the floor. From the Qianlong reign onward this hall hosted the final stage of the imperial civil-service examination. Thousands had survived the provincial rounds; the finalists wrote for a day here. The top three walked out through the emperor's own gate, as you heard at the Meridian Gate. Two child emperors also lived here in the dynasty's first years: first Shunzhi, then the young Kangxi. The hall even changed names to mark each temporary residence. Cross the terrace and descend to the western quarters, toward the Hall of Mental Cultivation.",
+      "landmark": "the last great hall of the central terrace",
+      "cover": "/forbidden-city/audio/spots/hall-of-preserving-harmony/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/hall-of-preserving-harmony/cover1.jpg",
+        "/forbidden-city/audio/spots/hall-of-preserving-harmony/cover2.jpg",
+        "/forbidden-city/audio/spots/hall-of-preserving-harmony/cover3.jpg"
+      ]
+    },
+    {
+      "id": "gate-of-heavenly-purity",
+      "scenic_id": "forbidden-city",
+      "name_en": "Gate of Heavenly Purity",
+      "name_zh": "乾清门",
+      "order": 8,
+      "lat": 39.919203,
+      "lng": 116.39691,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/gate-of-heavenly-purity/audio.mp3",
+      "duration_sec": 131,
+      "transcript": "Gate of Heavenly Purity. The Gate of Heavenly Purity is the principal entrance to the Inner Court of the Forbidden City. Since its completion in the early 15th century, it has been rebuilt many times because of damage or total destruction by fire. The current gate is datable to the third year of Emperor Qianlong's reign in the 18th century. In Qing times, emperors held morning audience at this gate. Among them Emperor Kangxi, who was in power from 1662 to 1722, was the most diligent. On the day of morning audience, at around 8 o'clock in the morning, he ascended the throne placed in the center of the marble platform of the gate, receiving ministers' reports on state affairs and responding with corresponding instructions. Glazed tile screens flank the south of the Gate of Heavenly Purity, with a pair of gilt-bronze lions and a pair of gilt-bronze water vats standing in front. The platform of the gate joins the raised imperial passageway northward, which leads all the way to the foot of the marble stairs in front of the Hall of Heavenly Purity.",
+      "landmark": "the gilded-lion gate between Outer and Inner Court",
+      "cover": "/forbidden-city/audio/spots/gate-of-heavenly-purity/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/gate-of-heavenly-purity/cover1.jpg",
+        "/forbidden-city/audio/spots/gate-of-heavenly-purity/cover2.jpg",
+        "/forbidden-city/audio/spots/gate-of-heavenly-purity/cover3.jpg"
+      ]
+    },
+    {
+      "id": "palace-of-heavenly-purity",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Heavenly Purity",
+      "name_zh": "乾清宫",
+      "order": 9,
+      "lat": 39.920087,
+      "lng": 116.39688,
+      "radius_m": 15,
+      "is_must_listen": true,
+      "audio": "/forbidden-city/audio/spots/palace-of-heavenly-purity/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Ahead rises the Palace of Heavenly Purity — the emperor's own home. Ming emperors and the first Qing rulers slept and worked here until seventeen twenty-three. Above the throne hangs a board written by the Shunzhi Emperor: zheng da guang ming — uprightness shining before Heaven. It hid a state secret. From Yongzheng's reign, the chosen heir's name was sealed in a box and placed behind this very board, opened only when the emperor died. The future of the empire once waited behind those four characters. This courtyard also feasted: here the Kangxi and Qianlong emperors held their banquets of the thousand elders, entertaining thousands of guests past sixty-five. Keep walking — the small hall ahead, the Hall of Union, keeps the empire's most guarded objects: the twenty-five imperial seals.",
+      "landmark": "the double-eaved hall under the Zhengda Guangming board",
+      "cover": "/forbidden-city/audio/spots/palace-of-heavenly-purity/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/palace-of-heavenly-purity/cover1.jpg",
+        "/forbidden-city/audio/spots/palace-of-heavenly-purity/cover2.jpg",
+        "/forbidden-city/audio/spots/palace-of-heavenly-purity/cover3.jpg"
+      ]
+    },
+    {
+      "id": "hall-of-union",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Union",
+      "name_zh": "交泰殿",
+      "order": 10,
+      "lat": 39.920441,
+      "lng": 116.396852,
+      "radius_m": 20,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/hall-of-union/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The Hall of Union is small — a single square room under a gilded finial. It is a quieter cousin of the Hall of Central Harmony you saw earlier. But what it stores matters. The Qianlong Emperor fixed the empire's seals at twenty-five, sorting out the chaotic collection left by his forebears. In seventeen forty-eight, the complete set was stored here. They ratified edicts, treaties, and appointments — the physical signature of imperial authority. Above the throne hangs the Kangxi Emperor's board reading wu wei — action through non-action. On the western side stands the great chiming clock that set the official time for the entire palace. On the eastern side, an ancient water clock. Exit north — the last hall of the Inner Court, the Palace of Earthly Tranquility, waits ahead.",
+      "landmark": "the small square hall that stores the imperial seals",
+      "cover": "/forbidden-city/audio/spots/hall-of-union/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/hall-of-union/cover1.jpg",
+        "/forbidden-city/audio/spots/hall-of-union/cover2.jpg",
+        "/forbidden-city/audio/spots/hall-of-union/cover3.jpg"
+      ]
+    },
+    {
+      "id": "palace-of-earthly-tranquility",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Earthly Tranquility",
+      "name_zh": "坤宁宫",
+      "order": 11,
+      "lat": 39.920741,
+      "lng": 116.396836,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/palace-of-earthly-tranquility/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The Palace of Earthly Tranquility closes the Inner Court's axis. Its story took a strange turn. Built as the empress's residence, it was rebuilt in sixteen fifty-five on the Manchu pattern of the palace in Shenyang. Notice the doorway opens on the east side, not the center — a Manchu touch, kept from the Shenyang design. The western section became the shamanic hall, where Manchu rites were performed daily; the eastern chamber kept a sweeter role — the imperial bridal chamber. Three young emperors, Kangxi, Tongzhi, and Guangxu, each spent their wedding night in this small room. Steady, dynastic business at one end; wedding candles at the other. Beyond this hall the axis opens into the Imperial Garden — pine shade, ancient cypresses, and a twisting rockery hill to end your central walk.",
+      "landmark": "the hall with the east-facing door and wedding chamber",
+      "cover": "/forbidden-city/audio/spots/palace-of-earthly-tranquility/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/palace-of-earthly-tranquility/cover1.jpg",
+        "/forbidden-city/audio/spots/palace-of-earthly-tranquility/cover2.jpg",
+        "/forbidden-city/audio/spots/palace-of-earthly-tranquility/cover3.jpg"
+      ]
+    },
+    {
+      "id": "imperial-garden",
+      "scenic_id": "forbidden-city",
+      "name_en": "Imperial Garden",
+      "name_zh": "御花园",
+      "order": 12,
+      "lat": 39.921365,
+      "lng": 116.396829,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/imperial-garden/audio.mp3",
+      "duration_sec": null,
+      "transcript": "You have reached the Imperial Garden — the garden behind the palaces, laid out in fourteen twenty and little changed since. It is small and dense: eighty meters deep and one hundred forty wide, packed with pines, cypresses, and scholar's rocks around one central hall. The axis ends at the Hall of Imperial Peace, the single building here that sits on the central line. To the northeast, look up at the rock mound called Gathered Elegance. Twin stone dragons once spouted water from its face for the emperor's pleasure — the only fountain of its kind left in the palace. Ancient trees crowd the paths; a few pairs have grown fused, twin trunks sharing one bark, known as the linked trees. Rest a moment. When you are ready, the north gate waits at the end of the axis.",
+      "landmark": "the walled garden of pines and rockery",
+      "cover": "/forbidden-city/audio/spots/imperial-garden/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/imperial-garden/cover1.jpg",
+        "/forbidden-city/audio/spots/imperial-garden/cover2.jpg",
+        "/forbidden-city/audio/spots/imperial-garden/cover3.jpg"
+      ]
+    },
+    {
+      "id": "hall-of-character-cultivation",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Character Cultivation",
+      "name_zh": "",
+      "order": 13,
+      "lat": 39.9212641948121,
+      "lng": 116.39608416283313,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-imperial-peace",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Imperial Peace",
+      "name_zh": "",
+      "order": 14,
+      "lat": 39.92170459884016,
+      "lng": 116.39681862630509,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "gate-of-loyal-obedience",
+      "scenic_id": "forbidden-city",
+      "name_en": "Gate of Loyal Obedience",
+      "name_zh": "",
+      "order": 15,
+      "lat": 39.92192757676051,
+      "lng": 116.39676562137815,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "bower-of-crimson-snow",
+      "scenic_id": "forbidden-city",
+      "name_en": "Bower of Crimson Snow",
+      "name_zh": "",
+      "order": 16,
+      "lat": 39.92129093422915,
+      "lng": 116.3975289406873,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-abstinence",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Abstinence",
+      "name_zh": "",
+      "order": 17,
+      "lat": 39.919602083038825,
+      "lng": 116.39799596649249,
+      "radius_m": 20.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-mental-cultivation",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Mental Cultivation",
+      "name_zh": "养心殿",
+      "order": 18,
+      "lat": 39.919732,
+      "lng": 116.395734,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/palace-of-mental-cultivation/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Turn west now, into the Hall of Mental Cultivation. From seventeen twenty-three onward, every Qing emperor from Yongzheng to Puyi lived and worked here. Palace and office shared one compound — the real heart of late Qing power. Above the throne hangs a panel in the Yongzheng Emperor's own hand: uprightness, balance, benevolence, harmony — his formula for rule. In the eastern chamber, look for the curtained seat. After eighteen sixty-one, two empresses dowager governed the empire from behind that curtain, while child emperors sat on the throne. In the western chambers, privacy: a study where ministers were received behind closed doors. Farther in sits the famous Studio of Three Rarities, where the Qianlong Emperor kept three treasured calligraphy masterpieces. Continue north into the Western Palaces, toward the Palace of Gathered Elegance, home of Cixi.",
+      "landmark": "the modest courtyard complex west of the central axis",
+      "cover": "/forbidden-city/audio/spots/palace-of-mental-cultivation/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/palace-of-mental-cultivation/cover1.jpg",
+        "/forbidden-city/audio/spots/palace-of-mental-cultivation/cover2.jpg",
+        "/forbidden-city/audio/spots/palace-of-mental-cultivation/cover3.jpg"
+      ]
+    },
+    {
+      "id": "palace-of-eternal-longevity",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Eternal Longevity",
+      "name_zh": "",
+      "order": 19,
+      "lat": 39.92019898364013,
+      "lng": 116.39577785967775,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-earthly-honor",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Earthly Honor",
+      "name_zh": "",
+      "order": 20,
+      "lat": 39.920666001275706,
+      "lng": 116.39577090872083,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-gathered-elegance",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Gathered Elegance",
+      "name_zh": "储秀宫",
+      "order": 21,
+      "lat": 39.921138,
+      "lng": 116.395741,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/palace-of-gathered-elegance/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The courtyards around you are the Western Palaces, home of the imperial consorts. This one, the Palace of Gathered Elegance, carries the strongest story. In eighteen fifty-two, a seventeen-year-old girl entered the Forbidden City as a minor concubine and was assigned these rooms. She bore the future Tongzhi Emperor while living in this quarter. From this courtyard she rose to rule China for nearly half a century — the Empress Dowager Cixi. For her fiftieth birthday, in eighteen eighty-four, the palace was rebuilt. The bill: some six hundred thirty thousand taels of silver — a staggering sum for one residence. The rooms keep that birthday arrangement today. Look for the empty scent vessels by the tables; they were used to fumigate the halls. What began as one wing among the consorts' quarters ended as a monument to one person's power. Now walk back east to the Gate of Heavenly Purity, where the Qing emperors held court.",
+      "landmark": "the consort's palace rebuilt for Cixi's birthday",
+      "cover": "/forbidden-city/audio/spots/palace-of-gathered-elegance/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/palace-of-gathered-elegance/cover1.jpg",
+        "/forbidden-city/audio/spots/palace-of-gathered-elegance/cover2.jpg",
+        "/forbidden-city/audio/spots/palace-of-gathered-elegance/cover3.jpg"
+      ]
+    },
+    {
+      "id": "hall-of-supreme-principle",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Supreme Principle",
+      "name_zh": "",
+      "order": 22,
+      "lat": 39.92018360682724,
+      "lng": 116.39512045162856,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-eternal-spring",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Eternal Spring",
+      "name_zh": "",
+      "order": 23,
+      "lat": 39.920649621245495,
+      "lng": 116.39510550830411,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-universal-happiness",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Universal Happiness",
+      "name_zh": "",
+      "order": 24,
+      "lat": 39.921113647460366,
+      "lng": 116.39510556466614,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "shenwu-men",
+      "scenic_id": "forbidden-city",
+      "name_en": "Gate of Divine Prowess",
+      "name_zh": "神武门",
+      "order": 25,
+      "lat": 39.922286,
+      "lng": 116.396771,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/shenwu-men/audio.mp3",
+      "duration_sec": null,
+      "transcript": "The Gate of Divine Prowess stands ahead — your exit, and the palace's north gate since fourteen twenty. Its first name, Xuanwu Men, honored a dark warrior god of the north. It was changed in the Kangxi era to avoid the emperor's personal name. History turned at this doorway. On the fifth of November, nineteen twenty-four, the last emperor, Puyi, left through this gate under escort — and the imperial era in China truly ended. The museum later hung its own name board here, and this gate became the visitor exit. The tower above you is smaller than its southern twin, as a north gate should be. Step through, cross the moat, and the city of Beijing takes you back — from the emperor's forbidden city to yours.",
+      "landmark": "the north gate tower where the museum exit stands",
+      "cover": "/forbidden-city/audio/spots/shenwu-men/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/shenwu-men/cover1.jpg",
+        "/forbidden-city/audio/spots/shenwu-men/cover2.jpg",
+        "/forbidden-city/audio/spots/shenwu-men/cover3.jpg"
+      ]
+    },
+    {
+      "id": "palace-of-compassion-and-tranquility",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Compassion and Tranquility",
+      "name_zh": "慈宁宫",
+      "order": 26,
+      "lat": 39.919048109182675,
+      "lng": 116.39434482056356,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/palace-of-compassion-and-tranquility/audio.mp3",
+      "duration_sec": 157,
+      "transcript": "The western area of the Forbidden City in Beijing, called the world of women, is the place where wives of late emperors lived during the Ming and Qing dynasties. In accordance with the feudal culture, emperors should not live with the wives of late emperors. Thus, the Palace of Compassion and Tranquility, known as Cining Palace, was constructed in order to house them. Additionally, great ceremonies were held here to bestow titles of honor upon Empress Dowagers, to celebrate their birthdays, or to temporarily lay their bodies after they had passed away. The Palace of Compassion and Tranquility first debuted in 1536. It was the palatial residence especially built for Empress Dowager Zhang under the order of the Jiajing Emperor in the Ming dynasty. In 1769, the 34th year of the Qianlong reign of the Qing dynasty, the main hall of the Palace of Compassion and Tranquility was rebuilt with multiple eaves, and the rear hall was moved further north, in the layout as seen today. The courtyard, bounded by the east and west covered corridors which connect the Gate of Compassion and Tranquility to the south and the wing houses of the rear hall to the north, forms an independent architectural complex. The main hall, with front and rear verandas, a gable-and-hip roof with double eaves covered in yellow glazed tiles, is seven bays wide and five bays deep. In front of the main hall is a moon terrace, where major ceremonies and celebrations for the Empress Dowager, such as her birthday, were held; the terraces are connected and joined by a set of wooden structures called tenon and mortise. The rear hall, furnished with all sorts of statues of Buddha and the ritual instruments, was where Empress Dowagers worshipped the Buddha. It was also known as the Great Buddha Hall.",
+      "landmark": "the empress dowager's palace in the western quarter",
+      "cover": "/forbidden-city/audio/spots/palace-of-compassion-and-tranquility/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/palace-of-compassion-and-tranquility/cover1.jpg",
+        "/forbidden-city/audio/spots/palace-of-compassion-and-tranquility/cover2.jpg",
+        "/forbidden-city/audio/spots/palace-of-compassion-and-tranquility/cover3.jpg"
+      ]
+    },
+    {
+      "id": "palace-of-great-benevolence",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Great Benevolence",
+      "name_zh": "",
+      "order": 27,
+      "lat": 39.92026009272538,
+      "lng": 116.3979790360816,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-celestial-favor",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Celestial Favor",
+      "name_zh": "",
+      "order": 28,
+      "lat": 39.92073809646529,
+      "lng": 116.39794608717364,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-accumulated-purity",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Accumulated Purity",
+      "name_zh": "",
+      "order": 29,
+      "lat": 39.92119711151005,
+      "lng": 116.39793713831394,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-prolonging-happiness",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Prolonging Happiness",
+      "name_zh": "",
+      "order": 30,
+      "lat": 39.92041539596346,
+      "lng": 116.39863736394595,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-eternal-harmony",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Eternal Harmony",
+      "name_zh": "",
+      "order": 31,
+      "lat": 39.9207484028647,
+      "lng": 116.39859637814726,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-great-brilliance",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Great Brilliance",
+      "name_zh": "",
+      "order": 32,
+      "lat": 39.92121240936933,
+      "lng": 116.39858543255103,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "gallery-of-treasures",
+      "scenic_id": "forbidden-city",
+      "name_en": "Treasure Gallery (Ningshou Quarter)",
+      "name_zh": "珍宝馆（宁寿宫区）",
+      "order": 34,
+      "lat": 39.918773,
+      "lng": 116.4004,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/gallery-of-treasures/audio.mp3",
+      "duration_sec": null,
+      "transcript": "East of the central axis lies the Ningshou quarter — a palace inside the palace. The Qianlong Emperor built it for his retirement, planning to hand over the throne and grow old here. He never lived in it, but his plan gave the Forbidden City its finest side gallery. The Treasure Gallery fills the halls around: about four hundred pieces of gold, silver, jade, and pearl. Do not miss the jeweled bonsai — landscape scenes built stone by stone and coral by coral for the court's tables. At the quarter's gate, look for the Nine-Dragon Wall: nine glazed dragons chasing a pearl. Its tiles were fired separately; a mistake in one would have ruined the whole row. Walk the quarter slowly; the ticket is small, the objects are not.",
+      "landmark": "the eastern quarter behind the Nine-Dragon Wall",
+      "cover": "/forbidden-city/audio/spots/gallery-of-treasures/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/gallery-of-treasures/cover1.jpg",
+        "/forbidden-city/audio/spots/gallery-of-treasures/cover2.jpg",
+        "/forbidden-city/audio/spots/gallery-of-treasures/cover3.jpg"
+      ]
+    },
+    {
+      "id": "hall-of-imperial-supremacy",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Imperial Supremacy",
+      "name_zh": "",
+      "order": 35,
+      "lat": 39.91993305480353,
+      "lng": 116.40031197230894,
+      "radius_m": 20.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "palace-of-tranquil-longevity",
+      "scenic_id": "forbidden-city",
+      "name_en": "Palace of Tranquil Longevity",
+      "name_zh": "",
+      "order": 36,
+      "lat": 39.920251052385865,
+      "lng": 116.40029500264865,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-viewing-opera",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Viewing Opera",
+      "name_zh": "",
+      "order": 37,
+      "lat": 39.92093225190965,
+      "lng": 116.40078325176933,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "pavilion-of-appreciation",
+      "scenic_id": "forbidden-city",
+      "name_en": "Pavilion of Appreciation",
+      "name_zh": "",
+      "order": 38,
+      "lat": 39.92071084090151,
+      "lng": 116.39968983051227,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-spiritual-cultivation",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Spiritual Cultivation",
+      "name_zh": "",
+      "order": 39,
+      "lat": 39.92085207155465,
+      "lng": 116.40025706408612,
+      "radius_m": 15.0,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "pavilion-of-pleasant-sounds",
+      "scenic_id": "forbidden-city",
+      "name_en": "Pavilion of Pleasant Sounds",
+      "name_zh": "",
+      "order": 40,
+      "lat": 39.920608242721016,
+      "lng": 116.40078321240127,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-of-joyful-longevity",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall of Joyful Longevity",
+      "name_zh": "",
+      "order": 41,
+      "lat": 39.92125207975745,
+      "lng": 116.40025711268731,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "the-belvedere-of-well-nourished-harmony",
+      "scenic_id": "forbidden-city",
+      "name_en": "The Belvedere of Well-Nourished Harmony",
+      "name_zh": "",
+      "order": 42,
+      "lat": 39.92158909558852,
+      "lng": 116.40025014756958,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "well-of-concubine-zhen",
+      "scenic_id": "forbidden-city",
+      "name_en": "Well of Concubine Zhen",
+      "name_zh": "",
+      "order": 43,
+      "lat": 39.92190400962883,
+      "lng": 116.39999710116831,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "big-stone-carving",
+      "scenic_id": "forbidden-city",
+      "name_en": "Big Stone Carving",
+      "name_zh": "",
+      "order": 44,
+      "lat": 39.91878758935101,
+      "lng": 116.3970493926445,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hill-of-piled-of-excellence",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hill of Piled of Excellence",
+      "name_zh": "",
+      "order": 45,
+      "lat": 39.921749854109706,
+      "lng": 116.39732389727709,
+      "radius_m": 15,
+      "is_must_listen": false,
+      "audio": "",
+      "duration_sec": null,
+      "transcript": ""
+    },
+    {
+      "id": "hall-for-ancestral-worship",
+      "scenic_id": "forbidden-city",
+      "name_en": "Hall for Ancestral Worship (Clock Gallery)",
+      "name_zh": "奉先殿（钟表馆）",
+      "order": 46,
+      "lat": 39.91875,
+      "lng": 116.39855,
+      "radius_m": 30,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/hall-for-ancestral-worship/audio.mp3",
+      "duration_sec": null,
+      "transcript": "A short detour east brings you to the Hall for Ancestral Worship, the imperial family temple, now home of the Clock Gallery. Inside are mechanical clocks gathered by the Qing court from England, France, Switzerland, and the palace's own workshops. They take the shape of gilded pagodas, pavilions, carriages — automatons by the dozen. The star performs on schedule: an English clockwork figure that kneels, dips its brush, and writes eight Chinese characters in neat strokes. Two centuries old, it still writes on demonstration days. The court adored these machines, and tribute embassies knew it; Europe's best workshops shipped their showpieces here. When you finish, cross back toward the central axis. The Treasure Gallery in the Ningshou quarter lies just beyond — and its Nine-Dragon Wall is worth the walk.",
+      "landmark": "the eastern hall of the Clock Gallery",
+      "cover": "/forbidden-city/audio/spots/hall-for-ancestral-worship/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/hall-for-ancestral-worship/cover1.jpg",
+        "/forbidden-city/audio/spots/hall-for-ancestral-worship/cover2.jpg",
+        "/forbidden-city/audio/spots/hall-for-ancestral-worship/cover3.jpg"
+      ]
+    },
+    {
+      "id": "corner-tower",
+      "scenic_id": "forbidden-city",
+      "name_en": "Corner Tower",
+      "name_zh": "角楼",
+      "order": 47,
+      "lat": 39.9233,
+      "lng": 116.3903,
+      "radius_m": 40,
+      "is_must_listen": false,
+      "audio": "/forbidden-city/audio/spots/corner-tower/audio.mp3",
+      "duration_sec": null,
+      "transcript": "Look along the wall to the west — the Corner Tower balances on the corner of the rampart. Built in fourteen twenty as part of the palace's defense, it rises to a gilded finial. From the base of the wall that is twenty-seven and a half meters. Its roof is the wonder: many hip-and-gable sections assembled into one cross-shaped tower. Folk tradition rounds off the tangle as nine beams, eighteen columns, and seventy-two ridges — a saying that only gestures at the real complexity. Once a watch post, it now guards something lighter: it is the most photographed silhouette in Beijing, mirrored in the moat at sunset. When you leave by the north gate, look back — the tower will be behind you, holding the corner it has held for six hundred years.",
+      "landmark": "the cross-shaped tower on the northwest corner",
+      "cover": "/forbidden-city/audio/spots/corner-tower/cover.jpg",
+      "images": [
+        "/forbidden-city/audio/spots/corner-tower/cover1.jpg",
+        "/forbidden-city/audio/spots/corner-tower/cover2.jpg",
+        "/forbidden-city/audio/spots/corner-tower/cover3.jpg"
+      ]
+    }
+  ],
+  "audio_intro": null,
+  "files": [
+    {
+      "url": "/forbidden-city/audio/spots/meridian-gate/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/taihe-men/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/hall-of-supreme-harmony/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/hall-of-central-harmony/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/hall-of-preserving-harmony/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/gate-of-heavenly-purity/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/palace-of-heavenly-purity/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/hall-of-union/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/palace-of-earthly-tranquility/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/imperial-garden/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/palace-of-mental-cultivation/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/palace-of-gathered-elegance/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/shenwu-men/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/palace-of-compassion-and-tranquility/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/gallery-of-treasures/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/hall-for-ancestral-worship/audio.mp3",
+      "bytes": 0
+    },
+    {
+      "url": "/forbidden-city/audio/spots/corner-tower/audio.mp3",
+      "bytes": 0
+    }
+  ]
+}
