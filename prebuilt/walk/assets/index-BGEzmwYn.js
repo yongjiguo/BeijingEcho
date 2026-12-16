@@ -7,6 +7,7 @@ var e=Object.create,t=Object.defineProperty,n=Object.getOwnPropertyDescriptor,r=
       ${t.map((e,t)=>`<div class="scenic-cell">
       <button class="scenic-card ${e.id===i?`on`:``}" data-scenic="${e.id}" ${e.ready?``:`disabled`}>
         <span class="num">${t+1}</span>
+        <img class="card-ic" src="/images/thumbs/spot-${e.id}.webp" alt="" loading="lazy" onerror="this.style.display='none'">
         <span class="card-main">
           <span class="t">${e.name_en}</span>
           <span class="s">${l(e.name_zh)}</span>

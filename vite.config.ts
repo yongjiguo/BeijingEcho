@@ -20,5 +20,9 @@ function copyWalk(): Plugin {
 }
 
 export default defineConfig({
+  // content/ holds the runtime assets (spots.json, images, gallery, icons,
+  // manifest) that the app fetches — ship them with the build so the deployed
+  // site serves real files instead of SPA fallbacks.
+  publicDir: 'content',
   plugins: [copyWalk()],
 });
