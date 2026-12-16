@@ -1,12 +1,14 @@
 {
- "id": "pavilion-of-enchanting-scenes",
- "scenic_id": "beihai-park",
- "name_en": "The Pavilion of Enchanting Scenes and The Pavilion of Refreshing Mist",
- "name_zh": "漪澜堂·倚晴楼",
- "order": 4,
- "lat": 39.923002,
- "lng": 116.383008,
- "radius_m": 45.0,
- "is_must_listen": false,
- "landmark": "the waterside halls on the north slope of Jade Islet"
+  "id": "pavilion-of-enchanting-scenes",
+  "scenic_id": "beihai-park",
+  "name_en": "The Pavilion of Enchanting Scenes and The Pavilion of Refreshing Mist",
+  "name_zh": "漪澜堂·倚晴楼",
+  "order": 4,
+  "lat": 39.923002,
+  "lng": 116.383008,
+  "radius_m": 45.0,
+  "is_must_listen": false,
+  "landmark": "the waterside halls on the north slope of Jade Islet",
+  "audio": "/beihai-park/audio/spots/pavilion-of-enchanting-scenes/audio.mp3",
+  "transcript": "These waterside halls wrapping the north slope are the Pavilion of Enchanting Scenes — Qianlong's souvenir from his southern tour. In seventeen fifty-one, having admired Jinshan Temple rising from the Yangtze at Zhenjiang, he had the idea rebuilt here: halls wrapping the hill, facing the water. Thirty-eight heritage buildings on one point two hectares, sixty bays of gallery between the eastern and western towers — in the emperor's own words, \"gaze south at the pagoda, look north over the waves.\" Each hall had its job: one for his reading, one for poetry with court literati, one for watching plays. Then came the strangest chapter — for nearly sixty years, from nineteen fifty-nine to twenty sixteen, the elegant Fangshan Restaurant cooked imperial court cuisine here. Only at the end of twenty twenty-two, after restoration, did the halls return to visitors. Continue along the western shore to the low gallery ahead — Yuegu Tower."
 }

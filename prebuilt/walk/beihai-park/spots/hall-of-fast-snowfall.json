@@ -1,12 +1,14 @@
 {
- "id": "hall-of-fast-snowfall",
- "scenic_id": "beihai-park",
- "name_en": "The Hall of Fast Snowfall",
- "name_zh": "快雪堂",
- "order": 10,
- "lat": 39.929372,
- "lng": 116.380634,
- "radius_m": 35.0,
- "is_must_listen": false,
- "landmark": "the courtyard of calligraphy steles west of the Nine-Dragon Screen"
+  "id": "hall-of-fast-snowfall",
+  "scenic_id": "beihai-park",
+  "name_en": "The Hall of Fast Snowfall",
+  "name_zh": "快雪堂",
+  "order": 10,
+  "lat": 39.929372,
+  "lng": 116.380634,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "landmark": "the courtyard of calligraphy steles west of the Nine-Dragon Screen",
+  "audio": "/beihai-park/audio/spots/hall-of-fast-snowfall/audio.mp3",
+  "transcript": "The nanmu hall in this courtyard is the Hall of Fast Snowfall — and Qianlong said it himself: this hall, named after snow, has nothing to do with snow. It was built for stones. In seventeen seventy-nine the governor-general Yang Jingsu presented the court with forty-eight stone slabs of master calligraphy, carved a century earlier for the collector Feng Quan. Delighted, the emperor raised this hall in rare scented nanmu and brushed the name plaque himself. The collection is named after Wang Xizhi's short letter \"Clearing After Snowfall\" — the treasure you heard of at Yuegu Tower — on which Qianlong wrote seventy-four colophons over fifty years. Tall Taihu rocks in the rear court are said to be leftovers from a Song emperor's lost garden. From nineteen twenty-three this courtyard was the Songpo Library, with Liang Qichao as librarian and the poet Xu Zhimo on staff. Step into the nearby courtyard to meet a wall far older — the Iron Screen Wall."
 }

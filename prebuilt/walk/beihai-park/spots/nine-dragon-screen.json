@@ -1,12 +1,14 @@
 {
- "id": "nine-dragon-screen",
- "scenic_id": "beihai-park",
- "name_en": "The Nine-Dragon Screen",
- "name_zh": "九龙壁",
- "order": 9,
- "lat": 39.930468,
- "lng": 116.381347,
- "radius_m": 35.0,
- "is_must_listen": false,
- "landmark": "the long glazed wall with nine coiling dragons"
+  "id": "nine-dragon-screen",
+  "scenic_id": "beihai-park",
+  "name_en": "The Nine-Dragon Screen",
+  "name_zh": "九龙壁",
+  "order": 9,
+  "lat": 39.930468,
+  "lng": 116.381347,
+  "radius_m": 35.0,
+  "is_must_listen": false,
+  "landmark": "the long glazed wall with nine coiling dragons",
+  "audio": "/beihai-park/audio/spots/nine-dragon-screen/audio.mp3",
+  "transcript": "Here stands the Nine-Dragon Screen, built in seventeen fifty-six as the glazed front wall of a monastery hall — a court record prices it at nineteen thousand taels of silver. About twenty-six meters long and over six meters tall, it is China's only double-sided nine-dragon screen: nine huge coiling dragons on each face, eighteen in all, chasing flaming pearls through waves and clouds. Count the central yellow dragon — fifth from either side, the \"nine and five\" arrangement reserved for emperors. And here is the real game: you came for nine dragons, but the wall carries six hundred and thirty-five. The rest hide small on the roof ridges and tiles — count them yourself if your eyes are patient. The hall it guarded burned long ago, leaving the screen standing alone since the fires of nineteen hundred and nineteen. The courtyard just west, the Hall of Fast Snowfall, holds the next collection."
 }

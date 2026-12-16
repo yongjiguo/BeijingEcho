@@ -1,12 +1,14 @@
 {
- "id": "five-dragon-pavilions",
- "scenic_id": "beihai-park",
- "name_en": "Five Dragon Pavilions",
- "name_zh": "五龙亭",
- "order": 12,
- "lat": 39.928548,
- "lng": 116.379786,
- "radius_m": 50.0,
- "is_must_listen": false,
- "landmark": "the row of waterside pavilions stretching into the northwest lake"
+  "id": "five-dragon-pavilions",
+  "scenic_id": "beihai-park",
+  "name_en": "Five Dragon Pavilions",
+  "name_zh": "五龙亭",
+  "order": 12,
+  "lat": 39.928548,
+  "lng": 116.379786,
+  "radius_m": 50.0,
+  "is_must_listen": false,
+  "landmark": "the row of waterside pavilions stretching into the northwest lake",
+  "audio": "/beihai-park/audio/spots/five-dragon-pavilions/audio.mp3",
+  "transcript": "The five pavilions walking out into the lake on S-shaped bridges are the Five Dragon Pavilions, built in sixteen oh-two under the Ming Wanli Emperor — older than most of what you have seen today. The names run Longze, Chengxiang, Zixiang, Yongrui, Fucui; the central hall, Longze, carries a roof round above and square below — heaven over earth — with a dragon coffered ceiling inside. The layout is hierarchy made visible: the emperor and empress had this central pavilion for fishing, moon-watching and fireworks, while civil and military officials filled the outer four. Green glazed roofs trimmed in yellow, white marble railings, and since seventeen sixty-three stone bridges underfoot — the wooden originals were replaced, damaged again in nineteen hundred, and restored to design in nineteen seventy-four. One more stop along the shore to the northwest corner — the vast hall locals call the Minor Western Heaven."
 }

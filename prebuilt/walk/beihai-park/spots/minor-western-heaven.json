@@ -1,12 +1,14 @@
 {
- "id": "minor-western-heaven",
- "scenic_id": "beihai-park",
- "name_en": "The Minor Western Heaven",
- "name_zh": "小西天",
- "order": 13,
- "lat": 39.928652,
- "lng": 116.378675,
- "radius_m": 50.0,
- "is_must_listen": false,
- "landmark": "the vast square hall with glazed hills in the northwest corner"
+  "id": "minor-western-heaven",
+  "scenic_id": "beihai-park",
+  "name_en": "The Minor Western Heaven",
+  "name_zh": "小西天",
+  "order": 13,
+  "lat": 39.928652,
+  "lng": 116.378675,
+  "radius_m": 50.0,
+  "is_must_listen": false,
+  "landmark": "the vast square hall with glazed hills in the northwest corner",
+  "audio": "/beihai-park/audio/spots/minor-western-heaven/audio.mp3",
+  "transcript": "Your last stop is the Minor Western Heaven — and it began as a birthday present. Between seventeen sixty-eight and seventeen seventy, the Qianlong Emperor built this complex as a gift of long life for his mother, the Empress Dowager Xiaosheng. The Hall of Paradise inside covers about twelve hundred square meters with a beam span of thirteen and a half meters — the largest square pavilion-style palace building in China. Under the octagonal dragon ceiling hangs Qianlong's own gold plaque: World of Ultimate Bliss. Inside stands a clay mountain of two hundred and twenty-six arhats and Buddhas rising from a painted sea — Beijingers call it the Arhat Mountain — while the whole hall sits ringed by water and bridges, a model of the Buddhist cosmos. Filial piety, at imperial scale, in glazed tile. Your walk ends here by the water — the lake, the pagoda on its islet, and the city beyond are yours to enjoy."
 }

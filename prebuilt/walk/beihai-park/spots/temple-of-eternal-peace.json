@@ -1,12 +1,14 @@
 {
- "id": "temple-of-eternal-peace",
- "scenic_id": "beihai-park",
- "name_en": "Temple of Eternal Peace",
- "name_zh": "永安寺",
- "order": 3,
- "lat": 39.923002,
- "lng": 116.383008,
- "radius_m": 45.0,
- "is_must_listen": false,
- "landmark": "the temple gate climbing Jade Islet"
+  "id": "temple-of-eternal-peace",
+  "scenic_id": "beihai-park",
+  "name_en": "Temple of Eternal Peace",
+  "name_zh": "永安寺",
+  "order": 3,
+  "lat": 39.923002,
+  "lng": 116.383008,
+  "radius_m": 45.0,
+  "is_must_listen": false,
+  "landmark": "the temple gate climbing Jade Islet",
+  "audio": "/beihai-park/audio/spots/temple-of-eternal-peace/audio.mp3",
+  "transcript": "The gate ahead begins the climb — the Temple of Eternal Peace, rising in tiers up the south slope of Jade Islet. It started in sixteen fifty-one, when the young Shunzhi Emperor accepted a Tibetan lama's request and built a temple here among the ruins of Ming palaces. Hall above hall — Falun, Zhengjue, Pu'an — the axis climbs toward the pagoda on the summit. This was not a one-season project. The temple was renamed and expanded in seventeen forty-one, enlarged again a decade later, and Qianlong set up his own inscribed steles here in seventeen seventy-four — four emperors and over a century from first stone to final ornament. What you climb past today is largely the careful restoration of nineteen ninety-three, faithful to the Qing layout. Save your breath for the hill; the north slope, and the waterside halls of the Enchanting Scenes, wait on the other side."
 }

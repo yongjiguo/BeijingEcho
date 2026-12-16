@@ -1,12 +1,14 @@
 {
- "id": "yuegu-tower",
- "scenic_id": "beihai-park",
- "name_en": "Yuegu Tower",
- "name_zh": "阅古楼",
- "order": 5,
- "lat": 39.924829,
- "lng": 116.381901,
- "radius_m": 30.0,
- "is_must_listen": false,
- "landmark": "the low gallery on the western shore holding the Sanxitang calligraphy stones"
+  "id": "yuegu-tower",
+  "scenic_id": "beihai-park",
+  "name_en": "Yuegu Tower",
+  "name_zh": "阅古楼",
+  "order": 5,
+  "lat": 39.924829,
+  "lng": 116.381901,
+  "radius_m": 30.0,
+  "is_must_listen": false,
+  "landmark": "the low gallery on the western shore holding the Sanxitang calligraphy stones",
+  "audio": "/beihai-park/audio/spots/yuegu-tower/audio.mp3",
+  "transcript": "The low, curved gallery on the west slope is Yuegu Tower — shaped like two half-moons embracing, and built for one purpose: to hold the Sanxitang calligraphy stones. In seventeen forty-seven, the Qianlong Emperor ordered the finest calligraphy in the imperial collection compiled: three hundred and forty works by one hundred and thirty-five masters, spanning fifteen hundred years from the Wei-Jin era to the late Ming. The collection filled thirty-two volumes and was engraved onto four hundred and ninety-five stone slabs — a stone backup of Chinese handwriting, lining these walls upstairs and down. The name comes from Qianlong's three treasures, led by Wang Xizhi's \"Joyful Clearing after Snow\" — you will meet that hall again shortly across the water. Since the restoration of nineteen sixty-three the stones sit sealed, and the gallery opens only on limited days. Now climb toward the summit — the White Pagoda is waiting above."
 }
