@@ -28,7 +28,7 @@ import urllib.request
 
 # ---- MiniMax 供应商配置（TokenPlanPlus 订阅，OpenAI 兼容国内端点） ----
 DEFAULT_BASE_URL = "https://api.minimax.cn"
-DEFAULT_MODEL = "MiniMax-M3.1-Flash"
+DEFAULT_MODEL = "MiniMax-M4"
 API_KEY_ENV = "MINIMAX_API_KEY"
 
 HTTP_TIMEOUT = 300

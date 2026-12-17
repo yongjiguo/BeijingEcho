@@ -342,3 +342,118 @@ DOM 断言值（verify_page 重跑取数）：
 ## R4.8 消耗说明
 
 本轮新增：2 次冒烟（第 8 次 17s 死于渲染层、第 9 次 27s 全程）+ 2 个零 LLM 诊断脚本（从 plan.html 内嵌 JSON 复现 markdown 崩溃点；重跑 verify_page 取 DOM 断言）+ 1 次 N3 复用。第 8 次 1 个编排请求、第 9 次 1 个编排请求，均一次成功零重试——M3.1-Flash 单次编排消耗显著低于 M4（无 thinking 重试放大）。失败样本 plan.html 已存 /tmp/smoke_r4_fail1_plan.html 备查，诊断脚本均在 /tmp 未触碰项目文件。
+
+---
+
+# Fix Round 5 — 回退 MiniMax-M4（2026-12-18 控制器裁决后实施）
+
+**结论：BLOCKED（第 10/11 次尝试，重跑额度用尽）— 模型回退本身完成（TDD RED→GREEN，95 passed 全绿），M4 两次冒烟均全程跑通 exit=0（N3→N4→N5 事件链完整，N4 无任何 HTTP 层故障——16k/300s/low 档修复稳定生效），但 verify.passed=False 两次同败于同一崩溃链：`hotels[].highlights` 字段缺失（schema 偏移）→ 页面 JS `h.highlights.split()` 抛错 → renderBudget/renderTips 中断 → tips DOM 0/6 + 页面预算明细不渲染 + plan.html<50KB。M4 输出同样存在 schema 形态偏移（两次两种组合），且与 M3.1-Flash 一样漏进校验链盲区（validate 只查 days[]，不查 hotels[] 字段完整性与顶层 weather/budget 形态）。M1 验收仍未闭环；阻塞定性从"模型选择"修正为"管线 schema 约束力"。**
+
+## R5.1 代码改动（TDD，已落地，95 passed 全绿）
+
+- `llm.py`：`DEFAULT_MODEL "MiniMax-M3.1-Flash" → "MiniMax-M4"`（仅此一个常量；REASONING_EFFORT="low"/DEFAULT_MAX_TOKENS=16000/HTTP_TIMEOUT=300 全部保留不动）。回退后模块 docstring 中 `model=MiniMax-M4` 描述恢复准确，无需改动。
+- `test_llm.py`：`test_chat_posts_contract_and_extracts_content` 的 model 断言同步回 `"MiniMax-M4"`。
+- TDD 过程：先 RED（`assert 'MiniMax-M3.1-Flash' == 'MiniMax-M4'` 失败，`1 failed, 14 passed`）→ 改常量 → 全量回归 **95 passed 全绿**（5.30s），与控制器预期一致。
+
+## R5.2 第 10 次冒烟（M4 回退后首次）
+
+| 项 | 值 |
+|---|---|
+| 耗时 | **134s**（06:59:24 → 07:01:38） |
+| 退出码 | **0**（管线全程跑通） |
+| verify | **passed=False** |
+
+事件序列完整：`n3|开始采集 → n3|POI 事实就绪（0 条）→ n3|采集完成 → n4|精选与编排开始 → n4|行程编排完成 → n5|渲染与验收开始 → n5|渲染与验收完成 → pipeline 完成：…plan.html | …plan.md | verify.passed=False`。五件套产出。134s 远低于 run6 的 472s——N4 编排一次通过零重试（normalize 前置消解预算数值失败面的预期生效）。
+
+## R5.3 第 11 次冒烟（重跑额度 1/1）
+
+| 项 | 值 |
+|---|---|
+| 耗时 | **378s**（07:03:02 → 07:09:20） |
+| 退出码 | **0**（全程跑通） |
+| verify | **passed=False** |
+
+378s 显著长于 run10 的 134s——N4 内发生了 lint 校验重试（重试轮原因管线事件不可见），最终某轮通过校验输出 tripData。verify 结论与 run10 完全同格局（同 console 错误、同 tips 0）。
+
+## R5.4 两次产物核验矩阵（brief Step 4 全项）
+
+| 核验项 | run10 | run11 | 判定 |
+|---|---|---|---|
+| 五件套齐全（tripData/plan.html/plan.md/sources×5） | ✅（11651B/45010B/4059B） | ✅（10013B/43435B/3921B） | ✅ |
+| tripData dayLabel D0/D1 | ✅ D0/D1 | ✅ D0/D1 | ✅ |
+| weather.icon 合法（枚举 7 值） | ✅ overcast/overcast | ✅ overcast/overcast | ✅ |
+| 预算三数自洽（tripData 内） | ✅ total 5504=perPerson 2752×2 | ✅ total 4404=perPerson 2202×2 | ✅ |
+| tickets 一景点一条 | ⚠️ **无从核验**：budget 无 tickets 五分类键（形态偏移） | ⚠️ 同左 | ❌（偏移所致） |
+| plan.md 六节 | ⚠️❌ 标题齐全，天气四字段/住宿三字段/预算分类明细空，概览 travelers 输出 dict repr | ⚠️❌ 同格局，另 dateRange=dict 概览日期空 | ❌ 内容残缺 |
+| plan.html >50KB | ❌ 45010B | ❌ 43435B | ❌ |
+| verify report.passed=True | ❌ False：console 1 错 + tips 0/6 | ❌ False：同 | ❌ |
+| 可靠度标注抽查 | ✅ ≈×27、估算×33 | ✅ ≈×14、估算×16 | ✅ |
+
+DOM 断言值（verify_page 重跑取数）：
+
+| 断言 | run10 期望/实测 | run11 期望/实测 | 判定 |
+|---|---|---|---|
+| `.day-card` | 2/2 | 2/2 | ✓ |
+| `.tl-item` | 14/14 | 14/14 | ✓ |
+| `.meal-card` | 5/5 | 4/4 | ✓ |
+| `.tip-card` | 6/**0** | 6/**0** | ✗ |
+| `.budget-total-amount` | ¥5504/¥5,504 | ¥4404/¥4,404 | ✓（数值容差内） |
+| console errors | 0/**1** | 0/**1** | ✗ |
+
+两次 console 错误逐字相同：`Cannot read properties of undefined (reading 'split')`。
+
+## R5.5 崩溃源确证（并修正 R4.6 的归因偏差）
+
+template.html 渲染调用顺序（line 560-569）：`renderWeather → renderDays → renderHotels → renderBudget → renderTips`。崩溃点在 **renderHotels line 519**：
+
+```js
+const tags = h.highlights.split(/[;；、,，]/)…
+```
+
+run10/run11 的 `hotels[]` 元素字段为 `{area, checkIn, checkOut, cost, name, nights, note, rooms}`——**无 `highlights` 字段** → `undefined.split()` → pageerror → renderBudget/renderTips 不再执行。现象全部对齐：day/tl/meal 断言 ✓（renderDays 在崩溃前）、tips 0/6（renderTips 未执行）、页面预算分类明细不渲染（renderBudget 未执行，加剧 html 偏小）；而 `.budget-total-amount` 断言仍 ✓ 是因为它是**模板静态占位符** `¥{{TOTAL_BUDGET}}`（line 393），Python 渲染期已替换，不依赖 JS。
+
+**修正 R4.6 归因**：run9 的同一 console 错误当时被归因为 "dateRange=dict 触发 .split 崩"——实测复核 template.html 后确认 `dateRange/travelers` 仅被赋给 `textContent`（line 562-563，dict 会安全转字符串不崩），真正的崩溃源同样是 run9 hotels 字段偏移（`location/checkInDate/…` 无 highlights）。结论不变（schema 偏移漏到渲染层），崩溃字段修正为 `hotels[].highlights`。
+
+**校验缺口链**：`plan.py` 结构门只查 days 形状与字段存在性；`validate.py` 只查 `days[].weather.icon` 枚举等 days 域内规则——`hotels[]` 字段完整性、顶层 weather/budget 形态均无校验 → 偏移两头放行直达渲染层。
+
+## R5.6 M4 两次输出的 schema 偏移证据（对照管线约定）
+
+| 字段 | 管线约定 | run10 实际 | run11 实际 |
+|---|---|---|---|
+| hotels[] 元素 | `area/pricePerNight/highlights/rating` | `{area,checkIn,checkOut,cost,name,nights,note,rooms}`（**缺 highlights → 致命**） | 同 run10（**缺 highlights → 致命**） |
+| 顶层 weather | dict `{summary,avgHigh,avgLow,rainfall,clothing,tips}` | `{daily,reliability,summary}` | `{days,sourceReliability,summary}` |
+| budget | 五分类 `{transport/accommodation/food/tickets/other}` 各含 `{items[],subtotal}` | `{categories,currency,perPerson,pricingNote,total}` | `{categories,currency,note,perPerson,remainingFromTarget,targetBudget,total}` |
+| travelers | 字符串 | dict `{adults,children,elders}` | dict 同 |
+| dateRange | 字符串 | 字符串 ✅ | dict `{start,end}` |
+| meal.recommended | 推荐菜名字符串 | 布尔 | 字符串 ✅ |
+
+**结论（实测确凿）**：M4 在 temperature=1.0 下 schema 遵循同样不稳定——两次运行两种偏移组合（同字段两次不同形态），并非稳定对齐；run6（fix round 2）曾出现五分类 budget 形态属同一抖动谱系的另一次采样。**致命共性偏移是 hotels 缺 highlights（两次均缺，直接崩页面 JS）**。与 M3.1-Flash 的差异只在内容质量与速度，不在 schema 约束力。校验链盲区使这些偏移绕过 lint/normalize（budget.categories 形态下五分类校验空转、tickets 明细检查无从触发）。
+
+## R5.7 M1 最终验收结论（对照 spec §14 各条：已验证 / 待 M2）
+
+| §14 条目 | M1 口径结论 |
+|---|---|
+| 1. 端到端 | **部分已验证**：管线 exit=0、五件套齐全、N3→N4→N5 事件链完整、全降级路径与可靠度标注正确（≈/估算）均 ✅；但 verify.passed=False → **验收未闭环 ❌** |
+| 2. 成果质量 | **部分已验证**：预算三数自洽（tripData 内 total=Σ=perPerson×人数、页面 DOM 数值一致）✅、DOM 断言 4/5（days/tl/meal/budget ✓，tips ✗）、行程主体质量好；html<50KB ❌、tips 渲染中断 ❌ → **未闭环 ❌** |
+| 3. 修改（L1/L3） | M1 范围外，**待 M2** |
+| 4. 文字版 | plan.md 与 tripData 同源生成 ✅ 六节标题齐全；内容三处残缺（同源偏移）❌；微信粘贴排版待 M2 真机验证 → **未闭环 ❌** |
+| 5. 分享链接 | M1 范围外（M1 以 runs/ 目录交付），**待 M2** |
+| 6. 限流 | M1 范围外，**待 M2** |
+| 7. 成本 | 订阅额度消耗可预测 ✅ 已验证（M4 编排单请求 ~11k-13k completion tokens，耗时 134s-378s 可控；历轮无按量费用）；「搜索工具按量 ≤0.5 元/次」实测 **待 M2**（本机搜索工具全降级未产生按量调用） |
+| 8. 知识库 | 导入层 ✅ 已验证（curated 27 条幂等入库）；管线命中路径（poi_facts 0 条：首跑无缓存+search_poi 不可用）与「二次规划按量 ≤0.3 元」**待 M2**（依赖搜索工具可用+二次规划场景） |
+
+**总判定：M1 冒烟验收未通过（BLOCKED）**。11 次冒烟积累的事实：N3 采集层（含全降级）11 次零失败 ✅；N4 HTTP 层（16k/300s/low）自 fix round 2 后零故障 ✅；N4 编排可产出行程主体（run6 起 6 次全部产出 tripData）✅；**唯一卡点收敛为 LLM schema 形态偏移 × 校验链盲区 → 渲染层崩溃 → verify False**。
+
+## R5.8 阻塞定性与修复方向（需新一轮裁决，超本回合白名单）
+
+两代模型（M4/M3.1-Flash）均已实测 schema 偏移，**问题不在模型选择，在管线对 tripData schema 的约束力**。候选方向（可组合）：
+
+1. **校验前置拦截（推荐）**：`validate_trip`/结构门补三类形态校验——`hotels[]` 必需字段（highlights/area/pricePerNight，缺则 lint 报 issue 走 LLM 重试）、顶层 weather 六字段、budget 五分类 `{items[],subtotal}`；把偏移拦进重试循环而非漏到渲染；
+2. **prompt 强约束**：`plan.py` 编排 prompt 内嵌 tripData JSON Schema + few-shot 片段（当前 prompt 为文字约定，实测约束力不足）；
+3. **渲染层防御**：template.html `h.highlights || ''` 兜底等（治标，md 同源残缺仍需 1/2 解决）。
+
+模型建议：修复后仍用 **M4** 复测（M1 验收口径；内容质量好、schema 略优；134s-378s 耗时在 spec「5 分钟内收到成果」边缘可接受；M3.1-Flash 速度优势 17× 留 M2 再评估）。
+
+## R5.9 消耗说明
+
+本轮新增：2 次冒烟（run10 134s ≈1 个编排请求；run11 378s ≈2-4 个编排请求含 lint 重试，单请求 ~11k-13k completion tokens）+ 1 个零 LLM 核验脚本（/tmp/diag_r5_verify.py：verify_page 重跑取 DOM/console 明细 + tripData 形态/三数/tickets/可靠度全项核验，共执行 2 次）+ 2 次模板源码复核（零调用）。TokenPlanPlus 订阅额度边际，无按量费用。诊断脚本均在 /tmp，未触碰白名单外项目文件。
