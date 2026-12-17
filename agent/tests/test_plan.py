@@ -97,3 +97,63 @@ def test_missing_budget_triggers_retry(monkeypatch):
     assert validate_trip(data) == []
     assert len(seen) == 2                          # 首轮编排 + 一次结构门重试
     assert "[STRUCTURE]" in seen[1] and "budget" in seen[1]
+
+# ---- 终审修复波 2 F1/F2：hotels 字符串字段机械兜底 + 语义结构缺失拦截 ----
+
+def test_hotel_string_fields_get_defaults_without_retry(monkeypatch):
+    # run10/11 崩溃场景：hotels 缺 highlights → 页面 JS h.highlights.split() 崩。
+    # highlights/area/rating 为纯展示字符串，validate 前机械补 ""（空串对页面 JS
+    # 安全），不消耗 LLM 重试（仅 1 条响应：走重试 FakeLLM 队列空即 AssertionError）；
+    # name 是身份字段不兜底，缺失由结构门报 STRUCTURE 走重试。
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["hotels"] = [{"name": "A"}]
+    llm = LLM_with(FakeLLM([json.dumps(raw, ensure_ascii=False)]))
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert validate_trip(data) == []
+    assert data["hotels"][0]["highlights"] == ""
+    assert data["hotels"][0]["area"] == ""
+    assert data["hotels"][0]["rating"] == ""
+
+def test_weather_list_triggers_retry(monkeypatch):
+    # run8 崩溃形态：顶层 weather 为 list → 结构门报 STRUCTURE 拦进重试，
+    # FakeLLM 第二轮给正确 dict 后成功
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["weather"] = []
+    good = FIXTURE.read_text(encoding="utf-8")
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(raw, ensure_ascii=False), good])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert validate_trip(data) == []
+    assert len(seen) == 2                          # 首轮编排 + 一次结构门重试
+    assert "[STRUCTURE]" in seen[1] and "weather" in seen[1]
+
+def test_budget_without_categories_triggers_retry(monkeypatch):
+    # run8/10/11 形态：budget 无五分类键（categories[] 近亲）→ 分类 lint 空转，
+    # 结构门拦进重试；normalize 对无分类键 budget 空转不崩，门先行即安全
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["budget"] = {"total": 1}
+    good = FIXTURE.read_text(encoding="utf-8")
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(raw, ensure_ascii=False), good])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert validate_trip(data) == []
+    assert len(seen) == 2
+    assert "[STRUCTURE]" in seen[1] and "budget" in seen[1]
+
+def test_hotel_missing_name_triggers_retry(monkeypatch):
+    # 身份字段缺失：F1 不兜底 name，结构门报 STRUCTURE 由 LLM 重修
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["hotels"] = [{"highlights": ""}]
+    good = FIXTURE.read_text(encoding="utf-8")
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(raw, ensure_ascii=False), good])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert validate_trip(data) == []
+    assert len(seen) == 2
+    assert "[STRUCTURE]" in seen[1] and "hotels" in seen[1]

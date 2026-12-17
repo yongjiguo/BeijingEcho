@@ -8,11 +8,14 @@
 attempt 上限 = 1 + max_retries（默认共 3 次）。每轮：complete_json → 顶层
 isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小 tripData 形状门
 （days 非空数组 + budget/hotels/tips/weather 顶层键不得缺失；validate_trip
-对缺键 dict 不报错，故消费侧兜底）→ normalize 机械修正（budget
-subtotal/total/perPerson 重算与
-dayLabel 归一是确定性计算，warnings 忽略，不消耗 LLM 重试；budget 非 dict
-时跳过，留给 validate 报 STRUCTURE 走重试）→ validate_trip 只把关 normalize
-修不了的 issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
+对缺键 dict 不报错，故消费侧兜底；weather 非 dict / budget 无带 items 的
+五分类键 / hotels 项缺 name 亦在此拦截——run8/10/11 冒烟崩溃形态）→
+normalize 机械修正（budget subtotal/total/perPerson 重算与 dayLabel 归一是
+确定性计算，warnings 忽略，不消耗 LLM 重试；budget 非 dict 时跳过，留给
+validate 报 STRUCTURE 走重试）→ hotels 字符串展示字段机械兜底（F1：
+highlights/area/rating 缺失/None 补 ""，页面 JS 对空串安全，同样不消耗
+重试；name 不兜底，缺了由形状门拦截）→ validate_trip 只把关机械修不了的
+issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
 TICKETS_ACTIVITY_MISMATCH/STRUCTURE）→ issues 为空返回，非空拼进下一轮
 user prompt。
 LLMParseError 捕获后同样作为一轮失败继续重试；LLMError 直接上抛（放弃）。
@@ -29,6 +32,10 @@ from .models import TripRequest
 from .validate import Issue, validate_trip
 
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 结构类 issue_type（validate 侧同名常量语义一致）
+# budget 五分类键（与 validate._BUDGET_CATS 口径一致，双实现不互相 import 私有名）
+_BUDGET_CATEGORY_KEYS = ("transport", "accommodation", "food", "tickets", "other")
+# hotels 字符串展示字段：页面 JS 对其调 .split() 等方法，undefined 会崩渲染（run10/11）
+_HOTEL_STRING_FIELDS = ("highlights", "area", "rating")
 
 ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根据研究精选卡与用户行程请求，产出完整可校验的 tripData JSON。必须遵守：
 
@@ -99,8 +106,15 @@ def _structure_issues(data: dict) -> list[Issue]:
     """最小 tripData 形状门：validate_trip 对缺顶层键的 dict 不报错，消费侧兜底。
 
     days 须为非空数组；budget/hotels/tips/weather 四个 ORCHESTRATION_SYSTEM
-    已承诺的顶层键不得缺失（hotels/tips 允许空列表，budget 允许 None，
-    weather 为 dict——此处只查存在性，类型问题留给 validate_trip）。
+    已承诺的顶层键不得缺失（hotels/tips 允许空列表，budget 允许 None）。
+    终审修复波 2 补三条语义结构门（normalize 不动 hotels/weather/budget 结构，
+    故此门先于 normalize 跑不影响判定）：
+    - weather 存在则须为 dict（run8 list 形态崩 markdown 渲染）
+    - budget 为 dict 时须至少一个五分类键含 items（run8/10/11 无分类键形态
+      令分类 lint 与 normalize 预算重算空转）
+    - hotels 各项须含 name（身份字段，机械兜底不补，必须由 LLM 重修）
+    F3 注（超出本波裁决范围）：weather 为 dict 时内部键（summary/avgHigh/
+    avgLow/clothing/tips 等）缺失不在此拦截，内部键残缺只影响页面天气节内容。
     """
     issues: list[Issue] = []
     days = data.get("days")
@@ -123,7 +137,52 @@ def _structure_issues(data: dict) -> list[Issue]:
                 f"tripData 结构不符：缺少顶层字段 {key}",
                 f"顶层补齐 {key}：{hint}",
             ))
+    weather = data.get("weather")
+    if weather is not None and not isinstance(weather, dict):
+        issues.append(Issue(
+            STRUCTURE_ISSUE_TYPE, "weather",
+            f"tripData 结构不符：weather 须为对象，当前为 {type(weather).__name__}",
+            "顶层 weather 改为 JSON 对象，含 summary/avgHigh/avgLow/clothing/tips 字段",
+        ))
+    budget = data.get("budget")
+    if isinstance(budget, dict) and not any(
+            isinstance(budget.get(cat), dict) and "items" in budget[cat]
+            for cat in _BUDGET_CATEGORY_KEYS):
+        issues.append(Issue(
+            STRUCTURE_ISSUE_TYPE, "budget",
+            "tripData 结构不符：budget 缺少任何带 items 的分类键"
+            "（transport/accommodation/food/tickets/other 五分类全部缺失或形态不符）",
+            "顶层 budget 改为 JSON 对象：含 transport/accommodation/food/tickets/other"
+            " 五个分类键，每个分类为对象且含 items 数组（项含 name/cost），另含 total/perPerson",
+        ))
+    hotels = data.get("hotels")
+    if isinstance(hotels, list):
+        for idx, hotel in enumerate(hotels):
+            if not isinstance(hotel, dict) or hotel.get("name") is None:
+                issues.append(Issue(
+                    STRUCTURE_ISSUE_TYPE, f"hotels[{idx}]",
+                    f"tripData 结构不符：hotels[{idx}] 缺少 name（酒店身份字段）",
+                    "每个酒店必须有 name 字段；补齐缺失的酒店名称后再输出",
+                ))
     return issues
+
+
+def _fill_hotel_string_defaults(data: dict) -> None:
+    """F1 机械兜底（终审修复波 2）：hotels 各项字符串展示字段缺失/None 补 ""。
+
+    run10/11 冒烟崩溃源：页面 JS renderHotels 对 h.highlights 调 .split()，
+    字段 undefined 即崩渲染 → verify.passed=False。highlights/area/rating 为
+    纯展示字符串，空串安全；name 是身份字段不兜底（由 _structure_issues 报
+    STRUCTURE 走 LLM 重试）。与 normalize 同理属确定性修正，不消耗重试。
+    """
+    hotels = data.get("hotels")
+    if not isinstance(hotels, list):
+        return
+    for hotel in hotels:
+        if isinstance(hotel, dict):
+            for key in _HOTEL_STRING_FIELDS:
+                if hotel.get(key) is None:
+                    hotel[key] = ""
 
 
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
@@ -158,6 +217,9 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                 # budget 非 dict 时跳过 normalize，留给 validate 报 STRUCTURE 走重试。
                 if isinstance(data.get("budget"), (dict, type(None))):
                     normalize(data, [])
+                # F1 机械兜底：hotels 字符串展示字段缺失补 ""（run10/11 崩溃源），
+                # 同为确定性修正不消耗重试；name 不补，缺了已在结构门拦截重试。
+                _fill_hotel_string_defaults(data)
                 issues = validate_trip(data)
                 if not issues:
                     return data

@@ -24,7 +24,7 @@ DAY_LABEL_FORMAT = "DAY_LABEL_FORMAT"
 DAY_REF_IN_TEXT = "DAY_REF_IN_TEXT"
 WEATHER_ICON = "WEATHER_ICON"
 MEAL_FIELDS = "MEAL_FIELDS"
-STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 形状门（days 非空数组 / budget 为 dict），语义同 plan.py
+STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 形状门（days / budget / weather 形态、hotels 项 name、budget 五分类），语义同 plan.py
 
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
 DAY_LABEL_RE = re.compile(r"D\d+$")
@@ -240,10 +240,18 @@ def _check_day_refs(data: dict, issues: list[Issue]) -> None:
 
 
 def _check_structure(data: dict, issues: list[Issue]) -> tuple[bool, bool]:
-    """两道形状门（Task 7 裁决加固）：days 须非空数组、budget 存在则须为 dict。
+    """形状门（Task 7 裁决加固 + 终审修复波 2 三条语义结构门）。
+
+    - days 须非空数组
+    - budget 存在则须为 dict，且至少一个五分类键（transport/accommodation/
+      food/tickets/other）含 items——run8/10/11 无分类键形态会让分类求和
+      空转，须报 STRUCTURE 拦截（budget_ok=False 时跳过分类相关检查）
+    - weather 存在则须为 dict（run8 list 形态崩 markdown 渲染）；
+      F3 注（超出本波裁决范围）：weather 为 dict 时内部键缺失不在此拦截
+    - hotels 各项须含 name（身份字段，plan 侧机械兜底不补；空列表允许）
 
     返回 (days_ok, budget_ok)；任一门失败时后续对应检查跳过
-    （days 非 list / budget 非 dict 会让分类求和、逐日遍历直接崩溃）。
+    （days 非 list / budget 非 dict 或无分类键会让分类求和、逐日遍历直接崩溃或空转）。
     """
     days = data.get("days")
     days_ok = isinstance(days, list) and bool(days)
@@ -255,15 +263,46 @@ def _check_structure(data: dict, issues: list[Issue]) -> tuple[bool, bool]:
             "顶层补齐 days 数组；每天含 date/weekday/dayLabel(D0 起)/theme/weather.icon/activities",
         ))
     budget = data.get("budget")
-    budget_ok = budget is None or isinstance(budget, dict)
+    budget_ok = budget is None or (
+        isinstance(budget, dict) and any(
+            isinstance(budget.get(cat), dict) and "items" in budget[cat]
+            for cat in _BUDGET_CATS))
     if not budget_ok:
+        if isinstance(budget, dict):  # dict 但无带 items 的五分类键
+            issues.append(Issue(
+                STRUCTURE_ISSUE_TYPE,
+                "budget",
+                "tripData 结构不符：budget 缺少任何带 items 的分类键"
+                "（transport/accommodation/food/tickets/other 五分类全部缺失或形态不符）",
+                "顶层 budget 改为 JSON 对象：含 transport/accommodation/food/tickets/other"
+                " 五个分类键，每个分类为对象且含 items 数组（项含 name/cost），另含 total/perPerson",
+            ))
+        else:  # 非 dict 非 None（Task 10 原有口径）
+            issues.append(Issue(
+                STRUCTURE_ISSUE_TYPE,
+                "budget",
+                f"tripData 结构不符：budget 须为对象，当前为 {type(budget).__name__}",
+                "顶层 budget 改为 JSON 对象（含 transport/accommodation/food/tickets/other"
+                " 分类与 total/perPerson）",
+            ))
+    weather = data.get("weather")
+    if weather is not None and not isinstance(weather, dict):
         issues.append(Issue(
             STRUCTURE_ISSUE_TYPE,
-            "budget",
-            f"tripData 结构不符：budget 须为对象，当前为 {type(budget).__name__}",
-            "顶层 budget 改为 JSON 对象（含 transport/accommodation/food/tickets/other"
-            " 分类与 total/perPerson）",
+            "weather",
+            f"tripData 结构不符：weather 须为对象，当前为 {type(weather).__name__}",
+            "顶层 weather 改为 JSON 对象，含 summary/avgHigh/avgLow/clothing/tips 字段",
         ))
+    hotels = data.get("hotels")
+    if isinstance(hotels, list):
+        for idx, hotel in enumerate(hotels):
+            if not isinstance(hotel, dict) or hotel.get("name") is None:
+                issues.append(Issue(
+                    STRUCTURE_ISSUE_TYPE,
+                    f"hotels[{idx}]",
+                    f"tripData 结构不符：hotels[{idx}] 缺少 name（酒店身份字段）",
+                    "每个酒店必须有 name 字段；补齐缺失的酒店名称后再输出",
+                ))
     return days_ok, budget_ok
 
 

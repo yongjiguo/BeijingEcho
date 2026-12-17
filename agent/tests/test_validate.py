@@ -90,3 +90,33 @@ def test_empty_meal_dict_reports_meal_fields():
 def test_missing_meal_key_not_reported():
     d = load(); del d["days"][0]["activities"][4]["meal"]       # meal 键不存在 → 非餐活动语义
     assert validate_trip(d) == []
+
+# ---- 终审修复波 2 F2：weather 形态 / budget 五分类形态 / hotels 必有 name ----
+
+def test_weather_non_dict_reports_structure():
+    d = load(); d["weather"] = []                    # run8 崩 markdown 渲染的形态
+    issues = validate_trip(d)
+    assert any(i.issue_type == "STRUCTURE" and i.path == "weather" for i in issues)
+
+def test_budget_without_category_blocks_reports_structure():
+    d = load(); d["budget"] = {"total": 1}           # 五分类全部缺失（run8/10/11 近亲形态）
+    issues = validate_trip(d)
+    hit = [i for i in issues if i.issue_type == "STRUCTURE" and i.path == "budget"]
+    assert hit
+    hint = hit[0].fix_hint                            # fix_hint 列出五分类与 items 结构
+    assert all(cat in hint for cat in ("transport", "accommodation", "food", "tickets", "other"))
+    assert "items" in hint
+
+def test_budget_with_any_items_category_not_flagged():
+    d = load(); d["budget"].pop("other")             # 至少一个分类含 items → 不属本形态门
+    assert not any(i.issue_type == "STRUCTURE" and i.path == "budget" for i in validate_trip(d))
+
+def test_hotel_missing_name_reports_structure():
+    d = load(); d["hotels"] = [{"highlights": ""}]   # 缺 name（身份字段，机械兜底不补）
+    issues = validate_trip(d)
+    assert any(i.issue_type == "STRUCTURE" and i.path.startswith("hotels") for i in issues)
+
+def test_hotels_empty_list_not_flagged():
+    d = load(); d["hotels"] = []                     # 空列表允许（既有口径），各项才须 name
+    assert not any(i.issue_type == "STRUCTURE" and i.path.startswith("hotels")
+                   for i in validate_trip(d))
