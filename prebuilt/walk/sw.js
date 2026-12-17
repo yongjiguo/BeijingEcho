@@ -9,7 +9,8 @@
  *                               fresh wins whenever the network is up)
  * - content assets (mp3/jpg/png/webp) -> cache-first (offline packs live in
  *   `scenic-<id>` caches written by OfflineManager; runtime copies land in
- *   `content-runtime-v1`)
+ *   `content-runtime-v2` — bumped from v1 to purge stale beihai covers whose
+ *   URLs kept the same path but the bytes changed)
  * - everything else (hashed bundles, fonts) -> cache-first via runtime cache
  *
  * Activate prunes stale shell versions; scenic-* caches are version-managed
@@ -17,7 +18,7 @@
  */
 
 const SHELL_CACHE = 'shell-v2';
-const RUNTIME_CACHE = 'content-runtime-v1';
+const RUNTIME_CACHE = 'content-runtime-v2';
 
 // This SW registers with scope /walk/ (the app lives under the BeijingEcho
 // host's /walk/ prefix); the shell is that prefix's index + its icons.
