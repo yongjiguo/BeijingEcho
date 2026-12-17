@@ -8,7 +8,12 @@
 attempt 上限 = 1 + max_retries（默认共 3 次）。每轮：complete_json → 顶层
 isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小 tripData 形状门
 （顶层须含非空 days 数组；validate_trip 对无 budget/days 的 dict 不报错，故
-消费侧兜底）→ validate_trip → issues 为空返回，非空拼进下一轮 user prompt。
+消费侧兜底）→ normalize 机械修正（budget subtotal/total/perPerson 重算与
+dayLabel 归一是确定性计算，warnings 忽略，不消耗 LLM 重试；budget 非 dict
+时跳过，留给 validate 报 STRUCTURE 走重试）→ validate_trip 只把关 normalize
+修不了的 issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
+TICKETS_ACTIVITY_MISMATCH/STRUCTURE）→ issues 为空返回，非空拼进下一轮
+user prompt。
 LLMParseError 捕获后同样作为一轮失败继续重试；LLMError 直接上抛（放弃）。
 """
 from __future__ import annotations
@@ -16,6 +21,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 
+from .assets.generate import normalize
 from .distill import DigestCard, render_digest_text
 from .llm import LLM, LLMParseError
 from .models import TripRequest
@@ -100,7 +106,7 @@ def _structure_issues(data: dict) -> list[Issue]:
 
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     max_retries: int = 2) -> dict:
-    """LLM 编排行程 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。"""
+    """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。"""
     base_prompt = _base_user_prompt(req, digest)
     max_attempts = 1 + max_retries
     issues: list[Issue] = []
@@ -123,8 +129,15 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                 "顶层必须是一个 JSON 对象（完整 tripData），不要输出数组或其它类型",
             )]
         else:
-            issues = _structure_issues(data) + validate_trip(data)
+            issues = _structure_issues(data)
             if not issues:
-                return data
+                # 机械修正先行：budget 求和与 dayLabel 归一是确定性计算，在
+                # validate 前原地修复（warnings 忽略），不消耗 LLM 重试；
+                # budget 非 dict 时跳过 normalize，留给 validate 报 STRUCTURE 走重试。
+                if isinstance(data.get("budget"), (dict, type(None))):
+                    normalize(data, [])
+                issues = validate_trip(data)
+                if not issues:
+                    return data
         retry_note = _retry_suffix(issues)
     raise ItineraryError(issues, attempt)

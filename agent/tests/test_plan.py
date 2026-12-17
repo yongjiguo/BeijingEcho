@@ -32,11 +32,30 @@ def test_retry_on_invalid_json(monkeypatch):  # Review Focus #1
 
 def test_validation_issues_feed_retry(monkeypatch):
     bad = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    bad["budget"]["food"]["subtotal"] += 999          # 制造 BUDGET_SUM_MISMATCH
+    acts = bad["days"][0]["activities"]
+    acts[0], acts[1] = acts[1], acts[0]           # 调换活动顺序 → TIME_ORDER（normalize 修不了，必须重试）
     good = FIXTURE.read_text(encoding="utf-8")
-    llm = LLM_with(FakeLLM([json.dumps(bad, ensure_ascii=False), good]))
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(bad, ensure_ascii=False), good])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
     data = build_itinerary(REQ, DIGEST, llm)
     assert validate_trip(data) == []
+    assert len(seen) == 2                          # 首轮编排 + 一次 issues 回灌重试
+    assert "[TIME_ORDER]" in seen[1]               # 重试 prompt 含 issue_type
+    assert "按 time（HH:MM 字符串升序）重排" in seen[1]  # 重试 prompt 含 fix_hint
+
+def test_normalize_fixes_budget_and_day_label_without_retry(monkeypatch):
+    # run6 失败场景的离线复现：budget subtotal 脱节 + dayLabel 非 D<序号> 格式
+    # 属机械计算，normalize 在 validate 前原地修复，不消耗 LLM 重试。
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["budget"]["food"]["subtotal"] += 999       # subtotal 与 items 脱节 → normalize 重算
+    raw["days"][3]["dayLabel"] = "Day 3"           # 格式错 → normalize 归一为 D3
+    llm = LLM_with(FakeLLM([json.dumps(raw, ensure_ascii=False)]))  # 仅 1 条响应：走重试即 AssertionError
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert validate_trip(data) == []
+    assert data["budget"]["food"]["subtotal"] == raw["budget"]["food"]["items"][0]["cost"]
+    assert data["days"][3]["dayLabel"] == "D3"
 
 def test_gives_up_after_max_retries(monkeypatch):
     bad = json.dumps({"garbage": True})
