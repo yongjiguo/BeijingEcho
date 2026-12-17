@@ -37,6 +37,18 @@ let activeToggle: HTMLButtonElement | null = null;
 let activeFill: HTMLElement | null = null;
 let activeSegmentId: string | null = null;
 
+// ---------- 播放模式状态机 ----------
+let loopOne = false; // 段落循环：当前段播完自动重播（优先级高于连播推进）
+let seqActive = false; // 章节连播激活中
+let seqLoop = false; // 连播循环：播到末尾回第1段
+let queue: Segment[] = []; // 连播队列（当前页全部段落）
+let qIndex = 0; // 连播队列当前位置
+/** 当前页各段卡片控件引用：连播推进/高亮/滚动用。 */
+const cardRefs = new Map<
+  string,
+  { toggle: HTMLButtonElement; fill: HTMLElement; card: HTMLElement; loopBtn: HTMLButtonElement }
+>();
+
 interface GsState {
   echo: 'guide-script' | 'guide-script-page';
   page?: number;
@@ -113,7 +125,33 @@ function ensureAudio(): HTMLAudioElement {
       }
     });
     audio.addEventListener('ended', () => {
-      // 播完自动复位当前段按钮与进度条
+      const endedAudio = audio;
+      if (!endedAudio) return;
+      if (loopOne && activeSegmentId) {
+        // 段落循环优先：当前段自动重播（UI 保持播放态）
+        endedAudio.currentTime = 0;
+        void endedAudio.play().catch(() => {
+          if (activeToggle) activeToggle.textContent = '▶ Play';
+        });
+        return;
+      }
+      if (seqActive) {
+        const next = qIndex + 1;
+        if (next < queue.length) {
+          qIndex = next;
+          void advanceQueue();
+          return;
+        }
+        if (seqLoop) {
+          qIndex = 0;
+          void advanceQueue();
+          return;
+        }
+        // 连播自然结束
+        seqActive = false;
+        updateSeqBar();
+      }
+      // 普通结束：复位当前段按钮与进度条
       if (activeToggle) activeToggle.textContent = '▶ Play';
       if (activeFill) activeFill.style.width = '0%';
       activeToggle = null;
@@ -350,11 +388,22 @@ function renderSegmentCard(seg: Segment): HTMLElement {
   const toggle = el('button', 'gs-btn gs-btn-play', '▶ Play');
   const stop = el('button', 'gs-btn', '⏹ Stop');
   const replay = el('button', 'gs-btn', '↺ Replay');
+  const loopBtn = el('button', 'gs-btn gs-btn-loop', '🔁 循环');
+  if (loopOne) loopBtn.classList.add('gs-btn-active');
   const progress = el('div', 'gs-progress');
   const fill = el('div', 'gs-progress-fill');
   progress.append(fill);
-  controls.append(toggle, stop, replay, progress);
+  controls.append(toggle, stop, replay, loopBtn, progress);
   card.append(controls);
+
+  loopBtn.addEventListener('click', () => {
+    loopOne = !loopOne;
+    // 同步本页所有段卡的循环按钮激活态
+    cardRefs.forEach((refs) => {
+      refs.loopBtn.classList.toggle('gs-btn-active', loopOne);
+    });
+    if (seqActive) updateSeqBar(); // 同步连播信息条中的循环状态
+  });
 
   toggle.addEventListener('click', () => {
     // 同段：直接切换播放/暂停
@@ -363,16 +412,23 @@ function renderSegmentCard(seg: Segment): HTMLElement {
       if (!a.paused) {
         a.pause();
         toggle.textContent = '▶ Play';
+        // 连播中手动暂停 = 暂停连播
+        if (seqActive) updateSeqBar();
       } else {
         void a.play().catch(() => {
           toggle.textContent = '▶ Play';
         });
         toggle.textContent = '⏸ Pause';
+        if (seqActive) updateSeqBar();
       }
       return;
     }
-    // 跨段：先解析本地缓存（毫秒级），再播放
+    // 跨段：先解析本地缓存（毫秒级），再播放；连播中 = 队列跳到该段继续连播
     void (async () => {
+      if (seqActive) {
+        const idx = queue.findIndex((s) => s.id === seg.id);
+        if (idx >= 0) qIndex = idx;
+      }
       const url = await resolveSrc(seg);
       const a = ensureAudio();
       a.src = url;
@@ -386,6 +442,7 @@ function renderSegmentCard(seg: Segment): HTMLElement {
         toggle.textContent = '▶ Play';
       });
       toggle.textContent = '⏸ Pause';
+      if (seqActive) updateSeqBar();
     })();
   });
 
@@ -396,6 +453,10 @@ function renderSegmentCard(seg: Segment): HTMLElement {
     a.currentTime = 0;
     fill.style.width = '0%';
     toggle.textContent = '▶ Play';
+    if (seqActive) {
+      seqActive = false; // 手动停止 = 结束连播
+      updateSeqBar();
+    }
   });
 
   replay.addEventListener('click', () => {
@@ -413,9 +474,11 @@ function renderSegmentCard(seg: Segment): HTMLElement {
         toggle.textContent = '▶ Play';
       });
       toggle.textContent = '⏸ Pause';
+      if (seqActive) updateSeqBar();
     })();
   });
 
+  cardRefs.set(seg.id, { toggle, fill, card, loopBtn });
   return card;
 }
 
@@ -424,6 +487,10 @@ function renderSegmentCard(seg: Segment): HTMLElement {
 function renderPage(): void {
   if (!overlay || !cache) return;
   stopAudio();
+  // 新章节是独立背诵单元：重置播放模式与卡片引用
+  seqActive = false;
+  loopOne = false;
+  cardRefs.clear();
   const page = cache.pages[pageIndex];
   if (!page) return;
   overlay.innerHTML = '';
@@ -455,6 +522,40 @@ function renderPage(): void {
     body.append(renderSegmentCard(seg));
   }
 
+  // 章节连播条（置于 Prev/Next 上方）
+  const seqbar = el('div', 'gs-seqbar rise');
+  const seqMain = el('button', 'gs-btn gs-btn-play', '▶ 连播本章');
+  const seqInfo = el('span', 'gs-seq-info', '');
+  const seqLoopBtn = el('button', 'gs-btn', '🔁 循环');
+  seqMain.addEventListener('click', () => {
+    const a = ensureAudio();
+    if (seqActive) {
+      // 连播中：暂停 / 继续
+      if (!a.paused) {
+        a.pause();
+      } else {
+        void a.play().catch(() => {
+          seqMain.textContent = '▶ 连播本章';
+        });
+      }
+      updateSeqBar();
+      return;
+    }
+    // 开始连播：从第1段顺序播放
+    queue = page.segments;
+    qIndex = 0;
+    seqActive = true;
+    updateSeqBar();
+    void advanceQueue();
+  });
+  seqLoopBtn.addEventListener('click', () => {
+    seqLoop = !seqLoop;
+    seqLoopBtn.classList.toggle('gs-btn-active', seqLoop);
+    updateSeqBar(); // 同步信息条"· 循环"显示
+  });
+  seqbar.append(seqMain, seqInfo, seqLoopBtn);
+  body.append(seqbar);
+
   const pager = el('div', 'gs-pager rise');
   const prev = el('button', 'gs-btn', '‹ Prev');
   prev.disabled = pageIndex === 0;
@@ -466,6 +567,56 @@ function renderPage(): void {
   body.append(pager);
 
   overlay.append(body);
+}
+
+// ---------- 章节连播 ----------
+
+/** 连播推进：播放队列当前位置的段落，更新控件/高亮/滚动。 */
+async function advanceQueue(): Promise<void> {
+  const seg = queue[qIndex];
+  if (!seg) {
+    seqActive = false;
+    updateSeqBar();
+    return;
+  }
+  const url = await resolveSrc(seg);
+  const refs = cardRefs.get(seg.id);
+  const a = ensureAudio();
+  a.src = url;
+  a.currentTime = 0;
+  if (refs) {
+    if (activeToggle) activeToggle.textContent = '▶ Play';
+    if (activeFill) activeFill.style.width = '0%';
+    activeSegmentId = seg.id;
+    activeToggle = refs.toggle;
+    activeFill = refs.fill;
+    refs.toggle.textContent = '⏸ Pause';
+    // 高亮当前段卡片并滚动到视口中央（跟读定位）
+    cardRefs.forEach((r, id) => {
+      r.card.classList.toggle('gs-card-active', id === seg.id);
+    });
+    refs.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  updateSeqBar();
+  void a.play()
+    .then(() => updateSeqBar()) // play 生效后刷新连播条为"⏸ 暂停"
+    .catch(() => {
+      if (activeToggle) activeToggle.textContent = '▶ Play';
+    });
+}
+
+/** 连播条状态渲染。 */
+function updateSeqBar(): void {
+  const seqMain = overlay?.querySelector('.gs-seqbar .gs-btn-play');
+  const seqInfo = overlay?.querySelector('.gs-seq-info');
+  if (!(seqMain instanceof HTMLButtonElement) || !(seqInfo instanceof HTMLElement)) return;
+  if (seqActive) {
+    seqMain.textContent = audio && !audio.paused ? '⏸ 暂停' : '▶ 继续';
+    seqInfo.textContent = `连播中 ${Math.min(qIndex + 1, queue.length)} / ${queue.length}${seqLoop ? ' · 循环' : ''}${loopOne ? ' · 单段循环' : ''}`;
+  } else {
+    seqMain.textContent = '▶ 连播本章';
+    seqInfo.textContent = seqLoop ? '循环开' : '';
+  }
 }
 
 function goTo(delta: number): void {
@@ -486,6 +637,8 @@ function goTo(delta: number): void {
 function showList(): void {
   if (!overlay || !cache) return;
   stopAudio();
+  seqActive = false;
+  cardRefs.clear();
   overlay.innerHTML = '';
   overlay.scrollTop = 0;
 

@@ -1352,3 +1352,36 @@ body::before {
   border-color: var(--cinnabar-deep);
   color: #fff;
 }
+
+/* Guide Script · 章节连播条与播放增强 */
+.gs-seqbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--paper-card);
+  border: 1px solid var(--gold-soft);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.gs-seq-info {
+  flex: 1;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 13px;
+  color: var(--cinnabar-deep);
+  min-width: 80px;
+}
+
+.gs-btn-active {
+  background: var(--cinnabar);
+  border-color: var(--cinnabar-deep);
+  color: #fff;
+}
+
+.gs-card-active {
+  border-color: var(--cinnabar);
+  box-shadow: 0 0 0 2px rgba(176, 42, 30, 0.18);
+}
