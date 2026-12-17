@@ -457,3 +457,140 @@ run10/run11 的 `hotels[]` 元素字段为 `{area, checkIn, checkOut, cost, name
 ## R5.9 消耗说明
 
 本轮新增：2 次冒烟（run10 134s ≈1 个编排请求；run11 378s ≈2-4 个编排请求含 lint 重试，单请求 ~11k-13k completion tokens）+ 1 个零 LLM 核验脚本（/tmp/diag_r5_verify.py：verify_page 重跑取 DOM/console 明细 + tripData 形态/三数/tickets/可靠度全项核验，共执行 2 次）+ 2 次模板源码复核（零调用）。TokenPlanPlus 订阅额度边际，无按量费用。诊断脚本均在 /tmp，未触碰白名单外项目文件。
+
+---
+
+# Final Smoke — 最终冒烟（commit 6fbab32 后闭环验证，2026-12-18）
+
+**结论：BLOCKED — 前 11 次冒烟的全部已知故障层（HTTP 超时/截断、hotels 崩渲染、weather/budget 结构门）本轮实测全部未复发（防线在其覆盖域内有效），但出现第 4 类新形态偏移：budget 五分类之外多出含 items 的额外分类键，normalize 与 validate 的求和域不一致（域 ⊃ 域），机械修复与校验期望形成确定性死锁，3 轮重试同败；重跑轮死于 MiniMax Token Plan 额度 429（外部资源耗尽）。重跑额度 2/2 已用尽，按契约不改代码报 BLOCKED。**
+
+## R6.1 两次运行记录（最终冒烟 + 重跑 1 次）
+
+| # | 开始 | 耗时 | 退出码 | 结果 |
+|---|---|---|---|---|
+| run12 | 07:17:21 | ≈380-410s（观察点推算：210s 时仍 Running、410s 内退出；N3 ≈15-20s + N4 三轮编排各一次完整请求，与 run6 472s/run11 378s 同量级） | 1 | N4 校验 3 轮重试同败：`[BUDGET_SUM_MISMATCH] budget.total：将 budget.total 改为各分类 subtotal 求和值 5,276；[BUDGET_SUM_MISMATCH] budget.perPerson：将 budget.perPerson 改为 total ÷ adults = 2,638` |
+| run13（重跑 1/1） | 07:24:13 | 105s | 1 | N3 通过后 N4 首请求 `MiniMax HTTP 429：已达到 Token Plan 用量上限…(2056)`（LLMError 直接上抛，无重试） |
+
+run13 失败后额度探测（/tmp/diag_r12_probe_429.py，max_tokens=200 最小请求）：**仍 429** → 额度彻底耗尽，诊断直发取证（拿原始 tripData）不可行。429 全文：
+
+```
+MiniMax HTTP 429: {"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)","http_code":"429"},"request_id":"0773a2acba2305ac1d42f24aa580c135"}
+```
+
+## R6.2 stderr 事件序列
+
+run12（N3→N4 事件序正确，N5 未到达）：
+
+```
+n3|开始采集
+n3|POI 事实就绪（0 条）
+n3|采集完成
+n4|精选与编排开始
+pipeline 失败：行程编排失败：共尝试 3 次，tripData 仍未通过校验 — 最后校验问题：[BUDGET_SUM_MISMATCH] budget.total：将 budget.total 改为各分类 subtotal 求和值 5,276；[BUDGET_SUM_MISMATCH] budget.perPerson：将 budget.perPerson 改为 total ÷ adults = 2,638
+```
+
+run13（N3 照常，N4 死于 HTTP 层）：
+
+```
+n3|开始采集
+n3|POI 事实就绪（0 条）
+n3|采集完成
+n4|精选与编排开始
+pipeline 失败：MiniMax HTTP 429: {…(2056)…}
+```
+
+## R6.3 新形态偏移定位：budget 第六分类（演绎必然，附完整推理链）
+
+管线失败不落盘 tripData，且 429 使诊断直发取证不可行——但 ItineraryError 携带的信息足以**演绎唯一确定**失败形态。原始 tripData 未存档，以下推理链即形态差异记录（每步均对应已读源码行号）：
+
+1. **issues 恰好 2 条**：`ItineraryError` 显示 `issues[:5]`（plan.py L79-81），本次只显示 2 条 → issues 总数 = 2，无截断；
+2. **cost 全数值**：validate 对非数值 cost 报 STRUCTURE 且 append 顺序在 total/perPerson 之前（validate.py L63-69）——若存在会占据显示位或使 issues >2 → 排除；
+3. **五分类 subtotal 全部自洽**：分类 subtotal 检查（validate.py L71-79）append 在 total 之前，2 条 issue 全是 total/perPerson → 五分类各自的 `subtotal == Σitems`（或分类块非 dict 被跳过）；
+4. **adults 合法**：validate 对 adults 缺失/非法单独报 issue（validate.py L94-103），未出现 → adults 为合法正数（perPerson 期望 2,638 = 5,276÷2 → adults=2 ✓）；
+5. **normalize 已执行**：结构门 F2-b 只拦「五分类键**全部**缺失或不含 items」（plan.py L148-150）——「五分类齐全 + 额外分类」放行 → `normalize(data, [])` 必然执行（plan.py L218-219，budget 为 dict）；
+6. **normalize 的求和域 = 所有含 items 键**：`cats = [(k,v) for k,v in budget.items() if isinstance(v,dict) and "items" in v]`（generate.py L116）——**不限五分类**；`budget["total"] = Σcats.subtotal`（L126/129）；
+7. **validate 的求和域 = 仅五分类**：`for cat in _BUDGET_CATS`（validate.py L52），`total = Σcat_sums`（L83）；
+8. **合并 3+6+7**：五分类 subtotal 已自洽 → Σ五分类 = 5,276（= validate 期望 total）；normalize 已把 budget.total 写为 Σ(所有含 items 键)；validate 实测报 budget.total ≠ 5,276 → **Σ(所有含 items 键) ≠ Σ五分类 → budget 顶层必然存在五分类之外的含 items 键且 subtotal ≠ 0**（第六+分类，如购物/娱乐/纪念品类目，cost 全数值——normalize 未抛 TypeError 亦印证，sum 字符串会崩穿 plan.py）；
+9. **perPerson 链自洽**：normalize perPerson = total_normalize ÷ adults（generate.py L131-141），validate 期望 5,276÷2 = 2,638 ≠ total_normalize÷2 → 同源 mismatch ✓。
+
+**结论（演绎必然）**：run12 的 tripData 中 `budget` 顶层除五分类外含至少 1 个带 items 数组的额外分类键（subtotal 非零）。这与 run8/10/11 的 budget `categories[]` 形态同谱系——M4 的偏移从「完全不用五分类」细化为「五分类 + 溢出分类」。
+
+## R6.4 死锁机理：normalize 机械修复与 validate 期望互斥（与 LLM 修复能力无关）
+
+第六分类一旦出现，**3 轮重试数学上注定全败，与 temperature 抖动无关**：
+
+- 第 1 轮：LLM 输出第六分类 → normalize total = Σ六分类 → validate 报 total/perPerson mismatch；
+- 重试 prompt 的 fix_hint 只说「将 budget.total 改为 5,276」（validate.py L91）——**没有任何信息告诉 LLM 第六分类的存在**；
+- 第 2/3 轮：即使 LLM 照 hint 把 total 改成 5,276，**下一轮 normalize 又原地覆盖回 Σ六分类**（generate.py L129 无条件写入）→ validate 再次报同两条 mismatch → 死循环。
+
+即：机械修复层（normalize，域宽）与校验层（validate，域窄）对 total 的定义不一致，LLM 被夹在中间无论怎么改都错——双实现（assets/generate.py vs validate.py）口径分歧在「五分类外键」场景首次显形。K4.3 concern「校验链仍非 schema 全量保证」的预言成真，且比预判更尖锐：不是漏到渲染层（下游），而是防线自身互斥（中游死锁）。
+
+## R6.5 修复波 2 四道防线实测评估（commit 6fbab32）
+
+| 防线 | 本轮实测 | 评估 |
+|---|---|---|
+| F1 hotels 字符串兜底 | run12 issues=2 全在 budget 域 → hotels 域零 issue（highlights/area/rating 已兜住或形态正确） | ✅ 覆盖域内有效（历次致命崩溃源未复发） |
+| F2-a 顶层 weather 非 dict 门 | 零 issue | ✅ 未触发（形态正确或已拦过） |
+| F2-b budget 五分类门 | **被绕过**：门条件「五分类全部缺失或不含 items」对「五分类 + 第六分类」放行 | ❌ 覆盖盲区——只拦全无分类，不拦溢出分类 |
+| F2-c hotels 缺 name 门 | 零 issue | ✅ 未触发 |
+| normalize 前置（fix round 3） | dayLabel 域零 issue；budget 域反成死锁一方（R6.4） | ⚠️ 修复域有效，但求和域与 validate 不一致 |
+| HTTP 层（16k/300s/low） | run12 三请求零超时零截断；run13 非 HTTP 故障（429 外部配额） | ✅ 自 fix round 2 后持续零故障（含本次 2 次） |
+
+**总评**：前 11 次收敛的全部已知故障面（BUDGET_SUM_MISMATCH 经典形态、DAY_LABEL_FORMAT、hotels 缺 highlights 崩渲染、weather 非 dict、budget 全无分类、HTTP 超时/截断）本轮**全部未复发**——管线已能走到「最后一个校验问题只剩 total/perPerson 两条」的历史最深进度；唯第六分类为新偏移谱系，现有防线设计时未覆盖。
+
+## R6.6 可靠度标注（N3 实况，run13 重存档 07:24）
+
+| 维度 | 标注 | 证据 |
+|---|---|---|
+| weather | 实查 | wttr.in 返回 2 天：Smoky haze -7~0℃ ×2（sources/weather.json 140B） |
+| flights | 估算 | flyai 未装 + SEARCH_API_KEY 未设 → `[]`（13 次冒烟零失败，全降级路径持续验证 ✓） |
+| hotels | 估算 | 同上 `[]` |
+| poi_facts | 参考 | fact 层无缓存 + search_poi 不可用 → 0 条 |
+| xhs_notes | 估算 | mcporter 不可用 → `[]` |
+
+tripData 未产出 → ≈/~ 标注在正文中的最终分布本轮无从核验（历史 run10/11 已验证该机制 ✅）。
+
+## R6.7 产物核验（brief Step 4 全项）
+
+| 验收项 | 结果 |
+|---|---|
+| 五件套（tripData/plan.html/plan.md/sources/smoke-report） | ❌ tripData/plan.html/plan.md 未产出（死于 N4）；sources 五件 ✅（run13 重存档） |
+| dayLabel D0/D1 | 无从核验（tripData 未产出） |
+| weather.icon 合法 | 无从核验 |
+| 预算三数自洽 | ❌ 本轮直接失败面（total=5,276 期望 vs normalize Σ六分类；perPerson=2,638 期望） |
+| tickets 一景点一条 = activity cost | 无从核验（budget 五分类在，但 tripData 未落盘） |
+| plan.md 六节齐全无残缺 | 未产出 |
+| plan.html >50KB | 未产出 |
+| verify passed=True | 未到达 N5 |
+| 可靠度标注（~/≈） | tripData 未产出，无从核验 |
+
+## R6.8 spec §14 M1 验收逐条结论
+
+| §14 条目 | 结论 |
+|---|---|
+| 1. 端到端 | 部分已验证：N3 13 次零失败、N4 HTTP 层持续零故障、结构门/兜底在覆盖域内有效 ✅；N4 校验死锁（第六分类）❌ → 未闭环 |
+| 2. 成果质量 | 未闭环（tripData/plan 双格式本轮未产出 ❌；历史 run10/11 已达「行程主体好 + 预算三数自洽 + DOM 4/5」但 verify False） |
+| 3. 修改（L1/L3） | 待 M2 |
+| 4. 文字版 | 未闭环（本轮未产出；待 tripData 产出后随端到端一并验证） |
+| 5. 分享链接 | 待 M2（M1 以 runs/ 目录交付） |
+| 6. 限流 | 待 M2 |
+| 7. 成本 | 订阅消耗可预测 ✅（本轮 run12 三大请求 ≈33k-39k completion tokens；**额度上限触顶 2 次**——run7 后用户恢复过一次，本轮再触顶，运营面需在验收复测前解决）；按量 ≤0.5 元/次 待 M2 |
+| 8. 知识库 | 导入层 ✅（27 条幂等）；命中路径与二次规划 ≤0.3 元 待 M2 |
+
+## R6.9 最终验收声明
+
+**M1 冒烟验收未通过（BLOCKED）——第 12/13 次冒烟，13 次累计。**
+
+13 次冒烟事实全谱：N3 采集层 13/13 零失败；N4 HTTP 层自 fix round 2 起 7 次运行零超时零截断；编排产出 tripData 后的校验关卡为唯一持续卡点，且已从「机械可修形态」（预算求和，normalize 已消解）收敛到「防线互斥形态」（第六分类：normalize 域 ⊃ validate 域 → 修了必被覆盖、LLM 无从知情）——**剩余卡点已收窄为单一定义分歧，非模型能力问题、非随机抖动**。
+
+**恢复条件（两项，均需外部干预）**：
+1. **MiniMax Token Plan 额度**（外部资源）：429 触顶（错误码 2056），需升级/购积分/等待刷新——复测前置条件；
+2. **求和域裁决**（管线代码，需新一轮裁决，本回合按契约未动代码）：候选方向——
+   a. **结构门补第六分类拦截（推荐，与门设计哲学一致）**：`_structure_issues` 加「budget 含五分类之外的含 items 键 → STRUCTURE，fix_hint 明示『只保留 transport/accommodation/food/tickets/other 五分类，多余类目并入 other.items』」——把偏移拦进 LLM 重试且 fix_hint 含可执行指令（当前死锁正是因为 fix_hint 缺失该信息）；
+   b. **normalize 求和域收窄对齐 validate**：generate.py L116 的 cats 过滤加五分类白名单——但 assets/generate.py 为 Task 8 拷贝件（normalize 是公共契约），且会把第六分类金额从 total 静默剔除（内容丢失 vs 拦截重修的取舍）；
+   c. **normalize 归一而非求和**：第六分类 items 机械并入 other.items 再走五分类求和（零 LLM 重试、金额不丢，但改 LLM 数据语义需裁决）。
+   a/b/c 任一落地后，配合额度恢复重跑冒烟即可完成 M1 验收闭环（N3/HTTP 层/hotels/weather 门已实测无障碍）。
+
+## R6.10 消耗说明
+
+本轮：2 次冒烟（run12 = N3 采集 + 3 个编排大请求，单请求 ~11k-13k completion tokens，合计 ≈33k-39k；run13 = 仅 N3，首请求 429 零 completion）+ 1 次额度探测（429 即拒，零消耗）+ 2 次源码复核（零调用）。诊断脚本 1 个（/tmp/diag_r12_probe_429.py）。TokenPlanPlus 订阅额度边际，无按量费用。**额度已再次触顶，任何复测前必须先解决配额。**未触碰白名单外项目文件，未修改任何管线代码。
