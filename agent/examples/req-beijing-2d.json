@@ -1,0 +1,11 @@
+{
+  "origin": "成都",
+  "destination": "北京",
+  "start_date": "2026-12-26",
+  "days": 2,
+  "adults": 2,
+  "children": 0,
+  "elders": 0,
+  "budget": 6000,
+  "preferences": ["历史古迹", "烤鸭"]
+}

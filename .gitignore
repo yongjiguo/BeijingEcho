@@ -8,3 +8,4 @@ agent/runs/**
 !agent/runs/**/
 !agent/runs/**/smoke-report.md
 agent/kb.sqlite
+agent/agent/
