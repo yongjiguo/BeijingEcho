@@ -52,6 +52,20 @@ def test_flyai_unwrap_wrapped_dict(monkeypatch):
         lambda *a, **k: json.dumps({"code": 0, "data": [{"name": "x", "price": 1}]}))
     assert FlyaiClient().search_hotels("北京", "2026-12-20", "2026-12-22") == [{"name": "x", "price": 1}]
 
+def test_flyai_unwrap_multi_list_prefers_known_key(monkeypatch):
+    # 多个 list 值字段 → 按已知键名优先取 data，不误取 errors 列表
+    from trip_agent.tools import flyai as m
+    monkeypatch.setattr(m, "_run_cli",
+        lambda *a, **k: json.dumps({"errors": [{"msg": "boom"}], "data": [{"name": "ok"}]}))
+    assert FlyaiClient().search_poi("北京", "景点") == [{"name": "ok"}]
+
+def test_flyai_unwrap_unknown_keys_returns_none(monkeypatch):
+    # 全未知键的 list 字段（含单个未知键）→ 保守降级返回 None
+    from trip_agent.tools import flyai as m
+    monkeypatch.setattr(m, "_run_cli",
+        lambda *a, **k: json.dumps({"foo": [{"a": 1}], "bar": [{"b": 2}]}))
+    assert FlyaiClient().search_hotels("北京", "2026-12-20", "2026-12-22") is None
+
 def test_flyai_bad_json(monkeypatch):
     # 非 JSON 输出 → 解析不出 list → None
     from trip_agent.tools import flyai as m
@@ -88,7 +102,8 @@ def test_weather_day_mapping(monkeypatch):
     monkeypatch.setattr(m, "_http_get",
         lambda url: (FIX / "wttr_beijing.json").read_text(encoding="utf-8"))
     days = WeatherClient().get_forecast("北京", days=3)
-    assert days[0] == {"condition": "Sunny", "high": "3", "low": "-5"}
+    assert days[0] == {"condition": "Sunny", "high": 3, "low": -5}
+    assert all(isinstance(d["high"], int) and isinstance(d["low"], int) for d in days)
     assert days[1]["condition"] == "Cloudy"
     assert days[2]["condition"] == "Light snow"
 

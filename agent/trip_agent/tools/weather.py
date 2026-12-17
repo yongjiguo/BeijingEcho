@@ -3,7 +3,7 @@
 urllib.request GET（10s 超时，带浏览器类 User-Agent——wttr.in 对 curl 类 UA
 返回非 JSON 文本）。j1 的 weather 数组取前 days 天，每天映射为
 {"condition": ..., "high": ..., "low": ...}：
-- high/low 直接用当天顶层 maxtempC / mintempC（j1 原样字符串）
+- high/low 用当天顶层 maxtempC / mintempC 转 int（j1 原始字符串，转失败保持原值）
 - condition 取 hourly 中间条目的 weatherDesc[0].value
 
 失败语义（返回 [] = 无数据）：网络失败 / 非 JSON / 结构不符。
@@ -42,6 +42,14 @@ def _condition_of(day: dict) -> str:
     return ""
 
 
+def _to_int(value: object) -> object:
+    """温度转 int（j1 原始字符串 "3"/"-5" → 3/-5）；空值/转失败保持原值。"""
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return value
+
+
 def _map_days(data: object, days: int) -> list[dict]:
     """j1 JSON → [{"condition", "high", "low"}] × days；结构不符 → []。"""
     if not isinstance(data, dict):
@@ -54,8 +62,8 @@ def _map_days(data: object, days: int) -> list[dict]:
         if isinstance(day, dict):
             mapped.append({
                 "condition": _condition_of(day),
-                "high": day.get("maxtempC"),
-                "low": day.get("mintempC"),
+                "high": _to_int(day.get("maxtempC")),
+                "low": _to_int(day.get("mintempC")),
             })
     return mapped
 

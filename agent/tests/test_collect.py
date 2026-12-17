@@ -1,0 +1,46 @@
+# agent/tests/test_collect.py
+import pathlib
+from datetime import date
+from trip_agent.models import TripRequest
+from trip_agent.collect import collect
+from trip_agent.kb import KB
+
+class FakeTools:
+    def __init__(self, fail_flyai=False):
+        self.fail_flyai = fail_flyai; self.calls = []
+    # 与 Tools 同字段的假实现：search_hotels/search_flights/search_poi/get_forecast
+    def search_hotels(self, *a):
+        self.calls.append("hotels")
+        return None if self.fail_flyai else [{"name": "酒店A", "price": 500, "score": 4.7}]
+    def search_flights(self, *a): return None
+    def search_poi(self, city, category):
+        self.calls.append("poi")
+        return [{"name": "景山公园", "ticketInfo": {"price": 2}}]
+    def get_forecast(self, city, days): return [{"condition": "sunny", "high": 3, "low": -5}] * days
+
+def test_cache_hit_skips_tool(tmp_path):
+    kb = KB(tmp_path / "kb.sqlite")
+    kb.put_fact("北京", "poi", "jingshan-park", {"ticket": 2}, layer="fact",
+                verified_at=date.today().isoformat(), ttl_days=30)
+    tools = FakeTools()
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert "poi" not in tools.calls                      # 知识库命中，未调工具
+    assert bundle.poi_facts["jingshan-park"]["ticket"] == 2
+    assert bundle.reliability["poi_facts"] == "实查(缓存)"
+
+def test_cache_miss_collects_and_writes_back(tmp_path):
+    kb = KB(tmp_path / "kb.sqlite"); tools = FakeTools()
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert "poi" in tools.calls
+    got = kb.get_facts("北京", "poi", ["景山公园"])       # 回写（key=采集返回名）
+    assert got  # 回写成功
+    assert (tmp_path / "sources").is_dir()               # 原始数据存档
+
+def test_collect_degrades_and_marks_reference(tmp_path):
+    kb = KB(tmp_path / "kb.sqlite")
+    tools = FakeTools(fail_flyai=True)                    # Review Focus #2
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert bundle.reliability["hotels"] == "参考" or bundle.reliability["hotels"] == "估算"

@@ -32,12 +32,20 @@ def _run_cli(cmd_args: list[str], timeout: int = CLI_TIMEOUT) -> str | None:
     return proc.stdout
 
 
+_KNOWN_LIST_KEYS = ("data", "results", "items", "flights", "hotels", "pois")
+
+
 def _extract_list(data: object) -> list | None:
-    """最宽松策略：顶层 list 原样；顶层 dict 取首个 list 值字段（unwrap 一层）；否则 None。"""
+    """顶层 list 原样；顶层 dict 按已知键名顺序取 list 值字段（unwrap 一层）。
+
+    已知键均无 list 值（含多个未知键 list 字段，如 {"errors": [...]}）→ None
+    （保守降级，防止把错误列表当数据）。
+    """
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
-        for value in data.values():
+        for key in _KNOWN_LIST_KEYS:
+            value = data.get(key)
             if isinstance(value, list):
                 return value
     return None
