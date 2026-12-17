@@ -1,0 +1,304 @@
+"""Generate travel plan HTML from tripData JSON and template.
+
+Usage:
+    python generate.py <tripData.json> <output.html> [--lang zh|en] [--strict]
+    python generate.py --check <tripData.json> <output.html> [--lang zh|en] [--strict]
+
+generate : normalize data (day labels, budget sums), print lint warnings, render HTML
+check    : lint + verify that the tripData embedded in the HTML equals the source JSON
+
+Exit codes: 0 ok | 1 --check found drift or a broken page | 2 lint warnings with --strict
+"""
+import argparse
+import html
+import json
+import os
+import re
+import sys
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_PATH = os.path.join(SCRIPT_DIR, "template.html")
+
+PLACEHOLDER_RE = re.compile(r"\{\{[A-Z_]+\}\}")
+EMBEDDED_RE = re.compile(r"const tripData = (\{.*?\n\})\s*;", re.S)
+DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
+DAY_LABEL_RE = re.compile(r"D\d+$")
+WEATHER_ICONS = {"sunny", "cloudy", "overcast", "rainy", "stormy", "snowy", "partlyCloudy"}
+
+# Page UI strings by locale. Body placeholders are {{UI_<KEY>}}; JS reads the same dict as `UI`.
+UI = {
+    "zh": {
+        "LANG": "zh-CN",
+        "NAV_ARIA": "快速导航",
+        "NAV_WEATHER": "天气",
+        "NAV_ITINERARY": "行程",
+        "NAV_STAY": "住宿",
+        "NAV_BUDGET": "预算",
+        "NAV_TIPS": "贴士",
+        "SEC_WEATHER": "天气概览",
+        "SEC_DAYS": "每日行程",
+        "SEC_HOTELS": "住宿推荐",
+        "SEC_BUDGET": "预算明细",
+        "SEC_TIPS": "实用贴士",
+        "TH_CATEGORY": "分类",
+        "TH_ITEM": "项目",
+        "TH_COST": "费用",
+        "ESTIMATED": "预估 ",
+        "TOTAL_LABEL": "预估总费用",
+        "PER_PERSON": "人均 ",
+        "FOOTER": "由 AI 生成 · 价格与信息仅供参考，请以实际为准 · ",
+        "BUDGET_LABELS": {"transport": "交通", "accommodation": "住宿", "food": "餐饮", "tickets": "门票", "other": "其他"},
+        "PRECIPITATION": "降水概率 ",
+        "RECOMMENDED": "推荐：",
+        "PER_PERSON_SHORT": "/人",
+        "FREE": "免费",
+        "BADGE_RECOMMENDED": "推荐",
+        "PER_NIGHT": "/晚",
+    },
+    "en": {
+        "LANG": "en",
+        "NAV_ARIA": "Quick navigation",
+        "NAV_WEATHER": "Weather",
+        "NAV_ITINERARY": "Itinerary",
+        "NAV_STAY": "Stay",
+        "NAV_BUDGET": "Budget",
+        "NAV_TIPS": "Tips",
+        "SEC_WEATHER": "Weather Overview",
+        "SEC_DAYS": "Daily Itinerary",
+        "SEC_HOTELS": "Where to Stay",
+        "SEC_BUDGET": "Budget Breakdown",
+        "SEC_TIPS": "Practical Tips",
+        "TH_CATEGORY": "Category",
+        "TH_ITEM": "Item",
+        "TH_COST": "Cost",
+        "ESTIMATED": "Estimated ",
+        "TOTAL_LABEL": "Estimated total",
+        "PER_PERSON": "Per person ",
+        "FOOTER": "AI-generated · Prices & details are for reference only — verify before booking · ",
+        "BUDGET_LABELS": {"transport": "Transport", "accommodation": "Stay", "food": "Food", "tickets": "Tickets", "other": "Other"},
+        "PRECIPITATION": "Precipitation ",
+        "RECOMMENDED": "Recommended: ",
+        "PER_PERSON_SHORT": "/person",
+        "FREE": "Free",
+        "BADGE_RECOMMENDED": "Recommended",
+        "PER_NIGHT": "/night",
+    },
+}
+
+
+def _whole(x):
+    """Return an int when the value is a whole number, else round to 2 decimals."""
+    if isinstance(x, (int, float)) and float(x).is_integer():
+        return int(x)
+    return round(x, 2) if isinstance(x, float) else x
+
+
+def _fmt(n):
+    n = float(n)
+    return "{:,.0f}".format(n) if n.is_integer() else "{:,.2f}".format(n)
+
+
+def normalize(data, warnings):
+    """Make day labels and budget sums consistent. Mutates data in place."""
+    for i, day in enumerate(data.get("days", [])):
+        raw = str(day.get("dayLabel", "")).strip()
+        label = raw
+        m = re.fullmatch(r"[Dd]ay\s*(\d+)", raw)
+        if m:
+            label = "D" + str(int(m.group(1)))
+        elif not DAY_LABEL_RE.fullmatch(raw):
+            label = "D%d" % i
+        if label != raw:
+            warnings.append("dayLabel 归一化 %s: %r → %r" % (day.get("date", i), raw, label))
+        day["dayLabel"] = label
+
+    budget = data.get("budget") or {}
+    cats = [(k, v) for k, v in budget.items() if isinstance(v, dict) and "items" in v]
+    if not cats:
+        return
+    for cat, blk in cats:
+        s = _whole(sum(item.get("cost", 0) for item in blk["items"]))
+        if "subtotal" in blk and blk["subtotal"] != s:
+            warnings.append("预算小计重算 [%s]: 手填 %s ≠ 分项之和 %s" % (cat, blk["subtotal"], s))
+        blk["subtotal"] = s
+
+    old_total = budget.get("total")
+    total = _whole(sum(blk["subtotal"] for _, blk in cats))
+    if old_total != total:
+        warnings.append("预算合计重算: 手填 %s → 分项求和 %s" % (old_total, total))
+    budget["total"] = total
+
+    old_per = budget.get("perPerson")
+    adults = data.get("adults")
+    if adults:
+        per = _whole(total / adults)
+    elif old_per is None or old_per == old_total:
+        per = total  # single-party trip: perPerson simply mirrored the total
+    else:
+        per = old_per
+    if per != old_per:
+        warnings.append("人均重算: 手填 %s → %s" % (old_per, per))
+    budget["perPerson"] = per
+
+
+def _strings(obj, path):
+    if isinstance(obj, str):
+        yield path, obj
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from _strings(v, "%s[%d]" % (path, i))
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _strings(v, "%s.%s" % (path, k))
+
+
+def lint(data, warnings):
+    days = data.get("days", [])
+
+    # Day-number references in free text go stale whenever the itinerary changes.
+    scopes = [("tips", data.get("tips", []))]
+    for day in days:
+        scopes.append((str(day.get("date", "?")), {k: v for k, v in day.items() if k != "dayLabel"}))
+    for scope, obj in scopes:
+        for path, s in _strings(obj, scope):
+            for m in DAY_REF_RE.finditer(s):
+                ctx = s[max(0, m.start() - 10):m.end() + 8]
+                warnings.append("日编号残留 %s: …%s… → 改为日期(MM/DD)" % (path, ctx))
+
+    for day in days:
+        date = day.get("date")
+        times = [a.get("time", "") for a in day.get("activities", []) if a.get("time")]
+        if times != sorted(times):
+            warnings.append("活动时间未按升序 %s: %s" % (date, " ".join(times)))
+        icon = (day.get("weather") or {}).get("icon")
+        if icon not in WEATHER_ICONS:
+            warnings.append("天气图标取值未知 %s: %r" % (date, icon))
+        for a in day.get("activities", []):
+            if a.get("meal"):
+                missing = [k for k in ("name", "perPerson", "location") if k not in a["meal"]]
+                if missing:
+                    warnings.append("餐点字段缺失 %s %s: %s" % (date, a.get("time"), missing))
+
+    # Ticket tags on activities should add up to the tickets category.
+    act_sum = _whole(sum(a.get("cost", 0) for day in days for a in day.get("activities", [])
+                         if not a.get("meal") and a.get("cost")))
+    tickets = (data.get("budget") or {}).get("tickets")
+    if isinstance(tickets, dict) and "subtotal" in tickets and act_sum != tickets["subtotal"]:
+        warnings.append("门票交叉核对: 活动门票标签合计 %s ≠ 预算 tickets 小计 %s" % (act_sum, tickets["subtotal"]))
+
+
+def first_diff(a, b, path="$"):
+    """Path of the first difference between two JSON values, or None when equal."""
+    if type(a) is not type(b):
+        return path
+    if isinstance(a, dict):
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                return "%s.%s" % (path, k)
+            d = first_diff(a[k], b[k], "%s.%s" % (path, k))
+            if d:
+                return d
+        return None
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return "%s[长度 %s≠%s]" % (path, len(a), len(b))
+        for i, (x, y) in enumerate(zip(a, b)):
+            d = first_diff(x, y, "%s[%d]" % (path, i))
+            if d:
+                return d
+        return None
+    return None if a == b else path
+
+
+def render(data, lang):
+    ui = UI[lang]
+    with open(TEMPLATE_PATH, encoding="utf-8") as f:
+        page = f.read()
+    budget = data.get("budget") or {}
+    replacements = {
+        "{{TRIP_DATA_JSON}}": json.dumps(data, ensure_ascii=False, indent=2).replace("</", "<\\/"),
+        "{{UI_JSON}}": json.dumps(ui, ensure_ascii=False).replace("</", "<\\/"),
+        "{{LANG}}": ui["LANG"],
+        "{{TRIP_TITLE}}": html.escape(str(data.get("title", ""))),
+        "{{DATE_RANGE}}": html.escape(str(data.get("dateRange", ""))),
+        "{{TRAVELERS}}": html.escape(str(data.get("travelers", ""))),
+        "{{TOTAL_BUDGET}}": _fmt(budget.get("total", 0)),
+        "{{PER_PERSON}}": _fmt(budget.get("perPerson", 0)),
+        "{{GENERATION_DATE}}": html.escape(str(data.get("generationDate", ""))),
+    }
+    for key, value in ui.items():
+        if key != "LANG" and not isinstance(value, dict):
+            replacements["{{UI_%s}}" % key] = html.escape(str(value))
+    for placeholder, value in replacements.items():
+        page = page.replace(placeholder, value)
+    left = sorted(set(PLACEHOLDER_RE.findall(page)))
+    if left:
+        raise SystemExit("模板占位符未填充: %s" % left)
+    return page
+
+
+def check(data, output_path, lang):
+    """Return True when the page does not match the source data."""
+    if not os.path.exists(output_path):
+        print("FAIL 页面不存在: %s" % output_path)
+        return True
+    with open(output_path, encoding="utf-8") as f:
+        page = f.read()
+    failed = False
+    left = sorted(set(PLACEHOLDER_RE.findall(page)))
+    if left:
+        print("FAIL 残留占位符: %s" % left)
+        failed = True
+    if ('<html lang="%s">' % UI[lang]["LANG"]) not in page:
+        print("FAIL 页面 lang 属性与 --lang %s 不符" % lang)
+        failed = True
+    m = EMBEDDED_RE.search(page)
+    if not m:
+        print("FAIL 页面中未找到内嵌数据（应为 const tripData = {...};）")
+        return True
+    embedded = json.loads(m.group(1))
+    normalize(embedded, [])  # ignore label/sum normalization, only content drift matters
+    diff = first_diff(embedded, data)
+    if diff:
+        print("FAIL 页面内嵌数据与源数据不一致，请重新生成。首个差异位置: %s" % diff)
+        failed = True
+    return failed
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate or verify a travel plan HTML page.")
+    parser.add_argument("data", help="tripData JSON 文件")
+    parser.add_argument("output", help="输出 HTML 文件")
+    parser.add_argument("--lang", choices=sorted(UI), help="页面语言，默认按数据文件自动判断")
+    parser.add_argument("--check", action="store_true", help="只校验：页面内嵌数据必须与源数据一致")
+    parser.add_argument("--strict", action="store_true", help="有 lint 告警时以退出码 2 结束")
+    args = parser.parse_args()
+
+    with open(args.data, encoding="utf-8") as f:
+        data = json.load(f)
+    lang = args.lang or data.get("lang") or ("en" if os.path.basename(args.data).endswith("-en.json") else "zh")
+
+    warnings = []
+    normalize(data, warnings)
+    lint(data, warnings)
+    for w in warnings:
+        print("WARN  " + w)
+    print("lint: %d 条告警" % len(warnings))
+
+    if args.check:
+        if check(data, args.output, lang):
+            return 1
+        print("CHECK OK 页面内嵌数据与源数据一致: %s" % args.output)
+        return 2 if (args.strict and warnings) else 0
+
+    page = render(data, lang)
+    with open(args.output, "w", encoding="utf-8") as f:
+        f.write(page)
+    budget = data.get("budget") or {}
+    print("Generated: %s  (lang=%s, 合计 ¥%s, 人均 ¥%s)"
+          % (args.output, lang, _fmt(budget.get("total", 0)), _fmt(budget.get("perPerson", 0))))
+    return 2 if (args.strict and warnings) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
