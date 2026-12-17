@@ -1,16 +1,21 @@
 {
- "id": "introduction",
- "scenic_id": "beihai-park",
- "name_en": "Introduction",
- "name_zh": "园区简介",
- "order": 1,
- "lat": 39.9218,
- "lng": 116.3843,
- "radius_m": 40.0,
- "is_must_listen": false,
- "audio": "/beihai-park/audio/spots/introduction/audio.mp3",
- "transcript": "Beihai Park is on the west side of Jingshan and the northwest side of the Forbidden City. It is the earliest and most well preserved classical royal garden in the history of China. Let's first learn something about its history. In Beijing, any park or temple may be royal, and Beihai Park is no exception. The construction of this park dates back to the twelfth century. After that, it was continuously expanded by emperors of different dynasties. In the Ming and Qing dynasties, it became a royal forbidden garden. The park is composed of one pond and three islets. One pond refers to Taiye Pond, a commonly used name for lakes in royal gardens in Chinese history. Three islets come from a legend. There are three fairy islets in the East China Sea: Penglai Islet, Yingzhou Islet and Fangzhang Islet. Immortals live on these fairy islets and they have elixir. Since Emperor Wu of the Han dynasty in the second century BC, in order to pray for immortality, most emperors would build one pond and three islets in imperial gardens. Back to Beihai Park: Beihai Lake in the middle of this park is equivalent to Taiye Pond, while the Jade Islet, the Circular City and Xishan Tai Islet symbolize Penglai, Yingzhou and Fangzhang Islets respectively. In Beihai Park, the Jade Islet is the central scenic spot. Surrounded by bushy trees, there are many pavilions, palaces and other buildings on the island, including a lama pagoda — the White Pagoda, which is the landmark of Beihai Park. In addition to the White Pagoda, Yuegu Tower on the island is also worth a visit. The most famous piece there is the Sanxitang Copy Book, collected by Emperor Qianlong of the Qing dynasty, which is a visual feast for calligraphy lovers. The one pond and three islets in today's Beihai Park have their own features. The vast waters are extremely rare in Beijing. Evening is the best time to row a boat and visit the garden, when you can sit near the lake and gossip about pseudo-history with the senior citizens. Okay, let's start visiting now.",
- "cover": "/beihai-park/audio/spots/introduction/cover.jpg",
- "duration_sec": null,
- "landmark": "the park entrance gate on Wenjin Street"
+  "id": "introduction",
+  "scenic_id": "beihai-park",
+  "name_en": "Introduction",
+  "name_zh": "园区简介",
+  "order": 1,
+  "lat": 39.9218,
+  "lng": 116.3843,
+  "radius_m": 40.0,
+  "is_must_listen": false,
+  "audio": "/beihai-park/audio/spots/introduction/audio.mp3",
+  "transcript": "Beihai Park is on the west side of Jingshan and the northwest side of the Forbidden City. It is the earliest and most well preserved classical royal garden in the history of China. Let's first learn something about its history. In Beijing, any park or temple may be royal, and Beihai Park is no exception. The construction of this park dates back to the twelfth century. After that, it was continuously expanded by emperors of different dynasties. In the Ming and Qing dynasties, it became a royal forbidden garden. The park is composed of one pond and three islets. One pond refers to Taiye Pond, a commonly used name for lakes in royal gardens in Chinese history. Three islets come from a legend. There are three fairy islets in the East China Sea: Penglai Islet, Yingzhou Islet and Fangzhang Islet. Immortals live on these fairy islets and they have elixir. Since Emperor Wu of the Han dynasty in the second century BC, in order to pray for immortality, most emperors would build one pond and three islets in imperial gardens. Back to Beihai Park: Beihai Lake in the middle of this park is equivalent to Taiye Pond, while the Jade Islet, the Circular City and Xishan Tai Islet symbolize Penglai, Yingzhou and Fangzhang Islets respectively. In Beihai Park, the Jade Islet is the central scenic spot. Surrounded by bushy trees, there are many pavilions, palaces and other buildings on the island, including a lama pagoda — the White Pagoda, which is the landmark of Beihai Park. In addition to the White Pagoda, Yuegu Tower on the island is also worth a visit. The most famous piece there is the Sanxitang Copy Book, collected by Emperor Qianlong of the Qing dynasty, which is a visual feast for calligraphy lovers. The one pond and three islets in today's Beihai Park have their own features. The vast waters are extremely rare in Beijing. Evening is the best time to row a boat and visit the garden, when you can sit near the lake and gossip about pseudo-history with the senior citizens. Okay, let's start visiting now.",
+  "cover": "/beihai-park/audio/spots/introduction/cover1.jpg",
+  "duration_sec": null,
+  "landmark": "the park entrance gate on Wenjin Street",
+  "images": [
+    "/beihai-park/audio/spots/introduction/cover1.jpg",
+    "/beihai-park/audio/spots/introduction/cover2.jpg",
+    "/beihai-park/audio/spots/introduction/cover3.jpg"
+  ]
 }

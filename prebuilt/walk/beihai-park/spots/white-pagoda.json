@@ -11,5 +11,10 @@
   "landmark": "the white Tibetan dagoba crowning Jade Islet",
   "audio": "/beihai-park/audio/spots/white-pagoda/audio.mp3",
   "transcript": "You have reached the White Pagoda — the landmark of the park, crowning Jade Islet at thirty-five point nine meters, about one hundred and eighteen feet. It rose in sixteen fifty-one under the Shunzhi Emperor, on the empty site of the Hall of Vast Cold, which had crowned this hill since Yuan times. The islet itself is older than the Forbidden City: a royal hall stood here by eleven seventy-nine, and Kublai Khan centered his capital on this very islet. The pagoda has died twice — earthquakes felled it in sixteen seventy-nine and again in seventeen thirty-one — so the tower before you is the Yongzheng-era rebuild. Bronze bells ring from its canopy, and inside rest scriptures and relics. And it was never only sacred: Qing statutes mounted a signal cannon here to alarm the capital — a holy stupa doubling as a military alarm tower. Cross the water now toward the walled garden in the northeast corner — the Silkworm God Altar.",
-  "cover": "/beihai-park/audio/spots/white-pagoda/cover.jpg"
+  "cover": "/beihai-park/audio/spots/white-pagoda/cover1.jpg",
+  "images": [
+    "/beihai-park/audio/spots/white-pagoda/cover1.jpg",
+    "/beihai-park/audio/spots/white-pagoda/cover2.jpg",
+    "/beihai-park/audio/spots/white-pagoda/cover3.jpg"
+  ]
 }

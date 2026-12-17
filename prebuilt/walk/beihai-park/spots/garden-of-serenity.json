@@ -11,5 +11,10 @@
   "landmark": "the compact garden of stacked rocks and halls on the north shore",
   "audio": "/beihai-park/audio/spots/garden-of-serenity/audio.mp3",
   "transcript": "This dense walled garden is the Garden of Serenity — the park's finest garden-within-a-garden, built in seventeen fifty-seven just after Qianlong's second southern tour. One correction first: local lore says he studied here as a crown prince. He did not — he built this garden decades into his reign, and the study inside was for the adult emperor's reading. The garden's wildest chapter belongs to Cixi. In the eighteen eighties she had a miniature railway laid from Zhongnanhai along this shore straight to the gate, so her small imperial train could carry her here to dine — the court's own private railway. The Eight-Nation Alliance wrecked it all in nineteen hundred. In nineteen thirteen the garden took its present name, serving diplomatic banquets; later the last emperor, Puyi, worked here as an ordinary citizen. A short walk west waits the long glazed wall you can already sense — the Nine-Dragon Screen.",
-  "cover": "/beihai-park/audio/spots/garden-of-serenity/cover.jpg"
+  "cover": "/beihai-park/audio/spots/garden-of-serenity/cover1.jpg",
+  "images": [
+    "/beihai-park/audio/spots/garden-of-serenity/cover1.jpg",
+    "/beihai-park/audio/spots/garden-of-serenity/cover2.jpg",
+    "/beihai-park/audio/spots/garden-of-serenity/cover3.jpg"
+  ]
 }

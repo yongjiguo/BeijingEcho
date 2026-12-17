@@ -11,5 +11,10 @@
   "landmark": "the walled sericulture garden in the northeast corner",
   "audio": "/beihai-park/audio/spots/silkworm-god-altar/audio.mp3",
   "transcript": "The green-roofed compound across the water is the Silkworm God Altar — and it is the one sight in this park you cannot enter. Built between seventeen forty-two and seventeen forty-three at a recorded cost of seventy-four thousand taels of silver, it was where the empress came each spring, in the third lunar month, to sacrifice to the silkworm goddess and personally feed the worms — the female counterpart to the emperor's ritual plowing at the city's farming altar. Every roof here wears green glazed tiles, chosen to echo mulberry leaves. Walls five hundred meters around seal seventeen thousand square meters — one of Beijing's nine imperial altars. The reason for the lock: since nineteen forty-nine the compound has housed the Beihai Kindergarten, and even most locals have never been inside. Walk west along the north shore, toward the compact garden of rocks and halls — the Garden of Serenity.",
-  "cover": "/beihai-park/audio/spots/silkworm-god-altar/cover.jpg"
+  "cover": "/beihai-park/audio/spots/silkworm-god-altar/cover1.jpg",
+  "images": [
+    "/beihai-park/audio/spots/silkworm-god-altar/cover1.jpg",
+    "/beihai-park/audio/spots/silkworm-god-altar/cover2.jpg",
+    "/beihai-park/audio/spots/silkworm-god-altar/cover3.jpg"
+  ]
 }
