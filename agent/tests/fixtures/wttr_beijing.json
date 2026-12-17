@@ -1,0 +1,80 @@
+{
+  "current_condition": [
+    {
+      "tempC": "1",
+      "weatherDesc": [{"value": "Sunny"}]
+    }
+  ],
+  "weather": [
+    {
+      "date": "2026-12-20",
+      "maxtempC": "3",
+      "mintempC": "-5",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Clear"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Sunny"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Partly cloudy"}]}
+      ]
+    },
+    {
+      "date": "2026-12-21",
+      "maxtempC": "2",
+      "mintempC": "-6",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Sunny"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Cloudy"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Overcast"}]}
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "maxtempC": "1",
+      "mintempC": "-7",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Partly cloudy"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Light snow"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Light snow"}]}
+      ]
+    },
+    {
+      "date": "2026-12-23",
+      "maxtempC": "0",
+      "mintempC": "-8",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Cloudy"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Sunny"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Clear"}]}
+      ]
+    },
+    {
+      "date": "2026-12-24",
+      "maxtempC": "4",
+      "mintempC": "-4",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Sunny"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Partly cloudy"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Cloudy"}]}
+      ]
+    },
+    {
+      "date": "2026-12-25",
+      "maxtempC": "3",
+      "mintempC": "-5",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Overcast"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Light snow"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Light snow"}]}
+      ]
+    },
+    {
+      "date": "2026-12-26",
+      "maxtempC": "2",
+      "mintempC": "-6",
+      "hourly": [
+        {"time": "900", "weatherDesc": [{"value": "Sunny"}]},
+        {"time": "1200", "weatherDesc": [{"value": "Sunny"}]},
+        {"time": "1500", "weatherDesc": [{"value": "Clear"}]}
+      ]
+    }
+  ]
+}

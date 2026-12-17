@@ -1,0 +1,10 @@
+[
+  {
+    "flightNo": "CA4112",
+    "depTime": "07:30",
+    "arrTime": "10:45",
+    "adultPrice": 980,
+    "depAirport": "CTU",
+    "arrAirport": "PEK"
+  }
+]
