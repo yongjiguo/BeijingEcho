@@ -25,7 +25,7 @@ python3.11 -m venv .venv
 | 变量 | 用途 | 必需 |
 |---|---|---|
 | `MINIMAX_API_KEY` | N4 编排 LLM（MiniMax M4，OpenAI 兼容端点 api.minimax.cn） | ✅ 缺失时快速失败 |
-| `SEARCH_API_KEY` | Bing Web Search 兜底（可选；未设则机票/酒店降级路径少一层兜底） | ❌ |
+| `SEARCH_API_KEY` | Web 搜索兜底（可选）。**搜索降级维度端点待更换**：Bing v7 已于 2025-08 退役，当前无 key 时该维度自动标「估算」；接入博查/Brave 时仅需改 `tools/search.py` 端点函数 | ❌ |
 
 本机 `MINIMAX_API_KEY` 放在 `~/.zshenv`，每条命令前 `source ~/.zshenv`。
 

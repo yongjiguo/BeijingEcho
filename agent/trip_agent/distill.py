@@ -15,7 +15,7 @@ token 预算降档（估算 len(text) // 2，中文近似）：超预算按
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .collect import ResearchBundle
 from .models import TripRequest
@@ -31,10 +31,20 @@ WEATHER_EMPTY = "暂无天气数据"
 
 _DIGEST_STEPS = ("【天气】", "【航班】", "【酒店】", "【景点】", "【餐饮线索】", "【小红书要点】")
 
+# 各节标题对应 ResearchBundle.reliability 的维度名（餐饮线索与小红书要点同源 xhs_notes）
+_DIM_FOR_STEP = {
+    "【天气】": "weather",
+    "【航班】": "flights",
+    "【酒店】": "hotels",
+    "【景点】": "poi_facts",
+    "【餐饮线索】": "xhs_notes",
+    "【小红书要点】": "xhs_notes",
+}
+
 
 @dataclass
 class DigestCard:
-    """N4 精选卡（Task 7 prompt 组装消费）。"""
+    """N4 精选卡（Task 7 prompt 组装消费）。reliability 逐维度可靠度标注随卡透传。"""
 
     weather_summary: str
     flight_options: list[dict]
@@ -42,6 +52,7 @@ class DigestCard:
     poi_cards: list[dict]
     meal_candidates: list[dict]
     xhs_takeaways: list[str]
+    reliability: dict[str, str] = field(default_factory=dict)
 
 
 def _estimate_tokens(text: str) -> int:
@@ -152,6 +163,7 @@ def distill(bundle: ResearchBundle, req: TripRequest,
     poi_cards = _poi_cards(bundle)
     meals = _meal_candidates(bundle.xhs_notes)
     takeaways = _takeaways(bundle.xhs_notes)
+    reliability = dict(bundle.reliability)  # 逐维度可靠度随卡透传（Task 7 prompt 可引用）
 
     n_hotel, n_flight, n_xhs = HOTEL_TOP, FLIGHT_TOP, XHS_TOP
     while True:
@@ -162,6 +174,7 @@ def distill(bundle: ResearchBundle, req: TripRequest,
             poi_cards=poi_cards,
             meal_candidates=meals,
             xhs_takeaways=takeaways[:n_xhs],  # 未截断原文参与预算估算
+            reliability=reliability,
         )
         if _estimate_tokens(render_digest_text(card)) <= token_budget:
             break
@@ -174,32 +187,42 @@ def distill(bundle: ResearchBundle, req: TripRequest,
     return card
 
 
+def _section_title(step: str, reliability: dict[str, str]) -> str:
+    """节标题拼可靠度标注（实查/实查(缓存) 直接标注；参考/估算附加价格提示）。"""
+    rel = reliability.get(_DIM_FOR_STEP[step])
+    if not rel:
+        return step
+    if rel in ("参考", "估算"):
+        return f"{step}（可靠度：{rel}，以下价格为{rel}）"
+    return f"{step}（可靠度：{rel}）"
+
+
 def render_digest_text(digest: DigestCard) -> str:
     """DigestCard → 分节纯文本；字段缺失的节输出空（不渲染该节）。"""
     lines: list[str] = []
     if digest.weather_summary:
-        lines.append(f"{_DIGEST_STEPS[0]}{digest.weather_summary}")
+        lines.append(f"{_section_title(_DIGEST_STEPS[0], digest.reliability)} {digest.weather_summary}")
     if digest.flight_options:
-        lines.append(_DIGEST_STEPS[1])
+        lines.append(_section_title(_DIGEST_STEPS[1], digest.reliability))
         for f in digest.flight_options:
             head = " ".join(str(f[k]) for k in ("flightNo", "depTime") if f.get(k) is not None)
             price = f.get("adultPrice")
             body = f"{head} ¥{price}" if price is not None else head
             lines.append(f"- {body}".rstrip())
     if digest.hotel_cards:
-        lines.append(_DIGEST_STEPS[2])
+        lines.append(_section_title(_DIGEST_STEPS[2], digest.reliability))
         for h in digest.hotel_cards:
             lines.append(f"- {h.get('name')} ¥{h.get('price')} {h.get('score')}分")
     if digest.poi_cards:
-        lines.append(_DIGEST_STEPS[3])
+        lines.append(_section_title(_DIGEST_STEPS[3], digest.reliability))
         for p in digest.poi_cards:
             lines.append(f"- {p.get('name')} 门票:{p.get('ticket')} 开放:{p.get('hours')}")
     if digest.meal_candidates:
-        lines.append(_DIGEST_STEPS[4])
+        lines.append(_section_title(_DIGEST_STEPS[4], digest.reliability))
         for m in digest.meal_candidates:
             lines.append(f"- {m.get('name')}")
     if digest.xhs_takeaways:
-        lines.append(_DIGEST_STEPS[5])
+        lines.append(_section_title(_DIGEST_STEPS[5], digest.reliability))
         for t in digest.xhs_takeaways:
             lines.append(f"- {t}")
     return "\n".join(lines)

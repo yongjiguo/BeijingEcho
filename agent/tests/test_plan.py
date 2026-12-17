@@ -63,3 +63,37 @@ def test_gives_up_after_max_retries(monkeypatch):
     from trip_agent.plan import ItineraryError
     with pytest.raises(ItineraryError):
         build_itinerary(REQ, DIGEST, llm)
+
+# ---- 终审修复波 I-1/I-2：可靠度规则入 prompt + 顶层字段结构门 ----
+
+def test_base_prompt_declares_reliability_price_rules():
+    from trip_agent.plan import _base_user_prompt
+    prompt = _base_user_prompt(REQ, DIGEST)
+    assert "可靠度" in prompt
+    assert "参考价后加~" in prompt and "估算加≈" in prompt
+
+def test_structure_issues_cover_required_top_level_fields():
+    from trip_agent.plan import _structure_issues
+    issues = _structure_issues({})
+    assert {i.path for i in issues} >= {"days", "budget", "hotels", "tips", "weather"}
+    assert all(i.issue_type == "STRUCTURE" for i in issues)
+
+def test_structure_issues_pass_with_complete_fixture():
+    from trip_agent.plan import _structure_issues
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert _structure_issues(raw) == []
+    raw["hotels"], raw["tips"] = [], []  # hotels/tips 允许空列表，只禁缺失
+    assert _structure_issues(raw) == []
+
+def test_missing_budget_triggers_retry(monkeypatch):
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    del raw["budget"]                              # 顶层缺 budget → 结构门重试
+    good = FIXTURE.read_text(encoding="utf-8")
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(raw, ensure_ascii=False), good])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert validate_trip(data) == []
+    assert len(seen) == 2                          # 首轮编排 + 一次结构门重试
+    assert "[STRUCTURE]" in seen[1] and "budget" in seen[1]

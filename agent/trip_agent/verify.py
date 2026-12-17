@@ -48,7 +48,7 @@ def verify_page(html_path: pathlib.Path, trip_data: dict) -> VerifyReport:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
-            # locale 锁 en-US：保证 toLocaleString 千分位格式与 _fmt_money 断言确定性一致
+            # locale 锁 en-US：保证 toLocaleString 千分位格式与 _parse_money 断言确定性一致
             page = browser.new_context(locale="en-US").new_page()
             page.on("console", lambda m: report.console_errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: report.console_errors.append(str(e)))

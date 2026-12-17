@@ -57,3 +57,36 @@ def test_structure_guards():
     d = load(); d["budget"] = "x"                                           # budget 非 dict
     issues = validate_trip(d)
     assert any(i.issue_type == "STRUCTURE" and i.path == "budget" for i in issues)
+
+# ---- 终审修复波 I-3：非数值 cost 防御 / M-1：meal 空字典 ----
+
+def test_non_numeric_budget_cost_reports_structure():
+    d = load(); d["budget"]["food"]["items"][0]["cost"] = "免费"
+    issues = validate_trip(d)                   # 不抛 TypeError，报 STRUCTURE
+    assert any(i.issue_type == "STRUCTURE" and "budget.food.items" in i.path
+               for i in issues)
+
+def test_non_numeric_activity_cost_reports_structure():
+    d = load()
+    for day in d["days"]:                       # 找首个 cost>0 的非餐活动（D1 故宫）
+        for a in day["activities"]:
+            if not a.get("meal") and a.get("cost"):
+                a["cost"] = "免费"
+                break
+        else:
+            continue
+        break
+    issues = validate_trip(d)
+    assert any(i.issue_type == "STRUCTURE" and i.path.endswith(".cost") for i in issues)
+
+def test_numeric_costs_still_clean():
+    d = load(); d["budget"]["food"]["items"][0]["cost"] = 141   # 数值改动不触发 STRUCTURE
+    assert not any(i.issue_type == "STRUCTURE" for i in validate_trip(d))
+
+def test_empty_meal_dict_reports_meal_fields():
+    d = load(); d["days"][0]["activities"][4]["meal"] = {}      # 空 dict 必须报，不再漏
+    assert any(i.issue_type == "MEAL_FIELDS" for i in validate_trip(d))
+
+def test_missing_meal_key_not_reported():
+    d = load(); del d["days"][0]["activities"][4]["meal"]       # meal 键不存在 → 非餐活动语义
+    assert validate_trip(d) == []

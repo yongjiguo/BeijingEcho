@@ -7,8 +7,9 @@
 
 attempt 上限 = 1 + max_retries（默认共 3 次）。每轮：complete_json → 顶层
 isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小 tripData 形状门
-（顶层须含非空 days 数组；validate_trip 对无 budget/days 的 dict 不报错，故
-消费侧兜底）→ normalize 机械修正（budget subtotal/total/perPerson 重算与
+（days 非空数组 + budget/hotels/tips/weather 顶层键不得缺失；validate_trip
+对缺键 dict 不报错，故消费侧兜底）→ normalize 机械修正（budget
+subtotal/total/perPerson 重算与
 dayLabel 归一是确定性计算，warnings 忽略，不消耗 LLM 重试；budget 非 dict
 时跳过，留给 validate 报 STRUCTURE 走重试）→ validate_trip 只把关 normalize
 修不了的 issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
@@ -81,6 +82,8 @@ def _base_user_prompt(req: TripRequest, digest: DigestCard) -> str:
         f"{render_digest_text(digest)}\n\n"
         f"【用户行程请求】{json.dumps(asdict(req), ensure_ascii=False)}\n\n"
         "请综合以上研究精选卡与用户请求编排行程：只输出一个 JSON 对象，即完整 tripData。"
+        "精选卡各节已标注可靠度（实查/实查(缓存)/参考/估算）。"
+        "预算中价格标注规则按此执行：实查不加标记、参考价后加~、估算加≈。"
     )
 
 
@@ -93,15 +96,34 @@ def _retry_suffix(issues: list[Issue]) -> str:
 
 
 def _structure_issues(data: dict) -> list[Issue]:
-    """最小 tripData 形状门：validate_trip 对无 days 的 dict 不报错，消费侧兜底。"""
+    """最小 tripData 形状门：validate_trip 对缺顶层键的 dict 不报错，消费侧兜底。
+
+    days 须为非空数组；budget/hotels/tips/weather 四个 ORCHESTRATION_SYSTEM
+    已承诺的顶层键不得缺失（hotels/tips 允许空列表，budget 允许 None，
+    weather 为 dict——此处只查存在性，类型问题留给 validate_trip）。
+    """
+    issues: list[Issue] = []
     days = data.get("days")
     if not isinstance(days, list) or not days:
-        return [Issue(
+        issues.append(Issue(
             STRUCTURE_ISSUE_TYPE, "days",
             "tripData 结构不符：缺少非空 days 逐日行程数组",
             "顶层补齐 days 数组；每天含 date/weekday/dayLabel(D0 起)/theme/weather.icon/activities",
-        )]
-    return []
+        ))
+    hints = {
+        "budget": "budget 对象（含 transport/accommodation/food/tickets/other 分类与 total/perPerson）",
+        "hotels": "hotels 数组（可为空列表，但不能缺失）",
+        "tips": "tips 数组（可为空列表，但不能缺失）",
+        "weather": "weather 对象（行程级天气概况）",
+    }
+    for key, hint in hints.items():
+        if key not in data:
+            issues.append(Issue(
+                STRUCTURE_ISSUE_TYPE, key,
+                f"tripData 结构不符：缺少顶层字段 {key}",
+                f"顶层补齐 {key}：{hint}",
+            ))
+    return issues
 
 
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,

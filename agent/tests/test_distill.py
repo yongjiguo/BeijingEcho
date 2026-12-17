@@ -2,7 +2,7 @@
 from datetime import date
 from trip_agent.models import TripRequest
 from trip_agent.collect import ResearchBundle
-from trip_agent.distill import distill, render_digest_text
+from trip_agent.distill import DigestCard, distill, render_digest_text
 
 def bundle_with(hotels, xhs):
     return ResearchBundle(flights=[], hotels=hotels, pois=[], poi_facts={},
@@ -101,3 +101,35 @@ def test_render_skips_empty_sections():
     text = render_digest_text(card)
     assert "航班" not in text            # 无航班 → 该节输出空（跳过）
     assert "天气" in text                # weather_summary 兜底文案恒在
+
+# ---- 终审修复波 I-1：可靠度标注链（bundle.reliability → DigestCard → 渲染文本） ----
+
+RELIABILITY_FULL = {"flights": "实查", "hotels": "参考", "poi_facts": "实查(缓存)",
+                    "weather": "估算", "xhs_notes": "参考"}
+
+def test_digest_card_reliability_passthrough():
+    card = distill(bundle_full(reliability=RELIABILITY_FULL), REQ)
+    assert card.reliability == RELIABILITY_FULL
+
+def test_digest_card_reliability_defaults_empty():
+    assert distill(bundle_full(), REQ).reliability == {}
+
+def test_render_digest_text_reliability_annotations():
+    card = DigestCard(
+        weather_summary="D1 晴 -5~3℃",
+        flight_options=[{"flightNo": "CA1", "depTime": "07:00", "adultPrice": 900}],
+        hotel_cards=[{"name": "酒店A", "price": 500, "score": 4.7}],
+        poi_cards=[{"name": "故宫", "ticket": 60, "hours": "8:30-17:00"}],
+        meal_candidates=[], xhs_takeaways=["避坑"],
+        reliability=RELIABILITY_FULL,
+    )
+    text = render_digest_text(card)
+    assert "【天气】（可靠度：估算" in text and "以下价格为估算" in text
+    assert "【航班】（可靠度：实查）" in text
+    assert "【酒店】（可靠度：参考" in text and "以下价格为参考" in text
+    assert "【景点】（可靠度：实查(缓存)）" in text
+    assert "【小红书要点】（可靠度：参考" in text  # xhs_notes 标注同节透传
+
+def test_render_digest_text_without_reliability_keeps_plain_titles():
+    text = render_digest_text(distill(bundle_full(), REQ))
+    assert "可靠度" not in text  # 无标注数据 → 标题保持原样（向后兼容）

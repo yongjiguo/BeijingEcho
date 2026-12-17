@@ -53,7 +53,20 @@ def _check_budget(data: dict, issues: list[Issue]) -> None:
         blk = budget.get(cat)
         if not isinstance(blk, dict):
             continue
-        s = sum(item.get("cost", 0) for item in blk.get("items", []) if isinstance(item, dict))
+        s = 0.0
+        for idx, item in enumerate(blk.get("items", [])):
+            if not isinstance(item, dict):
+                continue
+            c = item.get("cost", 0)
+            if isinstance(c, (int, float)):
+                s += c
+            else:  # 非数值 cost（如"免费"）不参与求和，报 STRUCTURE 让 LLM 改数字
+                issues.append(Issue(
+                    STRUCTURE_ISSUE_TYPE,
+                    f"budget.{cat}.items[{idx}].cost",
+                    f"cost 非数值 budget.{cat}.items[{idx}]: {c!r}（求和已跳过该项）",
+                    f"将 budget.{cat}.items[{idx}].cost 改为数字；文字说明（如'免费'）移入备注类文本字段",
+                ))
         cat_sums[cat] = s
         subtotal = blk.get("subtotal")
         if not isinstance(subtotal, (int, float)) or abs(float(subtotal) - s) > _EPS:
@@ -101,16 +114,40 @@ def _check_budget(data: dict, issues: list[Issue]) -> None:
 
 
 def _check_tickets(data: dict, issues: list[Issue]) -> None:
-    act_sum = sum(
-        a.get("cost", 0)
-        for day in data.get("days", [])
-        for a in day.get("activities", [])
-        if isinstance(a, dict) and not a.get("meal") and a.get("cost")
-    )
+    act_sum = 0.0
+    for di, day in enumerate(data.get("days", [])):
+        if not isinstance(day, dict):
+            continue
+        for ai, a in enumerate(day.get("activities", [])):
+            if not isinstance(a, dict) or a.get("meal"):
+                continue
+            c = a.get("cost", 0)
+            if isinstance(c, (int, float)):
+                act_sum += c
+            elif c:  # 非零且非数值（如"免费"）→ 报 STRUCTURE；缺失/0/空串同旧口径按 0 计
+                issues.append(Issue(
+                    STRUCTURE_ISSUE_TYPE,
+                    f"days[{di}].activities[{ai}].cost",
+                    f"cost 非数值 days[{di}].activities[{ai}]: {c!r}（交叉核对已跳过该项）",
+                    f"将 days[{di}].activities[{ai}].cost 改为数字；文字说明（如'免费'）移入 note",
+                ))
     tickets = (data.get("budget") or {}).get("tickets")
     if not isinstance(tickets, dict):
         return
-    t_sum = sum(item.get("cost", 0) for item in tickets.get("items", []) if isinstance(item, dict))
+    t_sum = 0.0
+    for idx, item in enumerate(tickets.get("items", [])):
+        if not isinstance(item, dict):
+            continue
+        c = item.get("cost", 0)
+        if isinstance(c, (int, float)):
+            t_sum += c
+        else:  # 非数值 cost 不参与求和，报 STRUCTURE 让 LLM 改数字
+            issues.append(Issue(
+                STRUCTURE_ISSUE_TYPE,
+                f"budget.tickets.items[{idx}].cost",
+                f"cost 非数值 budget.tickets.items[{idx}]: {c!r}（求和已跳过该项）",
+                f"将 budget.tickets.items[{idx}].cost 改为数字；文字说明移入备注类文本字段",
+            ))
     if abs(float(t_sum) - float(act_sum)) > _EPS:
         issues.append(Issue(
             TICKETS_ACTIVITY_MISMATCH,
@@ -156,7 +193,7 @@ def _check_days(data: dict, issues: list[Issue]) -> None:
 
         for j, a in enumerate(acts):
             meal = a.get("meal") if isinstance(a, dict) else None
-            if not meal:
+            if meal is None:  # 仅键缺失/None 跳过；空 dict {} 仍走字段检查（终审波 M-1）
                 continue
             missing = [k for k in ("name", "perPerson") if meal.get(k) is None]
             if missing:
