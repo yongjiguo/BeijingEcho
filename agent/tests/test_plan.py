@@ -157,3 +157,42 @@ def test_hotel_missing_name_triggers_retry(monkeypatch):
     assert validate_trip(data) == []
     assert len(seen) == 2
     assert "[STRUCTURE]" in seen[1] and "hotels" in seen[1]
+
+# ---- Final Fix Wave 3：budget 第六分类机械归一（normalize/validate 求和域互斥死锁） ----
+
+def test_extra_budget_category_merged_into_other_without_retry(monkeypatch):
+    # run12 死锁场景：budget 含五分类 + 第六分类 shopping（items 3 条各 100）。
+    # 修复前：normalize 求和域=所有含 items 键（六分类）vs validate 仅五分类，
+    # total 被覆盖后两道防线互斥 → 3 轮重试数学上注定全败；修复后：归一先于
+    # normalize 把 shopping.items 并入 other（金额无损），normalize 一次算对全部。
+    # FakeLLM 仅 1 条响应：走重试 FakeLLM 队列空即 AssertionError。
+    from trip_agent.plan import _canonicalize_budget  # noqa: F401（接入点经全流程验证）
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    shopping_items = [{"name": f"纪念品{i + 1}", "cost": 100} for i in range(3)]
+    raw["budget"]["shopping"] = {"items": shopping_items, "subtotal": 300}
+    llm = LLM_with(FakeLLM([json.dumps(raw, ensure_ascii=False)]))
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert "shopping" not in data["budget"]
+    assert all(item in data["budget"]["other"]["items"] for item in shopping_items)
+    assert data["budget"]["other"]["subtotal"] == 600      # 原 other 300 + 并入 300（normalize 重算）
+    assert validate_trip(data) == []
+
+def test_canonicalize_budget_noop_for_five_categories():
+    # 五分类正常时归一无操作：键集合与 other.items 均不变
+    from trip_agent.plan import _canonicalize_budget
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    keys_before = list(raw["budget"])
+    other_items_before = raw["budget"]["other"]["items"]
+    _canonicalize_budget(raw)
+    assert list(raw["budget"]) == keys_before
+    assert raw["budget"]["other"]["items"] == other_items_before
+
+def test_canonicalize_budget_merges_extra_category_with_empty_items():
+    # 第六分类 items 为空 list 也归一（键删除）：渲染层 BUDGET_LABELS 只认五分类
+    from trip_agent.plan import _canonicalize_budget
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    other_items_before = list(raw["budget"]["other"]["items"])
+    raw["budget"]["shopping"] = {"items": [], "subtotal": 0}
+    _canonicalize_budget(raw)
+    assert "shopping" not in raw["budget"]
+    assert raw["budget"]["other"]["items"] == other_items_before

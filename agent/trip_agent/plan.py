@@ -10,9 +10,12 @@ isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小
 （days 非空数组 + budget/hotels/tips/weather 顶层键不得缺失；validate_trip
 对缺键 dict 不报错，故消费侧兜底；weather 非 dict / budget 无带 items 的
 五分类键 / hotels 项缺 name 亦在此拦截——run8/10/11 冒烟崩溃形态）→
-normalize 机械修正（budget subtotal/total/perPerson 重算与 dayLabel 归一是
-确定性计算，warnings 忽略，不消耗 LLM 重试；budget 非 dict 时跳过，留给
-validate 报 STRUCTURE 走重试）→ hotels 字符串展示字段机械兜底（F1：
+budget 溢出分类机械归一（五分类之外含 items 的键并入 other，金额无损；
+run12 死锁形态：normalize 求和域=所有含 items 键 vs validate 仅五分类，
+不归一则 total 两道防线互斥、重试注定全败）→ normalize 机械修正（budget
+subtotal/total/perPerson 重算与 dayLabel 归一是确定性计算，warnings 忽略，
+不消耗 LLM 重试；budget 非 dict 时跳过，留给 validate 报 STRUCTURE 走重试）→
+hotels 字符串展示字段机械兜底（F1：
 highlights/area/rating 缺失/None 补 ""，页面 JS 对空串安全，同样不消耗
 重试；name 不兜底，缺了由形状门拦截）→ validate_trip 只把关机械修不了的
 issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
@@ -32,8 +35,9 @@ from .models import TripRequest
 from .validate import Issue, validate_trip
 
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 结构类 issue_type（validate 侧同名常量语义一致）
-# budget 五分类键（与 validate._BUDGET_CATS 口径一致，双实现不互相 import 私有名）
-_BUDGET_CATEGORY_KEYS = ("transport", "accommodation", "food", "tickets", "other")
+# budget 五分类键（与 validate._BUDGET_CATS 口径一致，双实现不互相 import 私有名；
+# 也是归一后的合法键集合——五分类之外的含 items 键由 _canonicalize_budget 并入 other）
+BUDGET_CATS = ("transport", "accommodation", "food", "tickets", "other")
 # hotels 字符串展示字段：页面 JS 对其调 .split() 等方法，undefined 会崩渲染（run10/11）
 _HOTEL_STRING_FIELDS = ("highlights", "area", "rating")
 
@@ -147,7 +151,7 @@ def _structure_issues(data: dict) -> list[Issue]:
     budget = data.get("budget")
     if isinstance(budget, dict) and not any(
             isinstance(budget.get(cat), dict) and "items" in budget[cat]
-            for cat in _BUDGET_CATEGORY_KEYS):
+            for cat in BUDGET_CATS):
         issues.append(Issue(
             STRUCTURE_ISSUE_TYPE, "budget",
             "tripData 结构不符：budget 缺少任何带 items 的分类键"
@@ -185,6 +189,35 @@ def _fill_hotel_string_defaults(data: dict) -> None:
                     hotel[key] = ""
 
 
+def _canonicalize_budget(data: dict) -> None:
+    """把 budget 中五分类之外含 items 的键机械并入 other（金额无损）。
+
+    run12 死锁形态：LLM 在五分类外多输出含 items 的第六分类键——normalize
+    求和域为所有含 items 键（assets/generate.py）而 validate 求和域仅五分类
+    （validate.py），total 被覆盖为六分类之和后 validate 期望五分类之和，
+    fix_hint 又不告知第六分类存在 → LLM 照改也会被下一轮 normalize 覆盖回去，
+    重试数学上注定全败。本函数在 normalize 前把溢出分类 items 并入 other、
+    删除多余键，使两道防线同域；不手算 subtotal，由后续 normalize 统一重算。
+    budget 非 dict 直接返回（结构门/validate 另行报 STRUCTURE 走重试）。
+    """
+    budget = data.get("budget")
+    if not isinstance(budget, dict):
+        return
+    extra = [key for key, blk in budget.items()
+             if key not in BUDGET_CATS and isinstance(blk, dict)
+             and isinstance(blk.get("items"), list)]
+    if not extra:
+        return
+    other = budget.get("other")
+    if not isinstance(other, dict):  # 不存在或形态不符均重建
+        other = {"items": [], "subtotal": 0}
+        budget["other"] = other
+    if not isinstance(other.get("items"), list):
+        other["items"] = []
+    for key in extra:
+        other["items"].extend(budget.pop(key)["items"])
+
+
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     max_retries: int = 2) -> dict:
     """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。"""
@@ -212,9 +245,11 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
         else:
             issues = _structure_issues(data)
             if not issues:
-                # 机械修正先行：budget 求和与 dayLabel 归一是确定性计算，在
-                # validate 前原地修复（warnings 忽略），不消耗 LLM 重试；
-                # budget 非 dict 时跳过 normalize，留给 validate 报 STRUCTURE 走重试。
+                # 机械修正先行：溢出分类归一 + budget 求和 + dayLabel 归一均
+                # 是确定性计算，在 validate 前原地修复（warnings 忽略），不
+                # 消耗 LLM 重试；budget 非 dict 时 canonicalize/normalize 均
+                # 跳过，留给 validate 报 STRUCTURE 走重试。
+                _canonicalize_budget(data)
                 if isinstance(data.get("budget"), (dict, type(None))):
                     normalize(data, [])
                 # F1 机械兜底：hotels 字符串展示字段缺失补 ""（run10/11 崩溃源），
