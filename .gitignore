@@ -3,3 +3,7 @@ node_modules/
 dist/
 .trae-html-share-packages/
 __pycache__/
+agent/.venv/
+agent/kb.sqlite
+agent/runs/
+!agent/runs/**/smoke-report.md
