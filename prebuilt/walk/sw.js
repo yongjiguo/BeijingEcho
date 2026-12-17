@@ -3,7 +3,10 @@
  *
  * Caching strategies:
  * - navigation requests        -> network-first, fall back to the cached shell
- * - scenic.json manifests      -> stale-while-revalidate
+ * - scenic.json manifests      -> network-first, fall back to the cached copy
+ *                               (the manifest drives markers, bubbles and
+ *                               covers — a stale one breaks the map UI, so
+ *                               fresh wins whenever the network is up)
  * - content assets (mp3/jpg/png/webp) -> cache-first (offline packs live in
  *   `scenic-<id>` caches written by OfflineManager; runtime copies land in
  *   `content-runtime-v1`)
@@ -13,7 +16,7 @@
  * by OfflineManager.remove() and survive SW upgrades.
  */
 
-const SHELL_CACHE = 'shell-v1';
+const SHELL_CACHE = 'shell-v2';
 const RUNTIME_CACHE = 'content-runtime-v1';
 
 // This SW registers with scope /walk/ (the app lives under the BeijingEcho
@@ -65,7 +68,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (MANIFEST_RE.test(url.pathname)) {
-    event.respondWith(staleWhileRevalidate(req));
+    event.respondWith(networkFirstJson(req));
     return;
   }
   if (CONTENT_EXT.test(url.pathname)) {
@@ -88,16 +91,15 @@ async function networkFirstNavigation(req) {
   }
 }
 
-async function staleWhileRevalidate(req) {
+async function networkFirstJson(req) {
   const cache = await caches.open(RUNTIME_CACHE);
-  const cached = await cache.match(req);
-  const fresh = fetch(req)
-    .then((res) => {
-      cache.put(req, res.clone());
-      return res;
-    })
-    .catch(() => cached);
-  return cached || fresh;
+  try {
+    const fresh = await fetch(req);
+    cache.put(req, fresh.clone());
+    return fresh;
+  } catch {
+    return (await cache.match(req)) || Response.error();
+  }
 }
 
 async function cacheFirst(req) {
