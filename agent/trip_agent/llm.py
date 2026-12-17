@@ -9,7 +9,8 @@ json.loads；解析失败自动原参数重发一次，仍失败抛 LLMParseErro
 
 MiniMax M4 thinking 默认开启：思考过程走 choices[0].message.reasoning_content，
 最终答案在 choices[0].message.content——本客户端只取 content，解析逻辑
-无需感知 reasoning_content。MiniMax OpenAI 兼容端点对 response_format
+无需感知 reasoning_content。请求固定带 reasoning_effort=low（M4 thinking
+不可关闭，默认 max 深度会吃满输出预算，见 REASONING_EFFORT 注释）。MiniMax OpenAI 兼容端点对 response_format
 （json_object）支持不明确，默认不发送该字段，JSON 约束由提示词与解析层保证。
 
 HTTP 非 200 / 网络异常 / key 缺失（构造时未传且 MINIMAX_API_KEY 环境变量
@@ -33,6 +34,11 @@ API_KEY_ENV = "MINIMAX_API_KEY"
 HTTP_TIMEOUT = 120
 TEMPERATURE = 1.0
 DEFAULT_MAX_TOKENS = 8000
+# M4 thinking 不可关闭（disabled 返回 400），五档 low/medium/high/xhigh/max。
+# 默认 max 深度下编排类请求 reasoning_tokens 会吃满 max_completion_tokens
+# 预算导致 content 为空（实测 8000 thinking tokens ~107s → 120s 超时），
+# 固定 low 档（简单任务 thinking 可降至 ~50 tokens）。
+REASONING_EFFORT = "low"
 _SNIPPET = 200  # LLMParseError 中两次原始输出的片段长度
 
 
@@ -112,6 +118,7 @@ class LLM:
                     {"role": "user", "content": user},
                 ],
                 "temperature": TEMPERATURE,
+                "reasoning_effort": REASONING_EFFORT,
                 "max_completion_tokens": max_tokens,
             },
             ensure_ascii=False,
