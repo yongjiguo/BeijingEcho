@@ -94,6 +94,13 @@ export function closeGuideScript(): void {
   history.back(); // popstate → closeGuideScriptInternal
 }
 
+/** ← 按钮固定回主页：跳过章节列表，按当前层级一次性退出（列表=1级，章节页=2级）。 */
+function exitToLanding(): void {
+  if (!overlay) return;
+  const st = window.history.state as GsState | null;
+  history.go(st?.echo === 'guide-script-page' ? -2 : -1);
+}
+
 function onPopState(): void {
   if (!overlay) {
     window.removeEventListener('popstate', onPopState);
@@ -498,8 +505,8 @@ function renderPage(): void {
 
   const head = el('header', 'gs-head');
   const back = el('button', 'gs-close', '←');
-  back.setAttribute('aria-label', 'Back');
-  back.addEventListener('click', closeGuideScript);
+  back.setAttribute('aria-label', 'Back to home');
+  back.addEventListener('click', exitToLanding);
   const headTitle = el('div', 'gs-head-title');
   headTitle.append(
     el('p', 'gs-head-name', 'Guide Script'),
@@ -644,8 +651,8 @@ function showList(): void {
 
   const head = el('header', 'gs-head');
   const back = el('button', 'gs-close', '←');
-  back.setAttribute('aria-label', 'Close');
-  back.addEventListener('click', closeGuideScript);
+  back.setAttribute('aria-label', 'Back to home');
+  back.addEventListener('click', exitToLanding);
   const headTitle = el('div', 'gs-head-title');
   headTitle.append(
     el('p', 'gs-head-name', 'Guide Script'),
