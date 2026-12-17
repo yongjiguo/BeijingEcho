@@ -24,6 +24,7 @@ DAY_LABEL_FORMAT = "DAY_LABEL_FORMAT"
 DAY_REF_IN_TEXT = "DAY_REF_IN_TEXT"
 WEATHER_ICON = "WEATHER_ICON"
 MEAL_FIELDS = "MEAL_FIELDS"
+STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 形状门（days 非空数组 / budget 为 dict），语义同 plan.py
 
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
 DAY_LABEL_RE = re.compile(r"D\d+$")
@@ -201,11 +202,42 @@ def _check_day_refs(data: dict, issues: list[Issue]) -> None:
             ))
 
 
+def _check_structure(data: dict, issues: list[Issue]) -> tuple[bool, bool]:
+    """两道形状门（Task 7 裁决加固）：days 须非空数组、budget 存在则须为 dict。
+
+    返回 (days_ok, budget_ok)；任一门失败时后续对应检查跳过
+    （days 非 list / budget 非 dict 会让分类求和、逐日遍历直接崩溃）。
+    """
+    days = data.get("days")
+    days_ok = isinstance(days, list) and bool(days)
+    if not days_ok:
+        issues.append(Issue(
+            STRUCTURE_ISSUE_TYPE,
+            "days",
+            "tripData 结构不符：缺少非空 days 逐日行程数组",
+            "顶层补齐 days 数组；每天含 date/weekday/dayLabel(D0 起)/theme/weather.icon/activities",
+        ))
+    budget = data.get("budget")
+    budget_ok = budget is None or isinstance(budget, dict)
+    if not budget_ok:
+        issues.append(Issue(
+            STRUCTURE_ISSUE_TYPE,
+            "budget",
+            f"tripData 结构不符：budget 须为对象，当前为 {type(budget).__name__}",
+            "顶层 budget 改为 JSON 对象（含 transport/accommodation/food/tickets/other"
+            " 分类与 total/perPerson）",
+        ))
+    return days_ok, budget_ok
+
+
 def validate_trip(data: dict) -> list[Issue]:
     """校验 tripData，返回问题列表；空列表 = 通过。"""
     issues: list[Issue] = []
-    _check_budget(data, issues)
-    _check_tickets(data, issues)
-    _check_days(data, issues)
-    _check_day_refs(data, issues)
+    days_ok, budget_ok = _check_structure(data, issues)
+    if budget_ok:
+        _check_budget(data, issues)
+        _check_tickets(data, issues)
+    if days_ok:
+        _check_days(data, issues)
+        _check_day_refs(data, issues)
     return issues

@@ -48,3 +48,12 @@ def test_weather_icon():
 def test_meal_fields():
     d = load(); del d["days"][0]["activities"][4]["meal"]["perPerson"]
     assert any(i.issue_type == "MEAL_FIELDS" for i in validate_trip(d))
+
+# ---- Task 7 裁决加固：days 非空数组 + budget 为 dict 两道形状门（STRUCTURE） ----
+
+def test_structure_guards():
+    assert validate_trip({})                                                # days 缺失
+    assert validate_trip({"days": []})                                      # days 空数组
+    d = load(); d["budget"] = "x"                                           # budget 非 dict
+    issues = validate_trip(d)
+    assert any(i.issue_type == "STRUCTURE" and i.path == "budget" for i in issues)

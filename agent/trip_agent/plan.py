@@ -21,6 +21,8 @@ from .llm import LLM, LLMParseError
 from .models import TripRequest
 from .validate import Issue, validate_trip
 
+STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 结构类 issue_type（validate 侧同名常量语义一致）
+
 ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根据研究精选卡与用户行程请求，产出完整可校验的 tripData JSON。必须遵守：
 
 【路线串联】
@@ -89,7 +91,7 @@ def _structure_issues(data: dict) -> list[Issue]:
     days = data.get("days")
     if not isinstance(days, list) or not days:
         return [Issue(
-            "STRUCTURE", "days",
+            STRUCTURE_ISSUE_TYPE, "days",
             "tripData 结构不符：缺少非空 days 逐日行程数组",
             "顶层补齐 days 数组；每天含 date/weekday/dayLabel(D0 起)/theme/weather.icon/activities",
         )]
@@ -116,7 +118,7 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
             continue
         if not isinstance(data, dict):  # 上游知悉项：list 可穿透，消费侧视为解析失败
             issues = [Issue(
-                "STRUCTURE", "$",
+                STRUCTURE_ISSUE_TYPE, "$",
                 "顶层不是 JSON 对象",
                 "顶层必须是一个 JSON 对象（完整 tripData），不要输出数组或其它类型",
             )]
