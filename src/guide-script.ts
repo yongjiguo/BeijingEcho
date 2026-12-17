@@ -1,4 +1,5 @@
-/** Guide Script — 故宫讲解词背诵模块：章节分页 + 段落音频（播放/暂停/停止/重播 + 进度条）。 */
+/** Guide Script — 故宫讲解词背诵模块：章节分页 + 段落音频（播放/暂停/停止/重播 + 进度条）
+ * + 章节音频离线缓存（IndexedDB Blob，断网可背诵）与删除管理。 */
 
 import { el } from './ui';
 
@@ -122,21 +123,209 @@ function ensureAudio(): HTMLAudioElement {
   return audio;
 }
 
-/** 切换播放目标：复位上一段控件，绑定新段。返回可用的 audio 元素。 */
-function switchTo(seg: Segment, toggle: HTMLButtonElement, fill: HTMLElement): HTMLAudioElement {
-  const a = ensureAudio();
-  if (activeSegmentId !== seg.id) {
-    if (activeToggle) activeToggle.textContent = '▶ Play';
-    if (activeFill) activeFill.style.width = '0%';
-    a.src = asset(seg.audio);
-    a.currentTime = 0;
-    activeSegmentId = seg.id;
-    activeToggle = toggle;
-    activeFill = fill;
-    fill.style.width = '0%';
-  }
-  return a;
+// ---------- 离线缓存：IndexedDB Blob（无 SW 也能断网播放：播放前显式取本地 Blob） ----------
+
+const IDB_NAME = 'guide-script';
+const IDB_STORE = 'audio';
+/** 会话内 Blob 快速命中，避免重复读 IndexedDB。 */
+const blobMemo = new Map<string, Blob>();
+/** 已创建的 objectURL，删除缓存时 revoke。 */
+const objectUrls = new Map<string, string>();
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+        req.result.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('idb open failed'));
+  });
 }
+
+async function idbGet(key: string): Promise<Blob | null> {
+  const memo = blobMemo.get(key);
+  if (memo) return memo;
+  try {
+    const db = await openDb();
+    const value = await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error ?? new Error('idb get failed'));
+    });
+    if (value instanceof Blob) {
+      blobMemo.set(key, value);
+      return value;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function idbPut(key: string, blob: Blob): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(blob, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('idb put failed'));
+  });
+  blobMemo.set(key, blob);
+}
+
+async function idbDelete(key: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('idb delete failed'));
+  });
+  const url = objectUrls.get(key);
+  if (url) {
+    URL.revokeObjectURL(url);
+    objectUrls.delete(key);
+  }
+  blobMemo.delete(key);
+}
+
+/** 播放地址：本地已缓存 → Blob objectURL（离线可用）；否则网络地址。 */
+async function resolveSrc(seg: Segment): Promise<string> {
+  const blob = await idbGet(seg.audio);
+  if (blob) {
+    let url = objectUrls.get(seg.audio);
+    if (!url) {
+      url = URL.createObjectURL(blob);
+      objectUrls.set(seg.audio, url);
+    }
+    return url;
+  }
+  return asset(seg.audio);
+}
+
+interface CacheStatus {
+  state: 'none' | 'partial' | 'full';
+  cached: number;
+  total: number;
+}
+
+async function readCacheStatus(page: Page): Promise<CacheStatus> {
+  let cached = 0;
+  for (const seg of page.segments) {
+    if ((await idbGet(seg.audio)) != null) cached += 1;
+  }
+  const state = cached === 0 ? 'none' : cached === page.segments.length ? 'full' : 'partial';
+  return { state, cached, total: page.segments.length };
+}
+
+/** 条目缓存行控制：状态展示 + 下载（含续传）+ 删除（行内二次确认防误删）。 */
+function mountCacheControls(page: Page, statusEl: HTMLElement, actionBtn: HTMLButtonElement): void {
+  let status: CacheStatus = { state: 'none', cached: 0, total: page.segments.length };
+  let ready = false;
+  let armed = false; // 删除二次确认标记
+  let busy = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const disarm = (): void => {
+    armed = false;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    actionBtn.classList.remove('gs-btn-danger');
+    paint(); // 超时解除武装时恢复按钮文字为"🗑 删除"
+  };
+
+  const paint = (): void => {
+    if (!ready || busy) return;
+    actionBtn.hidden = false;
+    actionBtn.disabled = false;
+    if (status.state === 'none') {
+      statusEl.textContent = `未缓存 0/${status.total}`;
+      actionBtn.textContent = '⬇ 缓存章节';
+      actionBtn.classList.remove('gs-btn-danger');
+    } else if (status.state === 'partial') {
+      statusEl.textContent = `部分缓存 ${status.cached}/${status.total}`;
+      actionBtn.textContent = '⬇ 继续缓存';
+      actionBtn.classList.remove('gs-btn-danger');
+    } else {
+      statusEl.textContent = `✓ 已缓存 ${status.total}/${status.total}`;
+      actionBtn.textContent = armed ? '确认删除?' : '🗑 删除';
+      actionBtn.classList.toggle('gs-btn-danger', armed);
+    }
+  };
+
+  actionBtn.addEventListener('click', () => {
+    if (busy || !ready) return;
+    if (status.state === 'full') {
+      // 删除流：第一次点武装确认，3秒内再点执行
+      if (!armed) {
+        armed = true;
+        actionBtn.textContent = '确认删除?';
+        actionBtn.classList.add('gs-btn-danger');
+        timer = setTimeout(disarm, 3000);
+        return;
+      }
+      disarm();
+      busy = true;
+      stopAudio(); // 停止该章节可能正在播放的音频
+      statusEl.textContent = '删除中…';
+      actionBtn.hidden = true;
+      void (async () => {
+        try {
+          for (const seg of page.segments) {
+            await idbDelete(seg.audio);
+          }
+          status = { state: 'none', cached: 0, total: status.total };
+        } catch {
+          // 删除失败保持原状态
+        }
+        busy = false;
+        paint();
+      })();
+      return;
+    }
+    // 下载/续传流：fetch 每段存 Blob 到 IndexedDB，已缓存的段跳过
+    busy = true;
+    disarm();
+    actionBtn.hidden = true;
+    statusEl.textContent = `⏬ 缓存中 ${status.cached}/${status.total}`;
+    void (async () => {
+      let done = status.cached;
+      try {
+        for (const seg of page.segments) {
+          if ((await idbGet(seg.audio)) != null) {
+            done += 1;
+          } else {
+            const res = await fetch(asset(seg.audio));
+            if (!res.ok) throw new Error(`fetch ${seg.audio} ${res.status}`);
+            await idbPut(seg.audio, await res.blob());
+            done += 1;
+          }
+          statusEl.textContent = `⏬ 缓存中 ${done}/${status.total}`;
+        }
+        status = { state: 'full', cached: status.total, total: status.total };
+      } catch {
+        // 断网等失败：以实际缓存量刷新状态，支持下次续传
+        status = await readCacheStatus(page);
+      }
+      busy = false;
+      paint();
+    })();
+  });
+
+  void (async () => {
+    status = await readCacheStatus(page);
+    ready = true;
+    paint();
+  })();
+}
+
+// ---------- 段落卡片与播放 ----------
 
 function renderSegmentCard(seg: Segment): HTMLElement {
   const card = el('article', 'gs-card rise');
@@ -168,16 +357,36 @@ function renderSegmentCard(seg: Segment): HTMLElement {
   card.append(controls);
 
   toggle.addEventListener('click', () => {
-    const a = switchTo(seg, toggle, fill);
-    if (!a.paused) {
-      a.pause();
-      toggle.textContent = '▶ Play';
+    // 同段：直接切换播放/暂停
+    if (activeSegmentId === seg.id) {
+      const a = ensureAudio();
+      if (!a.paused) {
+        a.pause();
+        toggle.textContent = '▶ Play';
+      } else {
+        void a.play().catch(() => {
+          toggle.textContent = '▶ Play';
+        });
+        toggle.textContent = '⏸ Pause';
+      }
       return;
     }
-    void a.play().catch(() => {
-      toggle.textContent = '▶ Play'; // 资源缺失等播放失败时复位按钮
-    });
-    toggle.textContent = '⏸ Pause';
+    // 跨段：先解析本地缓存（毫秒级），再播放
+    void (async () => {
+      const url = await resolveSrc(seg);
+      const a = ensureAudio();
+      a.src = url;
+      a.currentTime = 0;
+      if (activeToggle) activeToggle.textContent = '▶ Play';
+      if (activeFill) activeFill.style.width = '0%';
+      activeSegmentId = seg.id;
+      activeToggle = toggle;
+      activeFill = fill;
+      void a.play().catch(() => {
+        toggle.textContent = '▶ Play';
+      });
+      toggle.textContent = '⏸ Pause';
+    })();
   });
 
   stop.addEventListener('click', () => {
@@ -190,17 +399,27 @@ function renderSegmentCard(seg: Segment): HTMLElement {
   });
 
   replay.addEventListener('click', () => {
-    const a = switchTo(seg, toggle, fill);
-    a.currentTime = 0;
-    fill.style.width = '0%';
-    void a.play().catch(() => {
-      toggle.textContent = '▶ Play';
-    });
-    toggle.textContent = '⏸ Pause';
+    void (async () => {
+      const url = await resolveSrc(seg);
+      const a = ensureAudio();
+      a.src = url;
+      a.currentTime = 0;
+      if (activeToggle) activeToggle.textContent = '▶ Play';
+      if (activeFill) activeFill.style.width = '0%';
+      activeSegmentId = seg.id;
+      activeToggle = toggle;
+      activeFill = fill;
+      void a.play().catch(() => {
+        toggle.textContent = '▶ Play';
+      });
+      toggle.textContent = '⏸ Pause';
+    })();
   });
 
   return card;
 }
+
+// ---------- 视图 ----------
 
 function renderPage(): void {
   if (!overlay || !cache) return;
@@ -287,7 +506,8 @@ function showList(): void {
 
   const list = el('div', 'gs-list');
   cache.pages.forEach((page, i) => {
-    const item = el('button', 'gs-list-item rise');
+    const entry = el('div', 'gs-list-entry rise');
+    const item = el('button', 'gs-list-item');
     const label = el('div', 'gs-list-label');
     label.append(
       el('p', 'gs-list-en', page.chapter),
@@ -296,7 +516,15 @@ function showList(): void {
     const count = el('span', 'gs-list-count', `${page.segments.length} seg`);
     item.append(label, count);
     item.addEventListener('click', () => openPage(i));
-    list.append(item);
+    // 缓存管理行：状态 + 下载/删除按钮（点击不触发进入章节）
+    const cacheRow = el('div', 'gs-cache-row');
+    const status = el('span', 'gs-cache-status', '检查中…');
+    const action = el('button', 'gs-btn gs-cache-btn');
+    action.hidden = true;
+    cacheRow.append(status, action);
+    entry.append(item, cacheRow);
+    list.append(entry);
+    mountCacheControls(page, status, action);
   });
   body.append(list);
   overlay.append(body);
