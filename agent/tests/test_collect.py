@@ -1,7 +1,9 @@
 # agent/tests/test_collect.py
 import pathlib
 from datetime import date
+from types import SimpleNamespace
 from trip_agent.models import TripRequest
+from trip_agent.tools import Tools
 from trip_agent.collect import collect
 from trip_agent.kb import KB
 
@@ -44,3 +46,45 @@ def test_collect_degrades_and_marks_reference(tmp_path):
     req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
     bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
     assert bundle.reliability["hotels"] == "参考" or bundle.reliability["hotels"] == "估算"
+
+def test_curated_layer_never_short_circuits_poi(tmp_path):
+    """I-1 裁决：curated 与 fact 同 dest+category 共存时，collect 只认 fact 层——
+    curated 恒命中不得短路采集，search_poi 仍被调用、curated 数据不混入 poi_facts。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    kb.put_fact("北京", "poi", "palace-museum", {"ticket": 60}, layer="curated",
+                verified_at=date.today().isoformat(), ttl_days=None)   # curated 恒新鲜
+    kb.put_fact("北京", "poi", "jingshan-park", {"ticket": 2}, layer="fact",
+                verified_at="2000-01-01", ttl_days=30)                 # fact 已过期
+    tools = FakeTools()
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert "poi" in tools.calls                          # search_poi 仍被调用
+    assert "palace-museum" not in bundle.poi_facts       # 只命中 fact，curated 不混入
+    assert bundle.poi_facts["景山公园"]["name"] == "景山公园"   # 来自实查回写
+
+def test_collect_walks_nested_tools_clients(tmp_path):
+    """I-2 保护网：真实 Tools dataclass（嵌套四客户端，注入假实现）也能走通嵌套分支。"""
+    tools = Tools(
+        flyai=SimpleNamespace(
+            search_hotels=lambda dest, ci, co: [{"name": "nested酒店", "price": 800, "score": 4.8}],
+            search_flights=lambda origin, dest, dep: [
+                {"flightNo": "CA1234", "depTime": "07:30", "adultPrice": 980}],
+            search_poi=lambda city, category: [{"name": "颐和园", "ticketInfo": {"price": 30}}],
+        ),
+        xhs=SimpleNamespace(
+            search_notes=lambda kw, limit=5: [{"title": "北京吃玩攻略", "content": "烤鸭店推荐"}]),
+        weather=SimpleNamespace(
+            get_forecast=lambda city, days: [{"condition": "Sunny", "high": 5, "low": -3}] * days),
+        search=SimpleNamespace(web_search=lambda q: []),
+    )
+    kb = KB(tmp_path / "kb.sqlite")
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert bundle.reliability["hotels"] == "实查"          # hotels 标"实查"（嵌套分支）
+    assert bundle.hotels[0]["name"] == "nested酒店"
+    assert bundle.reliability["flights"] == "实查"
+    assert bundle.flights[0]["flightNo"] == "CA1234"
+    assert bundle.reliability["weather"] == "实查"
+    assert bundle.reliability["xhs_notes"] == "参考"
+    assert bundle.reliability["poi_facts"] == "实查"
+    assert bundle.poi_facts["颐和园"]["name"] == "颐和园"

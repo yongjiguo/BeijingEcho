@@ -117,6 +117,20 @@ class KB:
         )
         self.conn.commit()
 
+    def list_keys(self, dest: str, category: str, layer: str | None = None) -> list[str]:
+        """列出 facts 表匹配 dest/category（可选限定 layer）的去重 key 列表。"""
+        if layer is None:
+            rows = self.conn.execute(
+                "SELECT DISTINCT key FROM facts WHERE dest=? AND category=?",
+                (dest, category),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT DISTINCT key FROM facts WHERE dest=? AND category=? AND layer=?",
+                (dest, category, layer),
+            ).fetchall()
+        return [r[0] for r in rows]
+
     def get_facts(self, dest: str, category: str, keys: list[str]) -> dict[str, Fact]:
         self.expired_keys = set()
         out: dict[str, Fact] = {}

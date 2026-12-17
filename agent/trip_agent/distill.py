@@ -1,0 +1,205 @@
+"""trip_agent.distill — 研究数据压缩：ResearchBundle → DigestCard 精选卡。
+
+把 N3 采集产物压缩为结构化精选卡（Task 7 prompt 组装消费）：
+- weather_summary：一行逐日摘要（"D1 晴 -5~3℃；D2 …"），空数据兜底"暂无天气数据"
+- flight_options：前 3 条 {flightNo, depTime, adultPrice}
+- hotel_cards：按 score 降序 top 8（同分按 price 升序），投影 {name, price, score}
+- poi_cards：bundle.pois + bundle.poi_facts 合并投影 {name, ticket, hours}
+- meal_candidates：xhs_notes 中 title/content 含"店/餐/吃"的前 5 条 {name: title}
+- xhs_takeaways：笔记要点 list[str]，每条截 80 字
+
+token 预算降档（估算 len(text) // 2，中文近似）：超预算按
+酒店 8→5、flight 3→2、xhs 10→5、酒店 5→3、xhs 5→3 逐级降，直到达标或到底；
+到底仍超则接受到底状态。预算估算按纳入信息量计（takeaways 以未截断原文参与
+估算），最终产出统一截 80 字/条。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .collect import ResearchBundle
+from .models import TripRequest
+
+DEFAULT_TOKEN_BUDGET = 15000
+HOTEL_TOP = 8
+FLIGHT_TOP = 3
+XHS_TOP = 10
+TAKEAWAY_MAX_CHARS = 80
+MEAL_CLUE_CHARS = ("店", "餐", "吃")
+MEAL_MAX = 5
+WEATHER_EMPTY = "暂无天气数据"
+
+_DIGEST_STEPS = ("【天气】", "【航班】", "【酒店】", "【景点】", "【餐饮线索】", "【小红书要点】")
+
+
+@dataclass
+class DigestCard:
+    """N4 精选卡（Task 7 prompt 组装消费）。"""
+
+    weather_summary: str
+    flight_options: list[dict]
+    hotel_cards: list[dict]
+    poi_cards: list[dict]
+    meal_candidates: list[dict]
+    xhs_takeaways: list[str]
+
+
+def _estimate_tokens(text: str) -> int:
+    """token 估算：len(text) // 2（中文近似）。"""
+    return len(text) // 2
+
+
+def _weather_summary(weather: list[dict]) -> str:
+    parts = []
+    for i, day in enumerate(weather, 1):
+        if not isinstance(day, dict):
+            continue
+        cond = str(day.get("condition") or "")
+        rng = f"{day.get('low')}~{day.get('high')}℃"
+        parts.append(" ".join(x for x in (f"D{i}", cond, rng) if x))
+    return "；".join(parts) if parts else WEATHER_EMPTY
+
+
+def _hotel_cards(hotels: list[dict]) -> list[dict]:
+    """score 降序、同分 price 升序，投影 {name, price, score}。"""
+    items = [h for h in hotels if isinstance(h, dict)]
+    items.sort(key=lambda h: (-(h.get("score") if h.get("score") is not None else 0),
+                              h.get("price") if h.get("price") is not None else 0))
+    return [{"name": h.get("name"), "price": h.get("price"), "score": h.get("score")}
+            for h in items]
+
+
+def _flight_options(flights: list[dict]) -> list[dict]:
+    out = []
+    for f in flights:
+        if not isinstance(f, dict):
+            continue
+        out.append({"flightNo": f.get("flightNo"), "depTime": f.get("depTime"),
+                    "adultPrice": f.get("adultPrice")})
+        if len(out) >= FLIGHT_TOP:
+            break
+    return out
+
+
+def _poi_cards(bundle: ResearchBundle) -> list[dict]:
+    """bundle.pois（每 dict 有 name）与 bundle.poi_facts（key→payload）合并投影。"""
+    cards: list[dict] = []
+    seen: set[str] = set()
+    for poi in bundle.pois:
+        if not isinstance(poi, dict) or not poi.get("name"):
+            continue
+        name = poi["name"]
+        fact = bundle.poi_facts.get(name)
+        fact = fact if isinstance(fact, dict) else {}
+        cards.append({"name": name,
+                      "ticket": poi.get("ticket", fact.get("ticket")),
+                      "hours": poi.get("hours", fact.get("hours"))})
+        seen.add(name)
+    for key, payload in bundle.poi_facts.items():
+        if key in seen or not isinstance(payload, dict):
+            continue
+        cards.append({"name": key, "ticket": payload.get("ticket"),
+                      "hours": payload.get("hours")})
+    return cards
+
+
+def _meal_candidates(notes: list[dict]) -> list[dict]:
+    """xhs_notes 中 title/content 含餐厅线索字的前 MEAL_MAX 条，{name: title}。"""
+    out: list[dict] = []
+    for note in notes:
+        if not isinstance(note, dict):
+            continue
+        title = str(note.get("title") or "")
+        content = str(note.get("content") or "")
+        if any(ch in title or ch in content for ch in MEAL_CLUE_CHARS):
+            out.append({"name": title})
+            if len(out) >= MEAL_MAX:
+                break
+    return out
+
+
+def _takeaways(notes: list[dict]) -> list[str]:
+    out: list[str] = []
+    for note in notes:
+        if not isinstance(note, dict):
+            continue
+        title = str(note.get("title") or "")
+        content = str(note.get("content") or "")
+        out.append(f"{title}：{content}" if title else content)
+    return out
+
+
+def _demote(n_hotel: int, n_flight: int, n_xhs: int) -> tuple[int, int, int]:
+    """超预算逐级降：酒店 8→5、flight 3→2、xhs 10→5、酒店 5→3、xhs 5→3；到底原样返回。"""
+    if n_hotel > 5:
+        return 5, n_flight, n_xhs
+    if n_flight > 2:
+        return n_hotel, 2, n_xhs
+    if n_xhs > 5:
+        return n_hotel, n_flight, 5
+    if n_hotel > 3:
+        return 3, n_flight, n_xhs
+    if n_xhs > 3:
+        return n_hotel, n_flight, 3
+    return n_hotel, n_flight, n_xhs
+
+
+def distill(bundle: ResearchBundle, req: TripRequest,
+            token_budget: int = DEFAULT_TOKEN_BUDGET) -> DigestCard:
+    """ResearchBundle → DigestCard 精选卡（超 token 预算按序降档）。"""
+    hotels = _hotel_cards(bundle.hotels)
+    flights = _flight_options(bundle.flights)
+    poi_cards = _poi_cards(bundle)
+    meals = _meal_candidates(bundle.xhs_notes)
+    takeaways = _takeaways(bundle.xhs_notes)
+
+    n_hotel, n_flight, n_xhs = HOTEL_TOP, FLIGHT_TOP, XHS_TOP
+    while True:
+        card = DigestCard(
+            weather_summary=_weather_summary(bundle.weather),
+            flight_options=flights[:n_flight],
+            hotel_cards=hotels[:n_hotel],
+            poi_cards=poi_cards,
+            meal_candidates=meals,
+            xhs_takeaways=takeaways[:n_xhs],  # 未截断原文参与预算估算
+        )
+        if _estimate_tokens(render_digest_text(card)) <= token_budget:
+            break
+        demoted = _demote(n_hotel, n_flight, n_xhs)
+        if demoted == (n_hotel, n_flight, n_xhs):  # 已到底仍超预算 → 接受
+            break
+        n_hotel, n_flight, n_xhs = demoted
+
+    card.xhs_takeaways = [t[:TAKEAWAY_MAX_CHARS] for t in card.xhs_takeaways]
+    return card
+
+
+def render_digest_text(digest: DigestCard) -> str:
+    """DigestCard → 分节纯文本；字段缺失的节输出空（不渲染该节）。"""
+    lines: list[str] = []
+    if digest.weather_summary:
+        lines.append(f"{_DIGEST_STEPS[0]}{digest.weather_summary}")
+    if digest.flight_options:
+        lines.append(_DIGEST_STEPS[1])
+        for f in digest.flight_options:
+            head = " ".join(str(f[k]) for k in ("flightNo", "depTime") if f.get(k) is not None)
+            price = f.get("adultPrice")
+            body = f"{head} ¥{price}" if price is not None else head
+            lines.append(f"- {body}".rstrip())
+    if digest.hotel_cards:
+        lines.append(_DIGEST_STEPS[2])
+        for h in digest.hotel_cards:
+            lines.append(f"- {h.get('name')} ¥{h.get('price')} {h.get('score')}分")
+    if digest.poi_cards:
+        lines.append(_DIGEST_STEPS[3])
+        for p in digest.poi_cards:
+            lines.append(f"- {p.get('name')} 门票:{p.get('ticket')} 开放:{p.get('hours')}")
+    if digest.meal_candidates:
+        lines.append(_DIGEST_STEPS[4])
+        for m in digest.meal_candidates:
+            lines.append(f"- {m.get('name')}")
+    if digest.xhs_takeaways:
+        lines.append(_DIGEST_STEPS[5])
+        for t in digest.xhs_takeaways:
+            lines.append(f"- {t}")
+    return "\n".join(lines)

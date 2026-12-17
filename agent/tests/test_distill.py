@@ -1,0 +1,103 @@
+# agent/tests/test_distill.py
+from datetime import date
+from trip_agent.models import TripRequest
+from trip_agent.collect import ResearchBundle
+from trip_agent.distill import distill, render_digest_text
+
+def bundle_with(hotels, xhs):
+    return ResearchBundle(flights=[], hotels=hotels, pois=[], poi_facts={},
+                          xhs_notes=xhs, weather=[], reliability={})
+
+def test_hotel_top8_sorted():
+    hotels = [{"name": f"酒店{i}", "price": 100 * (i + 1), "score": 4.0} for i in range(30)]
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    card = distill(bundle_with(hotels, []), req)
+    assert len(card.hotel_cards) == 8
+    assert card.hotel_cards[0]["score"] >= card.hotel_cards[-1]["score"]  # 评分降序
+
+def test_distill_truncates_on_token_budget():  # Review Focus #4
+    hotels = [{"name": f"酒店{i}", "price": 500, "score": 4.5} for i in range(30)]
+    xhs = [{"title": f"笔记{i}", "content": "避雷" * 400} for i in range(10)]
+    req = TripRequest("成都", "北京", "2026-12-20", 10, 2, 0, 0, None, [])
+    card = distill(bundle_with(hotels, xhs), req, token_budget=2000)
+    assert len(card.hotel_cards) <= 5 and len(card.xhs_takeaways) <= 5
+
+def test_render_digest_text_is_compact():
+    card = distill(bundle_with([{"name": "酒店A", "price": 500, "score": 4.7}], []), 
+                   TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, []))
+    text = render_digest_text(card)
+    assert "酒店A" in text and "\n" in text
+
+# ---- 以下锁定派单实现要点的字段内容格式 ----
+
+def bundle_full(**kw):
+    base = dict(flights=[], hotels=[], pois=[], poi_facts={},
+                xhs_notes=[], weather=[], reliability={})
+    base.update(kw)
+    return ResearchBundle(**base)
+
+REQ = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+
+def test_weather_summary_one_line():
+    weather = [{"condition": "晴", "high": 3, "low": -5},
+               {"condition": "多云", "high": 5, "low": -2}]
+    card = distill(bundle_full(weather=weather), REQ)
+    assert card.weather_summary == "D1 晴 -5~3℃；D2 多云 -2~5℃"
+
+def test_weather_summary_empty_fallback():
+    card = distill(bundle_full(), REQ)
+    assert card.weather_summary == "暂无天气数据"
+
+def test_hotel_tie_break_by_price():
+    hotels = [{"name": "贵", "price": 900, "score": 4.5},
+              {"name": "便宜", "price": 100, "score": 4.5}]
+    card = distill(bundle_with(hotels, []), REQ)
+    assert [h["name"] for h in card.hotel_cards] == ["便宜", "贵"]  # 同分按 price 升序
+
+def test_flight_options_top3():
+    flights = [{"flightNo": f"CA{i}", "depTime": "07:00", "adultPrice": 900 + i}
+               for i in range(5)]
+    card = distill(bundle_full(flights=flights), REQ)
+    assert card.flight_options == [
+        {"flightNo": "CA0", "depTime": "07:00", "adultPrice": 900},
+        {"flightNo": "CA1", "depTime": "07:00", "adultPrice": 901},
+        {"flightNo": "CA2", "depTime": "07:00", "adultPrice": 902},
+    ]
+
+def test_poi_cards_merge_pois_and_facts():
+    pois = [{"name": "颐和园", "ticket": 30, "hours": "6:30-18:00"}]
+    poi_facts = {"颐和园": {"ticket": 30, "hours": "6:30-18:00"},
+                 "故宫": {"ticket": 60, "hours": "8:30-17:00"}}
+    card = distill(bundle_full(pois=pois, poi_facts=poi_facts), REQ)
+    assert card.poi_cards == [
+        {"name": "颐和园", "ticket": 30, "hours": "6:30-18:00"},
+        {"name": "故宫", "ticket": 60, "hours": "8:30-17:00"},
+    ]
+
+def test_meal_candidates_clue_and_cap5():
+    xhs = [
+        {"title": "行程安排", "content": "三天路线"},       # 无线索字 → 排除
+        {"title": "烤鸭店探店", "content": "排队两小时"},   # "店" ✓1
+        {"title": "吃遍北京", "content": ""},              # "吃" ✓2
+        {"title": "小吃街", "content": "豆汁"},            # "吃" ✓3
+        {"title": "早点店", "content": ""},               # "店" ✓4
+        {"title": "快餐店", "content": ""},               # "餐""店" ✓5（达 cap → 截断）
+        {"title": "餐厅指南", "content": ""},              # "餐" ✓6（应被截掉）
+        {"title": "美食推荐", "content": "烤鸭"},          # 无"店/餐/吃"字面 → 排除
+        {"title": "面馆", "content": ""},                 # "馆"≠"店" → 排除
+    ]
+    card = distill(bundle_with([], xhs), REQ)
+    assert card.meal_candidates == [{"name": "烤鸭店探店"}, {"name": "吃遍北京"},
+                                    {"name": "小吃街"}, {"name": "早点店"}, {"name": "快餐店"}]
+
+def test_takeaways_truncated_to_80():
+    xhs = [{"title": "避坑指南", "content": "坑" * 200}]
+    card = distill(bundle_with([], xhs), REQ)
+    assert len(card.xhs_takeaways) == 1
+    assert len(card.xhs_takeaways[0]) == 80
+
+def test_render_skips_empty_sections():
+    card = distill(bundle_with([{"name": "酒店A", "price": 500, "score": 4.7}], []), REQ)
+    text = render_digest_text(card)
+    assert "航班" not in text            # 无航班 → 该节输出空（跳过）
+    assert "天气" in text                # weather_summary 兜底文案恒在

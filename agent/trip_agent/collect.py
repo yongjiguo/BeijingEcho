@@ -69,10 +69,7 @@ def _dump(path: Path, payload: object) -> None:
 def _collect_pois(req: TripRequest, kb: KB, tools: Tools) -> tuple[dict[str, dict], list[dict], str]:
     """POI 事实：KB 前置，miss/过期才调 search_poi 并回写。返回 (facts, 原始列表, 可靠度)。"""
     dest = req.destination
-    rows = kb.conn.execute(
-        "SELECT DISTINCT key FROM facts WHERE dest=? AND category='poi'", (dest,)
-    ).fetchall()
-    keys = [r[0] for r in rows]
+    keys = kb.list_keys(dest, "poi", layer=LAYER_FACT)
     facts: dict[str, dict] = {}
     if keys:
         cached = kb.get_facts(dest, "poi", keys)
