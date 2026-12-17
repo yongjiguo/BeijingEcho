@@ -1,0 +1,133 @@
+# agent/tests/test_llm.py
+import io
+import json
+import urllib.error
+import urllib.request
+
+import pytest
+from trip_agent.llm import FakeLLM, LLM, LLMParseError, strip_fences
+
+def test_strip_fences():
+    assert strip_fences("```json\n{\"a\":1}\n```") == "{\"a\": 1}".replace(" ", "")
+
+def test_complete_json_parses(monkeypatch):
+    fake = FakeLLM(["{\"ok\": true}"])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
+    assert llm.complete_json("sys", "user") == {"ok": True}
+
+def test_retry_once_then_raise(monkeypatch):  # Review Focus #1 的一半：解析层
+    fake = FakeLLM(["not json at all", "still not {json"])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
+    with pytest.raises(Exception):
+        llm.complete_json("sys", "user")
+    assert fake.used == 2
+
+# ---- 以下为接口契约中上述 brief 用例未覆盖行为的补充锁定（全部不真实外呼） ----
+
+class _FakeResponse:
+    def __init__(self, payload: bytes, status: int = 200):
+        self._payload = payload
+        self.status = status
+
+    def read(self) -> bytes:
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+def _capture_urlopen(monkeypatch, content: str = "{\"x\": 1}", status: int = 200):
+    captured = {}
+
+    def fake_urlopen(req, timeout=None):
+        captured["url"] = req.full_url
+        captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+        captured["body"] = json.loads(req.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        payload = json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8")
+        return _FakeResponse(payload, status)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return captured
+
+def test_strip_fences_generic_fence():
+    assert strip_fences("```\n  {\"b\":2}  \n```") == "{\"b\":2}"
+
+def test_strip_fences_no_fence():
+    assert strip_fences("  {\"c\": 3}\n") == "{\"c\": 3}"
+
+def test_env_key_fallback(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "env-key")
+    assert LLM().api_key == "env-key"
+
+def test_explicit_key_wins(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "env-key")
+    assert LLM(api_key="explicit").api_key == "explicit"
+
+def test_default_base_url():
+    assert LLM(api_key="k").base_url == "https://api.deepseek.com"
+    assert LLM(api_key="k", base_url="http://localhost:9999/").base_url == "http://localhost:9999"
+
+def test_key_missing_fails_fast(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    with pytest.raises(Exception):
+        LLM().complete_json("sys", "user")
+
+def test_chat_posts_contract_and_extracts_content(monkeypatch):
+    captured = _capture_urlopen(monkeypatch, content="{\"x\": 1}")
+    llm = LLM(api_key="test")
+    assert llm._chat("sys", "usr", 512) == "{\"x\": 1}"
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["headers"]["authorization"] == "Bearer test"
+    assert captured["headers"]["content-type"] == "application/json"
+    assert captured["timeout"] == 120
+    assert captured["body"]["model"] == "deepseek-chat"
+    assert captured["body"]["response_format"] == {"type": "json_object"}
+    assert captured["body"]["temperature"] == 1.0
+    assert captured["body"]["max_tokens"] == 512
+    assert captured["body"]["messages"] == [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "usr"},
+    ]
+
+def test_chat_http_error_raises_llm_error(monkeypatch):
+    llm = LLM(api_key="test")
+
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"bad key"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(Exception, match="401") as exc_info:
+        llm._chat("sys", "usr", 100)
+    assert "bad key" in str(exc_info.value)
+
+def test_chat_bad_payload_raises_llm_error(monkeypatch):
+    llm = LLM(api_key="test")
+
+    def fake_urlopen(req, timeout=None):
+        return _FakeResponse(b"not a json body")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(Exception):
+        llm._chat("sys", "usr", 100)
+
+def test_parse_error_message_contains_both_fragments(monkeypatch):
+    fake = FakeLLM(["first bad {", "second bad }"])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
+    with pytest.raises(LLMParseError) as exc_info:
+        llm.complete_json("sys", "user")
+    msg = str(exc_info.value)
+    assert "first bad" in msg and "second bad" in msg
+    assert fake.used == 2
+
+def test_complete_json_fence_wrapped_output(monkeypatch):
+    fake = FakeLLM(["```json\n{\"ok\": 7}\n```"])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
+    assert llm.complete_json("sys", "user") == {"ok": 7}
+    assert fake.used == 1  # 剥围栏后首次即成功，不重发
