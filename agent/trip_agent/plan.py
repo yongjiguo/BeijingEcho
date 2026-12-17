@@ -1,0 +1,128 @@
+"""trip_agent.plan — N4 行程编排：DigestCard + TripRequest → LLM 编排 → 校验重试循环。
+
+接口契约（Task 10 管线消费）：
+- build_itinerary(req, digest, llm, max_retries=2) -> dict：校验通过返回 tripData；
+  重试耗尽抛 ItineraryError（携带最后一次 issues 与尝试次数）
+- ORCHESTRATION_SYSTEM：编排 system prompt（内嵌 travel-planner skill 第四/五步规则）
+
+attempt 上限 = 1 + max_retries（默认共 3 次）。每轮：complete_json → 顶层
+isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小 tripData 形状门
+（顶层须含非空 days 数组；validate_trip 对无 budget/days 的 dict 不报错，故
+消费侧兜底）→ validate_trip → issues 为空返回，非空拼进下一轮 user prompt。
+LLMParseError 捕获后同样作为一轮失败继续重试；LLMError 直接上抛（放弃）。
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+
+from .distill import DigestCard, render_digest_text
+from .llm import LLM, LLMParseError
+from .models import TripRequest
+from .validate import Issue, validate_trip
+
+ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根据研究精选卡与用户行程请求，产出完整可校验的 tripData JSON。必须遵守：
+
+【路线串联】
+- 地理聚类：相近景点安排在同一天，减少折返通勤
+- 节奏交替：暴走日之后安排休闲日，强度错开
+- 就近用餐：每餐安排在当日活动片区附近
+- 弹性时间：每天留缓冲，不排满
+- 到达日轻松：第一天只安排入住与酒店周边，不排远途景点
+- 机上/列车餐不作为活动或 meal 写入 tripData
+
+【特殊人群适配】
+- 婴幼儿同行：每日最多 2 个景点；保留午睡，13:00-15:00 不排活动或只安排车程
+- 老人同行：每日步行 <1.5 万步；避免海拔 >3000m 的地点；安排午休
+
+【tripData JSON 结构】
+顶层字段：title、dateRange、travelers、adults、generationDate、weather、days、hotels、budget、tips
+- days[]：date、weekday、dayLabel（从 D0 开始按序编号，到达日为 D0）、theme、weather.icon、activities[]
+- activities[]：time（HH:MM）、name、duration、cost、transport、note；餐点活动须含 meal{name, cuisine, perPerson, recommended, location}
+- 同一天 activities 按 time 升序排列
+
+【预算规则】（合计一律由分项重算，禁止手填）
+- 各分类 subtotal = items 求和；budget.total = 各分类 subtotal 求和；budget.perPerson = total ÷ adults
+- tickets 一景点一条，与对应非餐 activity 的 cost 一致
+- 可靠度标注：官方实查价格不加标注；参考价加 ~；估算价加 ≈（标在 note 或 price 相关文本）
+
+【格式约定】
+- weather.icon 只能取：sunny / cloudy / overcast / rainy / stormy / snowy / partlyCloudy
+- 正文禁止出现日编号（D3、Day 3 之类），引用某天一律写具体日期（MM/DD）；日编号只出现在 dayLabel"""
+
+
+class ItineraryError(Exception):
+    """重试耗尽仍未产出通过校验的 tripData。"""
+
+    def __init__(self, issues: list[Issue], attempts: int, detail: str = ""):
+        self.issues = list(issues or [])
+        self.attempts = attempts
+        self.detail = detail
+        msg = f"行程编排失败：共尝试 {attempts} 次，tripData 仍未通过校验"
+        if self.issues:
+            head = "；".join(f"[{i.issue_type}] {i.path}：{i.fix_hint}"
+                             for i in self.issues[:5])
+            msg += f" — 最后校验问题：{head}"
+        if detail:
+            msg += f" — {detail}"
+        super().__init__(msg)
+
+
+def _base_user_prompt(req: TripRequest, digest: DigestCard) -> str:
+    return (
+        f"{render_digest_text(digest)}\n\n"
+        f"【用户行程请求】{json.dumps(asdict(req), ensure_ascii=False)}\n\n"
+        "请综合以上研究精选卡与用户请求编排行程：只输出一个 JSON 对象，即完整 tripData。"
+    )
+
+
+def _retry_suffix(issues: list[Issue]) -> str:
+    lines = ["上一版存在以下问题，请逐条修复后输出完整 tripData："]
+    for idx, iss in enumerate(issues, 1):
+        lines.append(f"{idx}. [{iss.issue_type}] {iss.path}：{iss.message}"
+                     f"（修复提示：{iss.fix_hint}）")
+    return "\n" + "\n".join(lines)
+
+
+def _structure_issues(data: dict) -> list[Issue]:
+    """最小 tripData 形状门：validate_trip 对无 days 的 dict 不报错，消费侧兜底。"""
+    days = data.get("days")
+    if not isinstance(days, list) or not days:
+        return [Issue(
+            "STRUCTURE", "days",
+            "tripData 结构不符：缺少非空 days 逐日行程数组",
+            "顶层补齐 days 数组；每天含 date/weekday/dayLabel(D0 起)/theme/weather.icon/activities",
+        )]
+    return []
+
+
+def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
+                    max_retries: int = 2) -> dict:
+    """LLM 编排行程 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。"""
+    base_prompt = _base_user_prompt(req, digest)
+    max_attempts = 1 + max_retries
+    issues: list[Issue] = []
+    retry_note = ""
+    attempt = 0
+    for attempt in range(1, max_attempts + 1):
+        try:
+            data = llm.complete_json(ORCHESTRATION_SYSTEM, base_prompt + retry_note)
+        except LLMParseError as exc:
+            if attempt >= max_attempts:
+                raise ItineraryError([], attempt,
+                                     detail=f"最后一次输出无法解析为 JSON：{exc}") from exc
+            retry_note = ("\n上一版输出无法解析为 JSON。"
+                          "请重新编排并只输出一个 JSON 对象，即完整 tripData。")
+            continue
+        if not isinstance(data, dict):  # 上游知悉项：list 可穿透，消费侧视为解析失败
+            issues = [Issue(
+                "STRUCTURE", "$",
+                "顶层不是 JSON 对象",
+                "顶层必须是一个 JSON 对象（完整 tripData），不要输出数组或其它类型",
+            )]
+        else:
+            issues = _structure_issues(data) + validate_trip(data)
+            if not issues:
+                return data
+        retry_note = _retry_suffix(issues)
+    raise ItineraryError(issues, attempt)
