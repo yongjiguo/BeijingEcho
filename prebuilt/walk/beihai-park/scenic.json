@@ -42,22 +42,22 @@
     "buffer_m": 3000
   },
   "map": {
-    "image": "/beihai-park/map.jpg",
+    "image": "/beihai-park/map.png",
     "calibration": [
       {
         "lat": 39.933,
         "lng": 116.377,
         "px": [
-          0,
-          0
+          -339,
+          -482
         ]
       },
       {
         "lat": 39.92,
         "lng": 116.388,
         "px": [
-          2345,
-          3594
+          2006,
+          3112
         ]
       }
     ]
@@ -107,7 +107,8 @@
       "is_must_listen": false,
       "landmark": "the temple gate climbing Jade Islet",
       "audio": "/beihai-park/audio/spots/temple-of-eternal-peace/audio.mp3",
-      "transcript": "The gate ahead begins the climb — the Temple of Eternal Peace, rising in tiers up the south slope of Jade Islet. It started in sixteen fifty-one, when the young Shunzhi Emperor accepted a Tibetan lama's request and built a temple here among the ruins of Ming palaces. Hall above hall — Falun, Zhengjue, Pu'an — the axis climbs toward the pagoda on the summit. This was not a one-season project. The temple was renamed and expanded in seventeen forty-one, enlarged again a decade later, and Qianlong set up his own inscribed steles here in seventeen seventy-four — four emperors and over a century from first stone to final ornament. What you climb past today is largely the careful restoration of nineteen ninety-three, faithful to the Qing layout. Save your breath for the hill; the north slope, and the waterside halls of the Enchanting Scenes, wait on the other side."
+      "transcript": "The gate ahead begins the climb — the Temple of Eternal Peace, rising in tiers up the south slope of Jade Islet. It started in sixteen fifty-one, when the young Shunzhi Emperor accepted a Tibetan lama's request and built a temple here among the ruins of Ming palaces. Hall above hall — Falun, Zhengjue, Pu'an — the axis climbs toward the pagoda on the summit. This was not a one-season project. The temple was renamed and expanded in seventeen forty-one, enlarged again a decade later, and Qianlong set up his own inscribed steles here in seventeen seventy-four — four emperors and over a century from first stone to final ornament. What you climb past today is largely the careful restoration of nineteen ninety-three, faithful to the Qing layout. Save your breath for the hill; the north slope, and the waterside halls of the Enchanting Scenes, wait on the other side.",
+      "cover": "/beihai-park/audio/spots/temple-of-eternal-peace/cover.jpg"
     },
     {
       "id": "pavilion-of-enchanting-scenes",
@@ -121,7 +122,8 @@
       "is_must_listen": false,
       "landmark": "the waterside halls on the north slope of Jade Islet",
       "audio": "/beihai-park/audio/spots/pavilion-of-enchanting-scenes/audio.mp3",
-      "transcript": "These waterside halls wrapping the north slope are the Pavilion of Enchanting Scenes — Qianlong's souvenir from his southern tour. In seventeen fifty-one, having admired Jinshan Temple rising from the Yangtze at Zhenjiang, he had the idea rebuilt here: halls wrapping the hill, facing the water. Thirty-eight heritage buildings on one point two hectares, sixty bays of gallery between the eastern and western towers — in the emperor's own words, \"gaze south at the pagoda, look north over the waves.\" Each hall had its job: one for his reading, one for poetry with court literati, one for watching plays. Then came the strangest chapter — for nearly sixty years, from nineteen fifty-nine to twenty sixteen, the elegant Fangshan Restaurant cooked imperial court cuisine here. Only at the end of twenty twenty-two, after restoration, did the halls return to visitors. Continue along the western shore to the low gallery ahead — Yuegu Tower."
+      "transcript": "These waterside halls wrapping the north slope are the Pavilion of Enchanting Scenes — Qianlong's souvenir from his southern tour. In seventeen fifty-one, having admired Jinshan Temple rising from the Yangtze at Zhenjiang, he had the idea rebuilt here: halls wrapping the hill, facing the water. Thirty-eight heritage buildings on one point two hectares, sixty bays of gallery between the eastern and western towers — in the emperor's own words, \"gaze south at the pagoda, look north over the waves.\" Each hall had its job: one for his reading, one for poetry with court literati, one for watching plays. Then came the strangest chapter — for nearly sixty years, from nineteen fifty-nine to twenty sixteen, the elegant Fangshan Restaurant cooked imperial court cuisine here. Only at the end of twenty twenty-two, after restoration, did the halls return to visitors. Continue along the western shore to the low gallery ahead — Yuegu Tower.",
+      "cover": "/beihai-park/audio/spots/pavilion-of-enchanting-scenes/cover.jpg"
     },
     {
       "id": "yuegu-tower",
@@ -135,7 +137,8 @@
       "is_must_listen": false,
       "landmark": "the low gallery on the western shore holding the Sanxitang calligraphy stones",
       "audio": "/beihai-park/audio/spots/yuegu-tower/audio.mp3",
-      "transcript": "The low, curved gallery on the west slope is Yuegu Tower — shaped like two half-moons embracing, and built for one purpose: to hold the Sanxitang calligraphy stones. In seventeen forty-seven, the Qianlong Emperor ordered the finest calligraphy in the imperial collection compiled: three hundred and forty works by one hundred and thirty-five masters, spanning fifteen hundred years from the Wei-Jin era to the late Ming. The collection filled thirty-two volumes and was engraved onto four hundred and ninety-five stone slabs — a stone backup of Chinese handwriting, lining these walls upstairs and down. The name comes from Qianlong's three treasures, led by Wang Xizhi's \"Joyful Clearing after Snow\" — you will meet that hall again shortly across the water. Since the restoration of nineteen sixty-three the stones sit sealed, and the gallery opens only on limited days. Now climb toward the summit — the White Pagoda is waiting above."
+      "transcript": "The low, curved gallery on the west slope is Yuegu Tower — shaped like two half-moons embracing, and built for one purpose: to hold the Sanxitang calligraphy stones. In seventeen forty-seven, the Qianlong Emperor ordered the finest calligraphy in the imperial collection compiled: three hundred and forty works by one hundred and thirty-five masters, spanning fifteen hundred years from the Wei-Jin era to the late Ming. The collection filled thirty-two volumes and was engraved onto four hundred and ninety-five stone slabs — a stone backup of Chinese handwriting, lining these walls upstairs and down. The name comes from Qianlong's three treasures, led by Wang Xizhi's \"Joyful Clearing after Snow\" — you will meet that hall again shortly across the water. Since the restoration of nineteen sixty-three the stones sit sealed, and the gallery opens only on limited days. Now climb toward the summit — the White Pagoda is waiting above.",
+      "cover": "/beihai-park/audio/spots/yuegu-tower/cover.jpg"
     },
     {
       "id": "white-pagoda",
@@ -149,7 +152,8 @@
       "is_must_listen": true,
       "landmark": "the white Tibetan dagoba crowning Jade Islet",
       "audio": "/beihai-park/audio/spots/white-pagoda/audio.mp3",
-      "transcript": "You have reached the White Pagoda — the landmark of the park, crowning Jade Islet at thirty-five point nine meters, about one hundred and eighteen feet. It rose in sixteen fifty-one under the Shunzhi Emperor, on the empty site of the Hall of Vast Cold, which had crowned this hill since Yuan times. The islet itself is older than the Forbidden City: a royal hall stood here by eleven seventy-nine, and Kublai Khan centered his capital on this very islet. The pagoda has died twice — earthquakes felled it in sixteen seventy-nine and again in seventeen thirty-one — so the tower before you is the Yongzheng-era rebuild. Bronze bells ring from its canopy, and inside rest scriptures and relics. And it was never only sacred: Qing statutes mounted a signal cannon here to alarm the capital — a holy stupa doubling as a military alarm tower. Cross the water now toward the walled garden in the northeast corner — the Silkworm God Altar."
+      "transcript": "You have reached the White Pagoda — the landmark of the park, crowning Jade Islet at thirty-five point nine meters, about one hundred and eighteen feet. It rose in sixteen fifty-one under the Shunzhi Emperor, on the empty site of the Hall of Vast Cold, which had crowned this hill since Yuan times. The islet itself is older than the Forbidden City: a royal hall stood here by eleven seventy-nine, and Kublai Khan centered his capital on this very islet. The pagoda has died twice — earthquakes felled it in sixteen seventy-nine and again in seventeen thirty-one — so the tower before you is the Yongzheng-era rebuild. Bronze bells ring from its canopy, and inside rest scriptures and relics. And it was never only sacred: Qing statutes mounted a signal cannon here to alarm the capital — a holy stupa doubling as a military alarm tower. Cross the water now toward the walled garden in the northeast corner — the Silkworm God Altar.",
+      "cover": "/beihai-park/audio/spots/white-pagoda/cover.jpg"
     },
     {
       "id": "silkworm-god-altar",
@@ -163,7 +167,8 @@
       "is_must_listen": false,
       "landmark": "the walled sericulture garden in the northeast corner",
       "audio": "/beihai-park/audio/spots/silkworm-god-altar/audio.mp3",
-      "transcript": "The green-roofed compound across the water is the Silkworm God Altar — and it is the one sight in this park you cannot enter. Built between seventeen forty-two and seventeen forty-three at a recorded cost of seventy-four thousand taels of silver, it was where the empress came each spring, in the third lunar month, to sacrifice to the silkworm goddess and personally feed the worms — the female counterpart to the emperor's ritual plowing at the city's farming altar. Every roof here wears green glazed tiles, chosen to echo mulberry leaves. Walls five hundred meters around seal seventeen thousand square meters — one of Beijing's nine imperial altars. The reason for the lock: since nineteen forty-nine the compound has housed the Beihai Kindergarten, and even most locals have never been inside. Walk west along the north shore, toward the compact garden of rocks and halls — the Garden of Serenity."
+      "transcript": "The green-roofed compound across the water is the Silkworm God Altar — and it is the one sight in this park you cannot enter. Built between seventeen forty-two and seventeen forty-three at a recorded cost of seventy-four thousand taels of silver, it was where the empress came each spring, in the third lunar month, to sacrifice to the silkworm goddess and personally feed the worms — the female counterpart to the emperor's ritual plowing at the city's farming altar. Every roof here wears green glazed tiles, chosen to echo mulberry leaves. Walls five hundred meters around seal seventeen thousand square meters — one of Beijing's nine imperial altars. The reason for the lock: since nineteen forty-nine the compound has housed the Beihai Kindergarten, and even most locals have never been inside. Walk west along the north shore, toward the compact garden of rocks and halls — the Garden of Serenity.",
+      "cover": "/beihai-park/audio/spots/silkworm-god-altar/cover.jpg"
     },
     {
       "id": "garden-of-serenity",
@@ -177,7 +182,8 @@
       "is_must_listen": false,
       "landmark": "the compact garden of stacked rocks and halls on the north shore",
       "audio": "/beihai-park/audio/spots/garden-of-serenity/audio.mp3",
-      "transcript": "This dense walled garden is the Garden of Serenity — the park's finest garden-within-a-garden, built in seventeen fifty-seven just after Qianlong's second southern tour. One correction first: local lore says he studied here as a crown prince. He did not — he built this garden decades into his reign, and the study inside was for the adult emperor's reading. The garden's wildest chapter belongs to Cixi. In the eighteen eighties she had a miniature railway laid from Zhongnanhai along this shore straight to the gate, so her small imperial train could carry her here to dine — the court's own private railway. The Eight-Nation Alliance wrecked it all in nineteen hundred. In nineteen thirteen the garden took its present name, serving diplomatic banquets; later the last emperor, Puyi, worked here as an ordinary citizen. A short walk west waits the long glazed wall you can already sense — the Nine-Dragon Screen."
+      "transcript": "This dense walled garden is the Garden of Serenity — the park's finest garden-within-a-garden, built in seventeen fifty-seven just after Qianlong's second southern tour. One correction first: local lore says he studied here as a crown prince. He did not — he built this garden decades into his reign, and the study inside was for the adult emperor's reading. The garden's wildest chapter belongs to Cixi. In the eighteen eighties she had a miniature railway laid from Zhongnanhai along this shore straight to the gate, so her small imperial train could carry her here to dine — the court's own private railway. The Eight-Nation Alliance wrecked it all in nineteen hundred. In nineteen thirteen the garden took its present name, serving diplomatic banquets; later the last emperor, Puyi, worked here as an ordinary citizen. A short walk west waits the long glazed wall you can already sense — the Nine-Dragon Screen.",
+      "cover": "/beihai-park/audio/spots/garden-of-serenity/cover.jpg"
     },
     {
       "id": "nine-dragon-screen",
@@ -191,7 +197,8 @@
       "is_must_listen": false,
       "landmark": "the long glazed wall with nine coiling dragons",
       "audio": "/beihai-park/audio/spots/nine-dragon-screen/audio.mp3",
-      "transcript": "Here stands the Nine-Dragon Screen, built in seventeen fifty-six as the glazed front wall of a monastery hall — a court record prices it at nineteen thousand taels of silver. About twenty-six meters long and over six meters tall, it is China's only double-sided nine-dragon screen: nine huge coiling dragons on each face, eighteen in all, chasing flaming pearls through waves and clouds. Count the central yellow dragon — fifth from either side, the \"nine and five\" arrangement reserved for emperors. And here is the real game: you came for nine dragons, but the wall carries six hundred and thirty-five. The rest hide small on the roof ridges and tiles — count them yourself if your eyes are patient. The hall it guarded burned long ago, leaving the screen standing alone since the fires of nineteen hundred and nineteen. The courtyard just west, the Hall of Fast Snowfall, holds the next collection."
+      "transcript": "Here stands the Nine-Dragon Screen, built in seventeen fifty-six as the glazed front wall of a monastery hall — a court record prices it at nineteen thousand taels of silver. About twenty-six meters long and over six meters tall, it is China's only double-sided nine-dragon screen: nine huge coiling dragons on each face, eighteen in all, chasing flaming pearls through waves and clouds. Count the central yellow dragon — fifth from either side, the \"nine and five\" arrangement reserved for emperors. And here is the real game: you came for nine dragons, but the wall carries six hundred and thirty-five. The rest hide small on the roof ridges and tiles — count them yourself if your eyes are patient. The hall it guarded burned long ago, leaving the screen standing alone since the fires of nineteen hundred and nineteen. The courtyard just west, the Hall of Fast Snowfall, holds the next collection.",
+      "cover": "/beihai-park/audio/spots/nine-dragon-screen/cover.jpg"
     },
     {
       "id": "hall-of-fast-snowfall",
@@ -205,7 +212,8 @@
       "is_must_listen": false,
       "landmark": "the courtyard of calligraphy steles west of the Nine-Dragon Screen",
       "audio": "/beihai-park/audio/spots/hall-of-fast-snowfall/audio.mp3",
-      "transcript": "The nanmu hall in this courtyard is the Hall of Fast Snowfall — and Qianlong said it himself: this hall, named after snow, has nothing to do with snow. It was built for stones. In seventeen seventy-nine the governor-general Yang Jingsu presented the court with forty-eight stone slabs of master calligraphy, carved a century earlier for the collector Feng Quan. Delighted, the emperor raised this hall in rare scented nanmu and brushed the name plaque himself. The collection is named after Wang Xizhi's short letter \"Clearing After Snowfall\" — the treasure you heard of at Yuegu Tower — on which Qianlong wrote seventy-four colophons over fifty years. Tall Taihu rocks in the rear court are said to be leftovers from a Song emperor's lost garden. From nineteen twenty-three this courtyard was the Songpo Library, with Liang Qichao as librarian and the poet Xu Zhimo on staff. Step into the nearby courtyard to meet a wall far older — the Iron Screen Wall."
+      "transcript": "The nanmu hall in this courtyard is the Hall of Fast Snowfall — and Qianlong said it himself: this hall, named after snow, has nothing to do with snow. It was built for stones. In seventeen seventy-nine the governor-general Yang Jingsu presented the court with forty-eight stone slabs of master calligraphy, carved a century earlier for the collector Feng Quan. Delighted, the emperor raised this hall in rare scented nanmu and brushed the name plaque himself. The collection is named after Wang Xizhi's short letter \"Clearing After Snowfall\" — the treasure you heard of at Yuegu Tower — on which Qianlong wrote seventy-four colophons over fifty years. Tall Taihu rocks in the rear court are said to be leftovers from a Song emperor's lost garden. From nineteen twenty-three this courtyard was the Songpo Library, with Liang Qichao as librarian and the poet Xu Zhimo on staff. Step into the nearby courtyard to meet a wall far older — the Iron Screen Wall.",
+      "cover": "/beihai-park/audio/spots/hall-of-fast-snowfall/cover.jpg"
     },
     {
       "id": "iron-screen-wall",
@@ -219,7 +227,8 @@
       "is_must_listen": false,
       "landmark": "the dark ancient carved wall in the courtyard",
       "audio": "/beihai-park/audio/spots/iron-screen-wall/audio.mp3",
-      "transcript": "The dark wall in this courtyard is the Iron Screen Wall — and it is not iron. It is a single block of volcanic rock, browned by age until it looks like metal; the name stuck, but the material never contained iron. It is also the oldest thing you will touch today: a Yuan-dynasty relic over six hundred years old, both faces carved low with clouds and mythical beasts in a plain, archaic style — about three point six meters long. It has migrated across Beijing. It first stood outside the Jiande Gate of the Yuan capital, moved inside Desheng Gate when the Ming city wall shifted south — the hutong there still carries its name — and in nineteen forty-seven the wall body was rescued into this park. Its stone base stayed behind until nineteen eighty-six, when wall and base were finally reunited. Head down to the water's edge now — the row of pavilions stretching into the lake is next."
+      "transcript": "The dark wall in this courtyard is the Iron Screen Wall — and it is not iron. It is a single block of volcanic rock, browned by age until it looks like metal; the name stuck, but the material never contained iron. It is also the oldest thing you will touch today: a Yuan-dynasty relic over six hundred years old, both faces carved low with clouds and mythical beasts in a plain, archaic style — about three point six meters long. It has migrated across Beijing. It first stood outside the Jiande Gate of the Yuan capital, moved inside Desheng Gate when the Ming city wall shifted south — the hutong there still carries its name — and in nineteen forty-seven the wall body was rescued into this park. Its stone base stayed behind until nineteen eighty-six, when wall and base were finally reunited. Head down to the water's edge now — the row of pavilions stretching into the lake is next.",
+      "cover": "/beihai-park/audio/spots/iron-screen-wall/cover.jpg"
     },
     {
       "id": "five-dragon-pavilions",
@@ -233,7 +242,8 @@
       "is_must_listen": false,
       "landmark": "the row of waterside pavilions stretching into the northwest lake",
       "audio": "/beihai-park/audio/spots/five-dragon-pavilions/audio.mp3",
-      "transcript": "The five pavilions walking out into the lake on S-shaped bridges are the Five Dragon Pavilions, built in sixteen oh-two under the Ming Wanli Emperor — older than most of what you have seen today. The names run Longze, Chengxiang, Zixiang, Yongrui, Fucui; the central hall, Longze, carries a roof round above and square below — heaven over earth — with a dragon coffered ceiling inside. The layout is hierarchy made visible: the emperor and empress had this central pavilion for fishing, moon-watching and fireworks, while civil and military officials filled the outer four. Green glazed roofs trimmed in yellow, white marble railings, and since seventeen sixty-three stone bridges underfoot — the wooden originals were replaced, damaged again in nineteen hundred, and restored to design in nineteen seventy-four. One more stop along the shore to the northwest corner — the vast hall locals call the Minor Western Heaven."
+      "transcript": "The five pavilions walking out into the lake on S-shaped bridges are the Five Dragon Pavilions, built in sixteen oh-two under the Ming Wanli Emperor — older than most of what you have seen today. The names run Longze, Chengxiang, Zixiang, Yongrui, Fucui; the central hall, Longze, carries a roof round above and square below — heaven over earth — with a dragon coffered ceiling inside. The layout is hierarchy made visible: the emperor and empress had this central pavilion for fishing, moon-watching and fireworks, while civil and military officials filled the outer four. Green glazed roofs trimmed in yellow, white marble railings, and since seventeen sixty-three stone bridges underfoot — the wooden originals were replaced, damaged again in nineteen hundred, and restored to design in nineteen seventy-four. One more stop along the shore to the northwest corner — the vast hall locals call the Minor Western Heaven.",
+      "cover": "/beihai-park/audio/spots/five-dragon-pavilions/cover.jpg"
     },
     {
       "id": "minor-western-heaven",
@@ -247,7 +257,8 @@
       "is_must_listen": false,
       "landmark": "the vast square hall with glazed hills in the northwest corner",
       "audio": "/beihai-park/audio/spots/minor-western-heaven/audio.mp3",
-      "transcript": "Your last stop is the Minor Western Heaven — and it began as a birthday present. Between seventeen sixty-eight and seventeen seventy, the Qianlong Emperor built this complex as a gift of long life for his mother, the Empress Dowager Xiaosheng. The Hall of Paradise inside covers about twelve hundred square meters with a beam span of thirteen and a half meters — the largest square pavilion-style palace building in China. Under the octagonal dragon ceiling hangs Qianlong's own gold plaque: World of Ultimate Bliss. Inside stands a clay mountain of two hundred and twenty-six arhats and Buddhas rising from a painted sea — Beijingers call it the Arhat Mountain — while the whole hall sits ringed by water and bridges, a model of the Buddhist cosmos. Filial piety, at imperial scale, in glazed tile. Your walk ends here by the water — the lake, the pagoda on its islet, and the city beyond are yours to enjoy."
+      "transcript": "Your last stop is the Minor Western Heaven — and it began as a birthday present. Between seventeen sixty-eight and seventeen seventy, the Qianlong Emperor built this complex as a gift of long life for his mother, the Empress Dowager Xiaosheng. The Hall of Paradise inside covers about twelve hundred square meters with a beam span of thirteen and a half meters — the largest square pavilion-style palace building in China. Under the octagonal dragon ceiling hangs Qianlong's own gold plaque: World of Ultimate Bliss. Inside stands a clay mountain of two hundred and twenty-six arhats and Buddhas rising from a painted sea — Beijingers call it the Arhat Mountain — while the whole hall sits ringed by water and bridges, a model of the Buddhist cosmos. Filial piety, at imperial scale, in glazed tile. Your walk ends here by the water — the lake, the pagoda on its islet, and the city beyond are yours to enjoy.",
+      "cover": "/beihai-park/audio/spots/minor-western-heaven/cover.jpg"
     }
   ]
 }
