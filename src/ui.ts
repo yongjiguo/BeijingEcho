@@ -33,6 +33,7 @@ export interface LandingOptions {
   onBrowse: () => void;
   onFavorites: () => void;
   onGallery: () => void;
+  onGuideScript: () => void;
   insecure: boolean;
 }
 
@@ -82,7 +83,9 @@ export function renderLanding(root: HTMLElement, opts: LandingOptions): void {
   walk.addEventListener('click', () => {
     location.href = '/walk/';
   });
-  screen.append(start, browse, favorites, gallery, walk);
+  const guideScript = el('button', 'btn btn-secondary rise d6', '📖 Guide Script · 导游词背诵');
+  guideScript.addEventListener('click', opts.onGuideScript);
+  screen.append(start, browse, favorites, gallery, walk, guideScript);
 
   screen.append(el('p', 'landing-foot rise d6', '古都 · 回声 · 足下'));
   root.append(screen);

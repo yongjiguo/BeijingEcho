@@ -9,6 +9,7 @@ import { createTourMap, type TourMapHandle } from './mapview';
 import { initTestMode } from './testmode';
 import { renderLanding, renderListening, renderDenied, renderPlaying, renderRequesting } from './ui';
 import { openGallery } from './gallery';
+import { openGuideScript } from './guide-script';
 import type { DirOctant, SpotsData, Spot } from './types';
 
 const BASE = import.meta.env.BASE_URL;
@@ -168,6 +169,10 @@ const openGalleryView = (): void => {
   void openGallery();
 };
 
+const openGuideScriptView = (): void => {
+  void openGuideScript();
+};
+
 // ---- states ----
 function showLanding(): void {
   renderLanding(app, {
@@ -175,6 +180,7 @@ function showLanding(): void {
     onBrowse: openBrowseView,
     onFavorites: openFavoritesView,
     onGallery: openGalleryView,
+    onGuideScript: openGuideScriptView,
     insecure: typeof window !== 'undefined' && window.isSecureContext === false,
   });
 }
