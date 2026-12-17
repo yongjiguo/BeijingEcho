@@ -2,7 +2,7 @@
 
 `LLM.complete_json` POST {base_url}/v1/chat/completions（国内端点
 api.minimax.cn，model=MiniMax-M4，temperature=1.0 编排创造性任务，
-max_completion_tokens 控制输出上限，超时 120s），取
+max_completion_tokens 控制输出上限，超时 300s），取
 choices[0].message.content；strip_fences 剥离 markdown ```json 围栏后
 json.loads；解析失败自动原参数重发一次，仍失败抛 LLMParseError（信息
 含两次原始输出片段，供编排层重试循环参考）。
@@ -31,9 +31,9 @@ DEFAULT_BASE_URL = "https://api.minimax.cn"
 DEFAULT_MODEL = "MiniMax-M4"
 API_KEY_ENV = "MINIMAX_API_KEY"
 
-HTTP_TIMEOUT = 120
+HTTP_TIMEOUT = 300
 TEMPERATURE = 1.0
-DEFAULT_MAX_TOKENS = 8000
+DEFAULT_MAX_TOKENS = 16000
 # M4 thinking 不可关闭（disabled 返回 400），五档 low/medium/high/xhigh/max。
 # 默认 max 深度下编排类请求 reasoning_tokens 会吃满 max_completion_tokens
 # 预算导致 content 为空（实测 8000 thinking tokens ~107s → 120s 超时），

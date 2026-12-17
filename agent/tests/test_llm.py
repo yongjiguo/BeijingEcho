@@ -5,7 +5,13 @@ import urllib.error
 import urllib.request
 
 import pytest
-from trip_agent.llm import FakeLLM, LLM, LLMParseError, strip_fences
+from trip_agent.llm import DEFAULT_MAX_TOKENS, HTTP_TIMEOUT, FakeLLM, LLM, LLMParseError, strip_fences
+
+def test_orchestration_limits():
+    # Fix round 2 裁决：M4 编排需要 thinking(~6368)+tripData 正文(~5000-7000) ≈ 11000-13000
+    # completion tokens，8000 必截断；16000 @68.5 tok/s ≈ 234s，120s 必超时，300s 留余量。
+    assert HTTP_TIMEOUT == 300
+    assert DEFAULT_MAX_TOKENS == 16000
 
 def test_strip_fences():
     assert strip_fences("```json\n{\"a\":1}\n```") == "{\"a\": 1}".replace(" ", "")
@@ -84,7 +90,7 @@ def test_chat_posts_contract_and_extracts_content(monkeypatch):
     assert captured["url"] == "https://api.minimax.cn/v1/chat/completions"
     assert captured["headers"]["authorization"] == "Bearer test"
     assert captured["headers"]["content-type"] == "application/json"
-    assert captured["timeout"] == 120
+    assert captured["timeout"] == 300
     assert captured["body"]["model"] == "MiniMax-M4"
     assert "response_format" not in captured["body"]  # MiniMax 端点支持不明确，默认不发
     assert captured["body"]["reasoning_effort"] == "low"  # M4 thinking 不可关闭，压到 low 档防 reasoning 吃满 token 预算

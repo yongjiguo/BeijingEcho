@@ -155,3 +155,83 @@ run4/run5 均死于 N4，plan.html/tripData.json/plan.md 未产出，DOM 断言�
 ## R1.7 消耗说明
 
 本轮新增：2 次冒烟（run4/run5，各死于首请求无 completion 产出）+ 1 次连通性复测（1.3s 小请求）+ 1 次 N4 诊断请求（8000 completion tokens）。诊断均为定位"超了再说"裁决所需数据，TokenPlanPlus 订阅额度边际≈0。
+
+---
+
+# Fix Round 2 — 16k tokens / 300s timeout（2026-12-17 控制器裁决后实施）
+
+**结论：BLOCKED（第 6/7 次尝试）— 16k/300s 常量修复本身已被实测证明生效（超时+截断这一确定性故障层被彻底解决，LLM 首次完整产出 tripData 并进入 lint 校验阶段）；但暴露出下一层问题：第 6 次死于 N4 lint 预算自洽校验（3 轮重试同败，M4 未按 lint 修复指令自洽数值），第 7 次死于 MiniMax Token Plan 用量上限 HTTP 429（外部配额耗尽，非代码问题）。重跑额度 2/2 用尽。**
+
+## R2.1 代码修复（TDD，已落地并通过全量回归）
+
+- `llm.py`：`DEFAULT_MAX_TOKENS` 8000 → **16000**；`HTTP_TIMEOUT` 120 → **300**（控制器裁决值，其余一切不动，`REASONING_EFFORT="low"` 保留）；docstring 中"超时 120s"同步为 300s。
+- `test_llm.py`：新增 `test_orchestration_limits` 断言两常量新值（含裁决依据注释：编排总需求预估 11000-13000 completion tokens；16000 @68.5 tok/s ≈ 234s → 300s 留余量）；`test_chat_posts_contract_and_extracts_content` 的 timeout 断言 120 → 300 同步更新。
+- TDD 过程：先 RED（`assert 120 == 300` 两处失败）→ 改实现 → 全量回归 **81 passed 全绿**（80 基线 + 新增 1 个测试函数）。
+
+## R2.2 第 6 次尝试（16k/300s 修复后首次冒烟）
+
+| 项 | 值 |
+|---|---|
+| 耗时 | **472s**（23:30:53 → 23:38:45） |
+| 退出码 | 1 |
+| 失败点 | N4 校验循环：`共尝试 3 次，tripData 仍未通过校验` |
+
+stderr 事件序列：`n3|开始采集 → n3|POI 事实就绪（0 条）→ n3|采集完成 → n4|精选与编排开始 → pipeline 失败：行程编排失败…`——N3 照常通过，**首次深入到 N4 的 lint 校验阶段**（此前 5 次均死于 HTTP 层）。
+
+最后校验问题全文：
+
+```
+[BUDGET_SUM_MISMATCH] budget.transport.subtotal：将 budget.transport.subtotal 改为 items 求和值 0
+[BUDGET_SUM_MISMATCH] budget.tickets.subtotal：将 budget.tickets.subtotal 改为 items 求和值 0
+[BUDGET_SUM_MISMATCH] budget.total：将 budget.total 改为各分类 subtotal 求和值 0
+[BUDGET_SUM_MISMATCH] budget.perPerson：将 budget.perPerson 改为 total ÷ adults = 0
+[TICKETS_ACTIVITY_MISMATCH] budget.tickets.items：tickets 一景点一条且与对应 activity cost 同数：调整 budget.tickets.items 使分项合计等于 4,386，并同步 budget.tickets.subtotal
+```
+
+**解读**：M4 产出的 tripData 已有实质行程主体（tickets 分项合计 4,386 说明 days/activities 已成型），但 transport/tickets 的 subtotal 与 items 脱节（items 求和为 0 而 subtotal 非零方向不自洽）、tickets.items 为空、total/perPerson 未按规则联动。lint 层给出了明确的数值修复指令，M4 三轮重试均未按指令修到位——属**模型对 lint 规则的遵循质量/编排 prompt 问题**（temperature=1.0 生成抖动放大），不再是常量配置问题。
+
+**M4 编排结论（fix round 2 实测）**：
+1. `HTTP_TIMEOUT=300` 生效：472s 运行中无任何 read timeout（对照 run1-5 的 120s 必炸）；
+2. `DEFAULT_MAX_TOKENS=16000` 生效：LLM 响应首次可完整解析（对照 content 0→4856 截断），tripData 进入 lint 校验——"thinking 吃满预算 + JSON 必截断"确定性故障层已消除；
+3. 16k/300s 是必要非充分条件：通过校验还需 M4 在重试轮内按 lint 指令自洽预算数值，该层成功率待配额恢复后实测。
+
+## R2.3 第 7 次尝试（重跑额度 1/1）
+
+| 项 | 值 |
+|---|---|
+| 耗时 | **227s**（23:39:17 → 23:43:04） |
+| 退出码 | 1 |
+| 失败点 | N4 请求 HTTP 429（Token Plan 用量上限） |
+
+429 响应全文：
+
+```
+{"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)","http_code":"429"},"request_id":"07733608d30e25e939c4486dc1a61ebd"}
+```
+
+N3 照常通过（sources 重新存档），N4 进行约 209s（≈1 个大请求量级）后 429——**外部配额耗尽，非代码问题**。7 次冒烟 + 3 次诊断的 8k-16k 级大请求累计消耗触顶；重跑额度用尽，等待额度恢复/升级前无法继续实测。
+
+## R2.4 N3 复验（第 6/7 次，与历次一致）
+
+weather 实查（wttr.in 正常返回）、flights/hotels/pois/xhs 四维度降级 `[]`、POI 事实 0 条、事件序列 N3→N4 顺序正确——N3 六次运行零失败，无回归。
+
+## R2.5 产物与 DOM 断言
+
+第 6/7 次均死于 N4：`tripData.json / plan.html / plan.md` 未产出；DOM 断言（`.day-card/.tl-item/.meal-card/.tip-card/.budget-total-amount`）、dayLabel D0/D1、预算三数自洽、md 六节、html>50KB、`report.passed=True` 均无从取值。sources 五件套由第 7 次 N3 重新存档（weather 135B 实查、其余 `[]`）。
+
+## R2.6 最终验收结论
+
+**M1 冒烟仍未闭环（BLOCKED），但故障层已下移一层**：
+
+| 层 | 状态 |
+|---|---|
+| N3 采集（含全部降级路径） | ✅ 6 次运行反复验证无障碍 |
+| N4 HTTP 层（超时/截断） | ✅ 16k/300s 修复实测生效（第 6 次 472s 无超时、content 完整解析） |
+| N4 校验层（lint 数值自洽） | ❌ 第 6 次新暴露：M4 3 轮未按 lint 指令修复预算自洽——需新一轮裁决（方向：N4 重试 prompt 中强化 lint 修复指令的优先级/注入 lint 错误上下文，属 plan.py 范畴） |
+| 外部配额 | ❌ MiniMax Token Plan 用量上限（2056），需升级套餐/购积分/等待刷新后复测 |
+
+**遗留两个独立阻塞**：①N4 编排质量（lint 自洽通过率）——代码层问题，需控制器裁决修复方向；②Token Plan 额度——外部资源，需用户干预。二者解决后重跑冒烟即可完成 M1 验收（N3 与 HTTP 层已稳定，预期只需解决 lint 通过率）。
+
+## R2.7 消耗说明
+
+本轮新增：2 次冒烟 + 0 次诊断脚本。第 6 次按 3 轮 × ≤2 请求推算产生 2-6 个 16k 上限大请求（实际 completion 以 thinking ~6368 + 正文 ~5000-7000 计，单请求 ~11000-13000 tokens）；第 7 次 ≥1 个大请求后 429。本轮粗估消耗 40k-90k completion tokens——**第 7 次的 429 表明订阅总额度已触顶**（7 次冒烟 + 3 次诊断的累计效应），后续复测前必须先解决额度。
