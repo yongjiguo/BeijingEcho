@@ -61,19 +61,19 @@ def test_strip_fences_no_fence():
     assert strip_fences("  {\"c\": 3}\n") == "{\"c\": 3}"
 
 def test_env_key_fallback(monkeypatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "env-key")
+    monkeypatch.setenv("MINIMAX_API_KEY", "env-key")
     assert LLM().api_key == "env-key"
 
 def test_explicit_key_wins(monkeypatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "env-key")
+    monkeypatch.setenv("MINIMAX_API_KEY", "env-key")
     assert LLM(api_key="explicit").api_key == "explicit"
 
 def test_default_base_url():
-    assert LLM(api_key="k").base_url == "https://api.deepseek.com"
+    assert LLM(api_key="k").base_url == "https://api.minimax.cn"
     assert LLM(api_key="k", base_url="http://localhost:9999/").base_url == "http://localhost:9999"
 
 def test_key_missing_fails_fast(monkeypatch):
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("MINIMAX_API_KEY", raising=False)
     with pytest.raises(Exception):
         LLM().complete_json("sys", "user")
 
@@ -81,14 +81,14 @@ def test_chat_posts_contract_and_extracts_content(monkeypatch):
     captured = _capture_urlopen(monkeypatch, content="{\"x\": 1}")
     llm = LLM(api_key="test")
     assert llm._chat("sys", "usr", 512) == "{\"x\": 1}"
-    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["url"] == "https://api.minimax.cn/v1/chat/completions"
     assert captured["headers"]["authorization"] == "Bearer test"
     assert captured["headers"]["content-type"] == "application/json"
     assert captured["timeout"] == 120
-    assert captured["body"]["model"] == "deepseek-chat"
-    assert captured["body"]["response_format"] == {"type": "json_object"}
+    assert captured["body"]["model"] == "MiniMax-M4"
+    assert "response_format" not in captured["body"]  # MiniMax 端点支持不明确，默认不发
     assert captured["body"]["temperature"] == 1.0
-    assert captured["body"]["max_tokens"] == 512
+    assert captured["body"]["max_completion_tokens"] == 512
     assert captured["body"]["messages"] == [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "usr"},
