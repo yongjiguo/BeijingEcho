@@ -91,7 +91,7 @@ def test_chat_posts_contract_and_extracts_content(monkeypatch):
     assert captured["headers"]["authorization"] == "Bearer test"
     assert captured["headers"]["content-type"] == "application/json"
     assert captured["timeout"] == 300
-    assert captured["body"]["model"] == "MiniMax-M4"
+    assert captured["body"]["model"] == "MiniMax-M3.1-Flash"
     assert "response_format" not in captured["body"]  # MiniMax 端点支持不明确，默认不发
     assert captured["body"]["reasoning_effort"] == "low"  # M4 thinking 不可关闭，压到 low 档防 reasoning 吃满 token 预算
     assert captured["body"]["temperature"] == 1.0

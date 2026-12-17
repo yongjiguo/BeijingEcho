@@ -235,3 +235,110 @@ weather 实查（wttr.in 正常返回）、flights/hotels/pois/xhs 四维度降�
 ## R2.7 消耗说明
 
 本轮新增：2 次冒烟 + 0 次诊断脚本。第 6 次按 3 轮 × ≤2 请求推算产生 2-6 个 16k 上限大请求（实际 completion 以 thinking ~6368 + 正文 ~5000-7000 计，单请求 ~11000-13000 tokens）；第 7 次 ≥1 个大请求后 429。本轮粗估消耗 40k-90k completion tokens——**第 7 次的 429 表明订阅总额度已触顶**（7 次冒烟 + 3 次诊断的累计效应），后续复测前必须先解决额度。
+
+---
+
+# Fix Round 4 — 切换 MiniMax-M3.1-Flash（2026-12-18 额度恢复后实施）
+
+**结论：BLOCKED（第 8/9 次尝试，重跑额度用尽）— 模型切换本身成功且收益巨大（编排请求 472s → 27s 量级，预算三数自算自洽、零 LLM 重试），但 M3.1-Flash 对 tripData schema 的遵循度系统性弱于 M4：两次运行两种不同的形态偏移，第 8 次崩在 markdown 渲染（顶层 weather=list），第 9 次管线跑通 exit=0 但产物验收不过（页面 JS 崩 + 预算/天气/住宿三类内容静默残缺 + html<50KB）。属模型 schema 行为差异，非管线回归。**
+
+## R4.1 代码改动（TDD，已落地，95 passed 全绿）
+
+- `llm.py`：`DEFAULT_MODEL "MiniMax-M4" → "MiniMax-M3.1-Flash"`（仅此一个常量；REASONING_EFFORT="low"/16000/300s 全部不动——M3.1-Flash 同为 always-thinks 但支持 reasoning_effort 调节，OpenAI 兼容端点/max_completion_tokens/Bearer 认证与 M4 完全一致）。
+- `test_llm.py`：`test_chat_posts_contract_and_extracts_content` 的 model 断言同步改为 `"MiniMax-M3.1-Flash"`。
+- TDD 过程：先 RED（`assert 'MiniMax-M4' == 'MiniMax-M3.1-Flash'` 失败）→ 改常量 → 全量回归 **95 passed 全绿**（fix round 3 后 82 基线 + 其它后续新增测试，与控制器预期一致）。
+
+## R4.2 第 8 次尝试（M3.1-Flash 首次冒烟）
+
+| 项 | 值 |
+|---|---|
+| 耗时 | **17s** |
+| 退出码 | 1 |
+| 通过层 | N3 ✓ → N4 ✓（**LLM 编排首次一次通过、零重试**） |
+| 失败点 | N5 `render_markdown`：`pipeline 失败：'list' object has no attribute 'get'` |
+
+事件序列：`n3|开始采集 → n3|POI 事实就绪（0 条）→ n3|采集完成 → n4|精选与编排开始 → n4|行程编排完成 → n5|渲染与验收开始 → pipeline 失败：…`——plan.html 已产出，死于其后的 plan.md 渲染。
+
+## R4.3 崩溃点定位（/tmp/diag_r4_md_crash.py，零 LLM 消耗）
+
+`generate.render` 是模板替换式（tripData 整体 JSON 内嵌 HTML，只读顶层标量），html 成功；`render_markdown` 逐元素 `.get()`。从 plan.html 内嵌 `{{TRIP_DATA_JSON}}` 提取第 8 次真实 tripData 复现：
+
+```
+File ".../render/markdown.py", line 40, in render_markdown
+    lines.append("- 概况：%s" % w.get("summary", ""))
+AttributeError: 'list' object has no attribute 'get'
+```
+
+第 8 次 tripData 顶层形态：`weather` 为 **list**（逐日数组 `[{date, icon, condition, temperatureC}, …]`），`dateRange`/`travelers` 为 dict，其余（days/hotels/budget/meal）形态正常。markdown 渲染器假定 weather 为 dict（`{summary, avgHigh, avgLow, rainfall, clothing, tips}`）→ line 38 `or {}` 对非空 list 不兜底 → line 40 崩。
+
+**校验缺口链（为何没被拦住）**：`plan.py` 结构门对 weather 只查存在性不查类型（注释明示"类型问题留给 validate_trip"）；`validate.py` 只查 `days[].weather.icon` 枚举、不覆盖顶层 weather 形态——两头放行漏到渲染层。
+
+## R4.4 第 9 次尝试（重跑额度 1/1）
+
+| 项 | 值 |
+|---|---|
+| 耗时 | **27s** |
+| 退出码 | 0（管线全程跑通） |
+| verify | **passed=False** |
+
+事件序列完整：`n3×3 → n4×2 → n5|渲染与验收开始 → n5|渲染与验收完成 → pipeline 完成：…plan.html | …plan.md | verify.passed=False`。五件套产出，但验收未过（详见 R4.5）。
+
+## R4.5 产物核验矩阵（brief Step 4 全项）
+
+| 核验项 | 结果 | 证据 |
+|---|---|---|
+| 五件套齐全（tripData/plan.html/plan.md/sources×5） | ✅ | runs/beijing-2d/ 全部在盘 |
+| tripData dayLabel D0/D1 | ✅ | D0=12/26 抵达日、D1=12/27，序号正确 |
+| weather.icon 合法 | ✅ | days[].weather.icon 与 weather.periods[].icon 均 `cloudy` ∈ 枚举 |
+| 预算三数自洽（tripData 内） | ✅ | 交通 2700+住宿 900+门票 34+餐饮 580=total 4214=perPerson 2107×2；页面 DOM `¥4,214` 一致 |
+| tickets 一景点一条 | ✅ | 天坛 34 元（与 activity cost 同数）+前门街区 0 元各一条 |
+| plan.md 六节 | ⚠️❌ | 六节标题齐全，但内容残缺：天气节五字段全空、预算表分类明细全空（仅总计行）、住宿行四个字段空、概览日期/出行输出 dict repr |
+| plan.html >50KB | ❌ | **42441 bytes** |
+| verify report.passed=True | ❌ | **False**：console 1 错误 + tips DOM 0 |
+| 可靠度标注 | ✅ | tripData 内价格普遍带 `≈` 与"以实际…为准"标注，与估算降级场景一致 |
+
+DOM 断言值（verify_page 重跑取数）：
+
+| 断言 | 期望 | 实测 | 判定 |
+|---|---|---|---|
+| `.day-card` | 2 | 2 | ✓ |
+| `.tl-item` | 12 | 12 | ✓ |
+| `.meal-card` | 3 | 3 | ✓ |
+| `.tip-card` | 8 | **0** | ✗ |
+| `.budget-total-amount` | ¥4214 | ¥4,214（数值容差内） | ✓ |
+| console errors | 0 | **1**：`Cannot read properties of undefined (reading 'split')` | ✗ |
+
+## R4.6 第 9 次 tripData 的 schema 偏移证据（对照管线约定）
+
+第 9 次 LLM 输出内容质量好（行程合理、预算自算自洽、零重试），但**形态系统性偏离 prompt 约定**，且与第 8 次偏移方式不同（非确定性单点，是 schema 约束力弱）：
+
+| 字段 | 管线约定（prompt/markdown/模板） | M3.1-Flash 实际输出 | 后果 |
+|---|---|---|---|
+| 顶层 weather | dict：`{summary, avgHigh, avgLow, rainfall, clothing, tips}` | 第 8 次 list（逐日数组）/ 第 9 次 dict 但嵌套 `{location, periods[]}` 无约定字段 | 第 8 次崩渲染；第 9 次 md 天气节全空 |
+| budget | dict 五分类：`{transport, accommodation, food, tickets, other}` 各含 `{items[], subtotal}` | `{currency, categories[], total, perPerson, limit, remaining}` | normalize 重算空转（侥幸自洽）；md 预算分类明细全空；页面预算明细区不渲染 |
+| dateRange / travelers | 字符串 | dict（`{startDate, endDate}` / `{total, description}`） | 页面 JS `.split` 崩（console error），tips 渲染中断（DOM 0/8），html<50KB |
+| hotels[] 元素 | `area/pricePerNight/highlights/rating` | `location/checkInDate/checkOutDate/cost` | md 住宿行字段全空 |
+| meal.recommended | 推荐菜名字符串 | 布尔 `true` | md 显示 `推荐：True` |
+
+**页面 JS 崩溃传导**：模板 JS 对 dateRange（字符串约定）调 `.split()` 读到 dict→undefined 抛错，渲染流程中断在 tips 区之前——故 `.tip-card` 0 个、html 42KB<50KB，而 days/acts/meals/budget-total 在崩溃点之前已渲染正常。
+
+## R4.7 与 M4 run6 对比及最终验收结论
+
+| 维度 | M4 run6（fix round 2） | M3.1-Flash run9（本次） |
+|---|---|---|
+| 编排耗时 | 472s（含 3 轮 lint 重试） | **27s 全管线（零重试）** |
+| schema 形态 | 与管线约定高度对齐 | **系统性偏移**（见 R4.6 五项） |
+| 预算数值 | 不自洽（lint 3 轮同败） | **自算自洽**（normalize 空转、零重试） |
+| verify | 未到达 | passed=False（console 崩 + tips 0） |
+
+**M1 验收结论（对照 plan §14）：未通过。**
+1. **端到端**：管线 exit=0、五件套齐全 ✅，但 verify.passed=False ❌；
+2. **成果质量**：行程主体（每日行程/贴士/DOM 日程卡/预算总计）质量好 ✅，天气节/住宿/预算明细/贴士卡片四类内容残缺 ❌，html<50KB ❌；
+3. **文字版同源**：plan.md 与 tripData 同 dict 生成 ✅，但同样继承 schema 偏移残缺 ❌；
+4. **知识库命中**：POI 事实 0 条（首次无缓存 + search_poi 不可用），curated 层不被管线消费——与历次一致，维持备查。
+
+**阻塞定性**：M3.1-Flash 的 schema 遵循力不足以直接替换 M4 通过现有校验链。修复方向属管线/编排裁决范畴（不在本回合白名单内），候选：①plan.py prompt 中内嵌 tripData JSON Schema 强约束 + few-shot；②validate_trip/结构门补顶层 weather/dateRange/travelers/budget 形态校验（把偏移拦进 LLM 重试而非漏到渲染）；③渲染层防御（markdown/weather 等字段按形态自适应）。回退选项：恢复 DEFAULT_MODEL="MiniMax-M4"（配置一行，额度已恢复，配合 fix round 3 normalize 前置，run6 的预算失败面已被消解，M4 路径预期可达 verify.passed=True）。
+
+## R4.8 消耗说明
+
+本轮新增：2 次冒烟（第 8 次 17s 死于渲染层、第 9 次 27s 全程）+ 2 个零 LLM 诊断脚本（从 plan.html 内嵌 JSON 复现 markdown 崩溃点；重跑 verify_page 取 DOM 断言）+ 1 次 N3 复用。第 8 次 1 个编排请求、第 9 次 1 个编排请求，均一次成功零重试——M3.1-Flash 单次编排消耗显著低于 M4（无 thinking 重试放大）。失败样本 plan.html 已存 /tmp/smoke_r4_fail1_plan.html 备查，诊断脚本均在 /tmp 未触碰项目文件。
