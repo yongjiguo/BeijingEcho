@@ -18,11 +18,15 @@ run12 死锁形态：normalize 求和域=所有含 items 键 vs validate 仅五�
 normalize 机械修正（budget
 subtotal/total/perPerson 重算与 dayLabel 归一是确定性计算，warnings 忽略，
 不消耗 LLM 重试；budget 非 dict 时跳过，留给 validate 报 STRUCTURE 走重试）→
+人数机械修正（_reconcile_party：用 req 的 adults/children/elders 覆盖 LLM
+自由生成的顶层人数，travelers 规范化为中文人数串——须先于 normalize，
+使人均分母用修正后的总人数）→
 hotels 字符串展示字段机械兜底（F1：
 highlights/area/rating 缺失/None 补 ""，页面 JS 对空串安全，同样不消耗
 重试；name 不兜底，缺了由形状门拦截）→ validate_trip 只把关机械修不了的
 issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
-TICKETS_ACTIVITY_MISMATCH/STRUCTURE）→ issues 为空返回，非空拼进下一轮
+TICKETS_ACTIVITY_MISMATCH/STRUCTURE；expected_party=req 三人数，期望值经
+参数传入不写进 tripData）→ issues 为空返回，非空拼进下一轮
 user prompt。
 LLMParseError 捕获后同样作为一轮失败继续重试；LLMError 直接上抛（放弃）。
 """
@@ -60,13 +64,15 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 
 【tripData JSON 结构】
 顶层字段：title、dateRange、travelers、adults、generationDate、weather、days、hotels、budget、tips
+- travelers：人类可读人数串（如"2 成人 1 儿童"），须与用户请求人数一致
+- adults/children/elders：题述人数（整数），须与用户请求一致（儿童=children、老人=elders）
 - days[]：date、weekday、dayLabel（从 D0 开始按序编号，到达日为 D0）、theme、weather、activities[]
 - days[].weather：{"icon": "<图标>", "high": <int>, "low": <int>}；high/low 必须为摄氏整数，取自精选卡「逐日温度」行，不得省略或写 null
 - activities[]：time（HH:MM）、name、duration、cost、transport、note；餐点活动须含 meal{name, cuisine, perPerson, recommended, location}
 - 同一天 activities 按 time 升序排列
 
 【预算规则】（合计一律由分项重算，禁止手填）
-- 各分类 subtotal = items 求和；budget.total = 各分类 subtotal 求和；budget.perPerson = total ÷ adults
+- 各分类 subtotal = items 求和；budget.total = 各分类 subtotal 求和；budget.perPerson = total ÷ 总人数（adults+children+elders）
 - tickets 一景点一条，与对应非餐 activity 的 cost 一致
 - 可靠度标注：官方实查价格不加标注；参考价加 ~；估算价加 ≈（标在 note 或 price 相关文本）
 
@@ -285,6 +291,37 @@ def _canonicalize_budget(data: dict) -> None:
         budget.pop(key)
 
 
+def _format_travelers(adults: int, children: int, elders: int) -> str:
+    """人类可读中文人数串：数量为 0 的类别不出现；全为 0 回退 "0 人"。
+
+    与 render/markdown.py._party_text 的拼装口径一致（三处口径统一）。
+    """
+    parts: list[str] = []
+    if adults:
+        parts.append(f"{adults} 成人")
+    if children:
+        parts.append(f"{children} 儿童")
+    if elders:
+        parts.append(f"{elders} 老人")
+    return " ".join(parts) if parts else "0 人"
+
+
+def _reconcile_party(data: dict, req: TripRequest) -> None:
+    """人数机械修正（权威覆盖，M2b Task 6）：消灭「用户说 2 人、产物写 1 人」。
+
+    出行人数以需求状态为唯一权威，绝不信任 LLM 自由生成的 adults/travelers
+    （LLM 可能照抄样例写 adults=1）。用 req 的 adults/children/elders 覆盖 tripData
+    顶层同名字段，并把 travelers 规范化为人类可读中文串；覆盖后 markdown 人数行 /
+    HTML hero / 人均预算分母三处口径随之一致。与 _canonicalize_budget /
+    _fill_hotel_string_defaults 同层：确定性修正，在 validate 之前原地修复
+    （须先于 normalize，使人均分母用修正后的总人数），不消耗 LLM 重试。
+    """
+    data["adults"] = req.adults
+    data["children"] = req.children
+    data["elders"] = req.elders
+    data["travelers"] = _format_travelers(req.adults, req.children, req.elders)
+
+
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     max_retries: int = 2, *,
                     insights: list[dict] | None = None) -> dict:
@@ -322,12 +359,19 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                 # 消耗 LLM 重试；budget 非 dict 时 canonicalize/normalize 均
                 # 跳过，留给 validate 报 STRUCTURE 走重试。
                 _canonicalize_budget(data)
+                # 人数机械修正（权威覆盖 LLM 生成的 adults/travelers）：须先于
+                # normalize，使人均分母用修正后的总人数（adults+children+elders），
+                # 同样属确定性修正不消耗重试。
+                _reconcile_party(data, req)
                 if isinstance(data.get("budget"), (dict, type(None))):
                     normalize(data, [])
                 # F1 机械兜底：hotels 字符串展示字段缺失补 ""（run10/11 崩溃源），
                 # 同为确定性修正不消耗重试；name 不补，缺了已在结构门拦截重试。
                 _fill_hotel_string_defaults(data)
-                issues = validate_trip(data)
+                # 期望人数经参数传入 validate（不写进 tripData 污染对外形状）；
+                # reconcile 已对齐顶层人数，此处为兜底防线。
+                issues = validate_trip(
+                    data, expected_party=(req.adults, req.children, req.elders))
                 if not issues:
                     return data
         retry_note = _retry_suffix(issues)

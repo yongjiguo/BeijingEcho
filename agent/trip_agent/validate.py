@@ -2,10 +2,13 @@
 
 接口契约（Task 7 编排重试循环消费 Issue.fix_hint 让 LLM 自修）：
 - Issue(issue_type, path, message, fix_hint)
-- validate_trip(data: dict) -> list[Issue]，空列表 = 通过
+- validate_trip(data: dict, expected_party=None) -> list[Issue]，空列表 = 通过；
+  expected_party 为 (adults, children, elders) 三元组，非 None 时校验顶层人数一致性
+  （PARTY_MISMATCH）——期望值经参数传入而非塞进 tripData，不污染对外形状
 
 规则口径与 skill-patches/travel-planner 的 normalize/lint 对齐：
-- 合计不手填：各分类 subtotal 由 items 求和；total 由各分类求和；perPerson = total ÷ adults
+- 合计不手填：各分类 subtotal 由 items 求和；total 由各分类求和；
+  perPerson = total ÷ 总人数（adults+children+elders，与 assets/generate.normalize 同口径）
 - tickets 一景点一条，与 activities 非餐活动 cost 标签交叉核对（两者之和须一致）
 - 同一天 activities 的 time（HH:MM）须升序
 - dayLabel 统一 D<序号>，到达日为 D0
@@ -24,6 +27,7 @@ DAY_LABEL_FORMAT = "DAY_LABEL_FORMAT"
 DAY_REF_IN_TEXT = "DAY_REF_IN_TEXT"
 WEATHER_ICON = "WEATHER_ICON"
 MEAL_FIELDS = "MEAL_FIELDS"
+PARTY_MISMATCH = "PARTY_MISMATCH"  # 顶层人数与需求（期望值）不一致（M2b Task 6）
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 形状门（days / budget / weather 形态、hotels 项 name、budget 五分类），语义同 plan.py
 
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
@@ -44,6 +48,50 @@ class Issue:
 def _fmt(n) -> str:
     n = float(n)
     return "{:,.0f}".format(n) if n.is_integer() else "{:.2f}".format(n)
+
+
+def _party_total(data: dict) -> float:
+    """总人数 = adults + children + elders（各键数值型才计入，非法/缺失按 0 计）。
+
+    与 assets/generate._party_denominator 同口径：人均预算分母统一为总人数。
+    """
+    total = 0.0
+    for key in ("adults", "children", "elders"):
+        v = data.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            total += v
+    return total
+
+
+def _count(v) -> int:
+    """人数键归一为整数：数值型取 int，其余按 0（供一致性比较）。"""
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+
+def _check_party(data: dict, issues: list[Issue], expected_party) -> None:
+    """顶层人数一致性（M2b Task 6）：与期望值不符时报 PARTY_MISMATCH。
+
+    expected_party 为 (adults, children, elders) 三元组，由 build_itinerary 内部
+    校验时传入 req 的三人数值；缺省 None 时跳过（既有直接调用 validate_trip(data)
+    的调用方/测试零改动）。预期值经参数传入而非写入 tripData，不污染对外形状。
+    plan._reconcile_party 已先于本校验把顶层人数机械对齐期望值，故编排流程中本
+    校验为兜底防线；对独立调用方则是显式一致性检查。
+    """
+    if expected_party is None:
+        return
+    expected = tuple(_count(x) for x in expected_party)
+    actual = tuple(_count(data.get(k)) for k in ("adults", "children", "elders"))
+    if actual == expected:
+        return
+    issues.append(Issue(
+        PARTY_MISMATCH,
+        "adults",
+        f"出行人数与需求不符：tripData 顶层（成人 {actual[0]} / 儿童 {actual[1]}"
+        f" / 老人 {actual[2]}）≠ 需求（成人 {expected[0]} / 儿童 {expected[1]}"
+        f" / 老人 {expected[2]}）",
+        f"将顶层 adults/children/elders 改为需求值 "
+        f"{expected[0]}/{expected[1]}/{expected[2]}",
+    ))
 
 
 def _check_budget(data: dict, issues: list[Issue]) -> None:
@@ -92,24 +140,26 @@ def _check_budget(data: dict, issues: list[Issue]) -> None:
         ))
 
     adults = data.get("adults")
-    if not isinstance(adults, (int, float)) or adults <= 0:
+    denom = _party_total(data)
+    if denom <= 0:
         issues.append(Issue(
             BUDGET_SUM_MISMATCH,
             "adults",
-            f"人均重算：perPerson = total ÷ adults，顶层 adults（成人数）字段缺失或非法"
-            f"（当前 {adults!r}）",
-            "在顶层补 adults 字段（成人数，正整数），并将 budget.perPerson 改为 total ÷ adults",
+            f"人均重算：perPerson = total ÷ 总人数（adults+children+elders），"
+            f"顶层人数（成人数）字段缺失或非法（当前 adults={adults!r}）",
+            "在顶层补 adults 字段（成人数，正整数；儿童/老人另记 children/elders），"
+            "并将 budget.perPerson 改为 total ÷ 总人数",
         ))
         return
-    per = total / adults
+    per = total / denom
     filled_per = budget.get("perPerson")
     if not isinstance(filled_per, (int, float)) or abs(float(filled_per) - per) > _EPS:
         issues.append(Issue(
             BUDGET_SUM_MISMATCH,
             "budget.perPerson",
-            f"人均重算：perPerson = total ÷ adults = {_fmt(total)} ÷ {adults}"
+            f"人均重算：perPerson = total ÷ 总人数 = {_fmt(total)} ÷ {_fmt(denom)}"
             f"；手填 {filled_per!r} ≠ {_fmt(per)}",
-            f"将 budget.perPerson 改为 total ÷ adults = {_fmt(per)}",
+            f"将 budget.perPerson 改为 total ÷ 总人数 = {_fmt(per)}",
         ))
 
 
@@ -306,8 +356,12 @@ def _check_structure(data: dict, issues: list[Issue]) -> tuple[bool, bool]:
     return days_ok, budget_ok
 
 
-def validate_trip(data: dict) -> list[Issue]:
-    """校验 tripData，返回问题列表；空列表 = 通过。"""
+def validate_trip(data: dict, expected_party: tuple | None = None) -> list[Issue]:
+    """校验 tripData，返回问题列表；空列表 = 通过。
+
+    expected_party（可选，M2b Task 6）：(adults, children, elders) 三元组，非 None
+    时额外校验顶层人数一致性（PARTY_MISMATCH）；缺省 None 时行为与旧版逐字一致。
+    """
     issues: list[Issue] = []
     days_ok, budget_ok = _check_structure(data, issues)
     if budget_ok:
@@ -316,4 +370,5 @@ def validate_trip(data: dict) -> list[Issue]:
     if days_ok:
         _check_days(data, issues)
         _check_day_refs(data, issues)
+    _check_party(data, issues, expected_party)
     return issues

@@ -30,7 +30,7 @@ _LABELS = {
         "bullet": "- %s：%s",
         "dates": "日期",
         "travelers": "出行",
-        "party_fmt": "- 人数：%s 人",
+        "party_fmt": "- 人数：%s",
         "weather": "天气",
         "summary": "概况",
         "temp": "- 气温：平均最高 %s℃ / 平均最低 %s℃",
@@ -56,7 +56,7 @@ _LABELS = {
         "bullet": "- %s: %s",
         "dates": "Dates",
         "travelers": "Travelers",
-        "party_fmt": "- Party: %s adults",
+        "party_fmt": "- Party: %s",
         "weather": "Weather",
         "summary": "Summary",
         "temp": "- Temperature: avg high %s°C / avg low %s°C",
@@ -85,6 +85,21 @@ def _temp(v) -> object:
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else ""
 
 
+def _party_text(trip_data: dict) -> str:
+    """人数行文案：优先用 travelers 串；缺失时由三数值拼装（不再只取 adults）。
+
+    拼装口径与 plan._format_travelers 一致：数量为 0 的类别不出现；全为 0 回退
+    "0 人"（与 reconcile 产物口径统一）。
+    """
+    travelers = trip_data.get("travelers")
+    if travelers:
+        return str(travelers)
+    counts = tuple(trip_data.get(k) or 0 for k in ("adults", "children", "elders"))
+    labels = ("成人", "儿童", "老人")
+    text = " ".join(f"{n} {label}" for n, label in zip(counts, labels) if n)
+    return text or "0 人"
+
+
 def _activity_line(a: dict, L: dict) -> str:
     meal = a.get("meal")
     if meal:
@@ -107,8 +122,9 @@ def render_markdown(trip_data: dict, lang: str = "zh") -> str:
     lines += ["## %s" % L["overview"], ""]
     lines.append(L["bullet"] % (L["dates"], trip_data.get("dateRange", "")))
     lines.append(L["bullet"] % (L["travelers"], trip_data.get("travelers", "")))
-    if trip_data.get("adults"):
-        lines.append(L["party_fmt"] % trip_data["adults"])
+    party = _party_text(trip_data)
+    if party:
+        lines.append(L["party_fmt"] % party)
     lines.append("")
 
     w = trip_data.get("weather") or {}

@@ -98,6 +98,28 @@ def _fmt(n):
     return "{:,.0f}".format(n) if n.is_integer() else "{:,.2f}".format(n)
 
 
+def _party_denominator(data) -> float:
+    """人均预算分母 = 总人数（adults + children + elders）。
+
+    缺失时依次回退：total_party → adults → 1（与 validate._party_total 同口径，
+    人均分母统一为总人数，消灭「只除 adults」导致的人均虚高）。
+    """
+    total = 0
+    for key in ("adults", "children", "elders"):
+        v = data.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            total += v
+    if total > 0:
+        return total
+    tp = data.get("total_party")
+    if isinstance(tp, (int, float)) and not isinstance(tp, bool) and tp > 0:
+        return tp
+    adults = data.get("adults")
+    if isinstance(adults, (int, float)) and not isinstance(adults, bool) and adults > 0:
+        return adults
+    return 1
+
+
 def normalize(data, warnings, weather_daily=None):
     """Make day labels and budget sums consistent. Mutates data in place.
 
@@ -154,13 +176,8 @@ def normalize(data, warnings, weather_daily=None):
     budget["total"] = total
 
     old_per = budget.get("perPerson")
-    adults = data.get("adults")
-    if adults:
-        per = _whole(total / adults)
-    elif old_per is None or old_per == old_total:
-        per = total  # single-party trip: perPerson simply mirrored the total
-    else:
-        per = old_per
+    denom = _party_denominator(data)          # 人均分母 = 总人数（adults+children+elders）
+    per = _whole(total / denom)
     if per != old_per:
         warnings.append("人均重算: 手填 %s → %s" % (old_per, per))
     budget["perPerson"] = per

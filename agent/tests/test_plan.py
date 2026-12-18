@@ -229,7 +229,8 @@ def test_budget_noise_keys_stripped_without_retry(monkeypatch):
     cats_total = sum(data["budget"][c]["subtotal"]
                      for c in ("transport", "tickets", "other"))
     assert data["budget"]["total"] == cats_total            # normalize 由分类重算
-    assert data["budget"]["perPerson"] == cats_total        # fixture tripData adults=1
+    # M2b Task 6：人数经 reconcile 权威覆盖为 req 的 2 成人 → 人均 = 合计 ÷ 总人数(2)
+    assert data["budget"]["perPerson"] == cats_total / 2
     assert validate_trip(data) == []
 
 def test_canonicalize_budget_preserves_legitimate_keys():
@@ -365,6 +366,21 @@ def test_build_itinerary_insights_none_unchanged(monkeypatch):
     llm._chat = lambda s, u, mt: (seen.append(u), FIXTURE.read_text(encoding="utf-8"))[1]
     build_itinerary(REQ, DIGEST, llm)
     assert "旅行偏好规则" not in seen[0]
+
+
+# ---- M2b Task 6：人数机械覆盖（权威覆盖 LLM 自由生成的 adults/travelers） ----
+
+def test_reconcile_party_overwrites_llm_values():
+    """LLM 产物 adults=1（fixture 写死）→ req 权威覆盖为 2 成人 1 儿童，
+    travelers 规范化为中文人数串；机械修正不消耗重试（仅 1 条响应）。"""
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert raw["adults"] == 1                        # LLM 自由生成的错误人数
+    req = TripRequest("成都", "北京", "2026-12-19", 7, 2, 1, 0, None, [])
+    llm = LLM_with(FakeLLM([json.dumps(raw, ensure_ascii=False)]))
+    data = build_itinerary(req, DIGEST, llm)
+    assert (data["adults"], data["children"], data["elders"]) == (2, 1, 0)
+    assert data["travelers"] == "2 成人 1 儿童"
+    assert validate_trip(data) == []
 
 
 # ---- M2b Task 4：逐日温度贯通到 LLM prompt ----

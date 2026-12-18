@@ -120,3 +120,20 @@ def test_hotels_empty_list_not_flagged():
     d = load(); d["hotels"] = []                     # 空列表允许（既有口径），各项才须 name
     assert not any(i.issue_type == "STRUCTURE" and i.path.startswith("hotels")
                    for i in validate_trip(d))
+
+# ---- M2b Task 6：人数一致性校验 PARTY_MISMATCH（期望值经参数传入，不污染 tripData） ----
+
+def test_validate_party_mismatch():
+    """顶层人数与期望值不一致 → PARTY_MISMATCH；缺省不传期望值时不报（旧调用方零改动）。"""
+    d = load()                                        # fixture adults=1，budget 自洽
+    issues = validate_trip(d, expected_party=(2, 1, 0))
+    assert any(i.issue_type == "PARTY_MISMATCH" for i in issues)
+    # 不传期望值 → 不报人数问题（既有 validate_trip(data) 调用零改动）
+    assert not any(i.issue_type == "PARTY_MISMATCH" for i in validate_trip(d))
+    # 顶层人数与期望值一致 → 不报
+    d2 = load()
+    d2["adults"], d2["children"], d2["elders"] = 2, 1, 0
+    d2["budget"]["perPerson"] = d2["budget"]["total"] / (2 + 1)
+    assert not any(i.issue_type == "PARTY_MISMATCH"
+                   for i in validate_trip(d2, expected_party=(2, 1, 0)))
+

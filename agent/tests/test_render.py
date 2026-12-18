@@ -82,6 +82,38 @@ def test_render_markdown_en_sections():
     assert "## Overview" not in zh_md and "## 概览" in zh_md  # 默认 zh 不受影响
 
 
+# ---- M2b Task 6：人数行透传（不再只取 adults）+ 人均分母用总人数 ----
+
+def test_markdown_party_line_full():
+    """人数行拼装含儿童/老人（不再只显示 adults）；有 travelers 串时优先用 travelers。"""
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data.pop("travelers", None)                        # 无 travelers 串 → 由三数值拼装
+    data["adults"], data["children"], data["elders"] = 2, 1, 1
+    assert "- 人数：2 成人 1 儿童 1 老人" in render_markdown(data)
+    data2 = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data2["travelers"] = "2 成人 1 儿童"               # 有串 → 优先使用 travellers
+    assert "- 人数：2 成人 1 儿童" in render_markdown(data2)
+
+
+def test_normalize_per_person_uses_total_party():
+    """人均分母 = adults + children + elders：总预算 6000 / 3 人 → 人均 2000；
+    三数值缺失时依次回退 total_party → adults → 1。"""
+    from trip_agent.assets import generate as g
+    data = {"days": [], "adults": 2, "children": 1, "elders": 0,
+            "budget": {"transport": {"items": [{"name": "包车", "cost": 6000}],
+                                     "subtotal": 6000},
+                       "total": 6000, "perPerson": 6000}}
+    g.normalize(data, [])
+    assert data["budget"]["total"] == 6000
+    assert data["budget"]["perPerson"] == 2000         # 6000 ÷ (2+1+0)
+    data2 = {"days": [], "total_party": 3,             # 三数值缺失 → 回退 total_party
+             "budget": {"transport": {"items": [{"name": "包车", "cost": 6000}],
+                                      "subtotal": 6000},
+                        "total": 6000, "perPerson": 6000}}
+    g.normalize(data2, [])
+    assert data2["budget"]["perPerson"] == 2000
+
+
 # ---- M2b Task 4：逐日温度回填 + 渲染容错（消灭 undefined°） ----
 
 def test_normalize_backfills_weather_temps():
