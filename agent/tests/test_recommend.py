@@ -75,3 +75,22 @@ def test_weather_note_reports_covered_days():
     c = card.candidates[0]
     assert c["rain_days"] == 3  # 3 天覆盖的 condition 均为 light rain（含 rain 关键词）
     assert "3 天" in c["weather_note"]  # 覆盖 3 天 != 行程 5 天，必须注明
+
+def test_real_tools_nested_weather_client():  # Task 3 裁决 P2 缺口：真实 Tools 嵌套形态
+    """生产路径 Tools(weather=...) 聚合形态必须走通（_fetch_forecast 的 getattr
+    嵌套分支），防 FakeTools 顶层形态全绿而嵌套分支静默回退致天气全降级。"""
+    from types import SimpleNamespace
+    from trip_agent.tools import Tools
+    stub = SimpleNamespace(get_forecast=lambda city, days: [
+        {"condition": "light rain", "high": 18, "low": 8}
+    ] * min(days, 3))
+    llm = LLM_with([
+        '{"candidates": [{"name": "昆明", "reason": "四季如春"}]}',
+        '{"estimates": [{"name": "昆明", "transport_est": "直飞约1.5h"}]}',
+        '{"reply": "昆明可行。", "candidates": [{"name": "昆明", "fit_reason": "春城"}]}',
+    ])
+    state = RequirementState(origin="成都", start_date="2026-12-26", days=5, adults=2)
+    card = recommend_destinations(state, llm, Tools(weather=stub))
+    c = card.candidates[0]
+    assert c["rain_days"] == 3  # 嵌套分支走通：rain_days 非 None 且统计正确
+    assert "3 天" in c["weather_note"] and "暂不可用" not in c["weather_note"]

@@ -1,2 +1,6 @@
 # playwright 版本固化（Task 9 裁决）：1.66 node driver 需 macOS ≥13.5，本机 13.2.1 崩溃
 playwright==1.55.0
+# M2a SSE 服务（本地单机，不 pin 版本）
+fastapi
+uvicorn
+httpx

@@ -1,0 +1,230 @@
+"""trip_agent.api — M2a FastAPI SSE 服务：对话/规划路由 + 管线桥接 + 测试页。
+
+路由（Task 6 冒烟消费，接口契约逐字锁定）：
+- POST /api/chat {"session_id": str|None, "message": str} → text/event-stream：
+  无 session_id 先建会话 → store 取 state+recent_messages(6) → chat_turn →
+  apply_patch → save_state → add_message(user+assistant) → SSE：message(reply)
+  + state → N2 硬门：destination 缺失且 candidates_needed → recommend →
+  candidates 事件；state.is_ready()（destination 确定）→ message("要素齐了，
+  开始为你规划") + 自动后台起规划（同 /api/plan 逻辑桥接 progress/result/error）。
+  硬门以状态机 destination 缺失为准，不只依赖 candidates_needed 字段。
+- POST /api/plan {"session_id": str, "destination_choice": str|None}：
+  destination_choice 非空时回填 state.destination → 后台 ThreadPoolExecutor
+  线程跑 pipeline.run_pipeline，queue.Queue 桥接 events → SSE：progress 逐条
+  yield → 成功 set_plan_dir + result（plan_url=/t/<dir名>）；异常 → error
+  事件正常收尾（不悬挂连接）。
+- GET /t/{dir_name} → runs_dir/<dir_name>/plan.html（FileResponse；目录名
+  白名单 ^[a-zA-Z0-9-]+$ 防路径遍历）
+- GET / → agent/api/static/index.html 测试页
+
+SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
+九字段,missing,session_id} / candidates {candidates 五键,reply} /
+progress {node,message} / result {plan_url,summary} / error {message}。
+
+并发与线程约束（Task 4 审查裁决）：SessionStore **禁止跨线程共享单例**——
+每请求在 handler 线程新建实例用完即弃；后台规划线程内 KB/Tools/LLM 懒构造
+（工厂函数可 monkeypatch 注入测试替身）；SSE 生成器内落库同样新建实例。
+pipeline 调用形式固定为 `from trip_agent import pipeline` +
+`pipeline.run_pipeline(...)` 属性访问（保证测试可注入 pipe_mod.run_pipeline）。
+
+启动：`cd agent && .venv/bin/uvicorn trip_agent.api:app --port 8000`。
+"""
+from __future__ import annotations
+
+import json
+import queue
+import re
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+
+from trip_agent import chat as chat_mod
+from trip_agent import pipeline
+from trip_agent.kb import KB
+from trip_agent.recommend import recommend_destinations
+from trip_agent.requirement import RequirementState
+from trip_agent.session_store import SessionStore
+from trip_agent.tools import Tools
+
+_DIR_NAME_RE = re.compile(r"^[a-zA-Z0-9-]+$")
+STATIC_DIR = Path(__file__).resolve().parent.parent / "api" / "static"
+PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
+PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
+READY_MESSAGE = "要素齐了，开始为你规划"
+HISTORY_LIMIT = 6  # N1 滚动窗口（chat.HISTORY_MAX_TURNS 同口径）
+
+_SSE_HEADERS = {"Cache-Control": "no-cache"}
+
+
+class ChatBody(BaseModel):
+    """POST /api/chat 请求体。"""
+
+    session_id: str | None = None
+    message: str
+
+
+class PlanBody(BaseModel):
+    """POST /api/plan 请求体。"""
+
+    session_id: str
+    destination_choice: str | None = None
+
+
+def _sse(event: str, payload: dict) -> str:
+    """单条 SSE 帧（data 为单行 JSON，客户端按空行分块）。"""
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _default_tools() -> Tools:
+    """工具集懒构造工厂（monkeypatch api_mod._default_tools 注入测试替身）。"""
+    return Tools()
+
+
+def _default_kb(kb_path: Path) -> KB:
+    """知识库懒构造工厂：每规划任务新建实例（sqlite 连接不跨线程共享）。"""
+    return KB(kb_path)
+
+
+def _state_event(state: RequirementState, sid: str) -> str:
+    """state 事件帧：九字段 requirement + 缺失清单 + session_id。"""
+    return _sse("state", {
+        "requirement": asdict(state),
+        "missing": state.missing_core(),
+        "session_id": sid,
+    })
+
+
+def create_app(db_path: Path, runs_dir: Path,
+               kb_path: Path = Path("agent/kb.sqlite")) -> FastAPI:
+    """构建 FastAPI 应用（依赖注入便于测试；模块级 app 供 uvicorn）。"""
+    db_path = Path(db_path)
+    runs_dir = Path(runs_dir)
+    kb_path = Path(kb_path)
+    application = FastAPI(title="trip-agent", version="M2a")
+    # 仅供测试预置数据（app.state.store.create_session）；路由内部一律每请求
+    # 新建 SessionStore——禁止跨线程共享单例（Task 4 审查实测会炸）
+    application.state.store = SessionStore(db_path)
+    application.state.db_path = db_path
+    application.state.runs_dir = runs_dir
+    application.state.kb_path = kb_path
+
+    def _plan_events(sid: str, state: RequirementState):
+        """规划 SSE 生成器：后台线程跑 run_pipeline，queue.Queue 桥接事件。
+
+        chat 自动规划与 /api/plan 共用。worker 内 to_request/依赖构造/run_pipeline
+        全程在后台线程；生成器线程只消费 queue；落库在生成器内新建 SessionStore。
+        """
+        q: queue.Queue = queue.Queue()
+        workdir = runs_dir / f"plan-{sid[:8]}"
+        executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
+
+        def _bridge(node: str, message: str) -> None:
+            q.put(("progress", (node, message)))
+
+        def _worker() -> None:
+            try:
+                req = state.to_request()
+                result = pipeline.run_pipeline(
+                    req=req,
+                    kb=_default_kb(kb_path),
+                    tools=_default_tools(),
+                    llm=chat_mod._default_llm(),
+                    workdir=workdir,
+                    events=_bridge,
+                )
+                q.put(("result", result))
+            except Exception as exc:  # ItineraryError/LLMError/RuntimeError 等 → error 收尾不悬挂
+                q.put(("error", exc))
+
+        executor.submit(_worker)
+
+        def _gen():
+            try:
+                yield _sse("progress", {"node": "plan", "message": "开始规划"})
+                while True:
+                    try:
+                        kind, payload = q.get(timeout=PIPELINE_QUEUE_TIMEOUT)
+                    except queue.Empty:
+                        yield _sse("error", {"message": "规划超时，请稍后重试"})
+                        return
+                    if kind == "progress":
+                        node, message = payload
+                        yield _sse("progress", {"node": node, "message": message})
+                        continue
+                    elif kind == "result":
+                        SessionStore(db_path).set_plan_dir(sid, workdir.name)
+                        budget = payload.trip_data.get("budget") or {}
+                        summary = (f"{payload.trip_data.get('title', '')}"
+                                   f"｜预估 ¥{budget.get('total', 0)}")
+                        yield _sse("result",
+                                   {"plan_url": f"/t/{workdir.name}", "summary": summary})
+                        return
+                    yield _sse("error", {"message": str(payload)})
+                    return
+            finally:
+                executor.shutdown(wait=False)
+
+        return _gen()
+
+    @application.post("/api/chat")
+    def api_chat(body: ChatBody):
+        store = SessionStore(db_path)  # 每请求新建实例
+        sid = body.session_id if body.session_id else store.create_session()
+        state = store.get_state(sid)
+        history = store.recent_messages(sid, HISTORY_LIMIT)
+        turn = chat_mod.chat_turn(state, history, body.message,
+                                  chat_mod._default_llm())
+        state.apply_patch(turn.patch)
+        store.save_state(sid, state)
+        store.add_message(sid, "user", body.message)
+        store.add_message(sid, "assistant", turn.reply)
+
+        def _gen():
+            yield _sse("message", {"role": "assistant", "text": turn.reply})
+            yield _state_event(state, sid)
+            # N2 硬门：以状态机 destination 缺失为准，不只依赖 candidates_needed
+            if "destination" in state.missing_core() and turn.candidates_needed:
+                card = recommend_destinations(state, chat_mod._default_llm(),
+                                              _default_tools())
+                yield _sse("candidates",
+                           {"candidates": card.candidates, "reply": card.reply})
+            elif state.is_ready():
+                # spec 五幕：信息齐即开工，chat 流内直接后台起规划
+                yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})
+                yield from _plan_events(sid, state)
+
+        return StreamingResponse(_gen(), media_type="text/event-stream",
+                                 headers=_SSE_HEADERS)
+
+    @application.post("/api/plan")
+    def api_plan(body: PlanBody):
+        store = SessionStore(db_path)  # 每请求新建实例
+        state = store.get_state(body.session_id)
+        if body.destination_choice:
+            state.apply_patch({"destination": body.destination_choice})
+            store.save_state(body.session_id, state)
+        return StreamingResponse(_plan_events(body.session_id, state),
+                                 media_type="text/event-stream",
+                                 headers=_SSE_HEADERS)
+
+    @application.get("/t/{dir_name}")
+    def serve_plan_page(dir_name: str):
+        if not _DIR_NAME_RE.match(dir_name):
+            raise HTTPException(status_code=400, detail="非法目录名")
+        html_path = runs_dir / dir_name / "plan.html"
+        if not html_path.is_file():
+            raise HTTPException(status_code=404, detail="行程不存在")
+        return FileResponse(html_path, media_type="text/html")
+
+    @application.get("/")
+    def serve_index():
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
+    return application
+
+
+app = create_app(Path("agent/sessions.sqlite"), Path("agent/runs"))

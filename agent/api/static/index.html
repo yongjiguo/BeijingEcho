@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旅行规划助手（M2a 测试页）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: #f4f6f9; color: #1f2933; height: 100vh;
+         display: flex; flex-direction: column; }
+  header { background: #1f6feb; color: #fff; padding: 12px 20px; font-size: 17px;
+           font-weight: 600; flex-shrink: 0; }
+  header small { font-weight: 400; opacity: .85; margin-left: 10px; font-size: 12px; }
+  #status-bar { background: #fff; border-bottom: 1px solid #e4e9ef; padding: 8px 20px;
+                display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+                flex-shrink: 0; min-height: 20px; }
+  .tag { font-size: 12px; padding: 3px 10px; border-radius: 12px; white-space: nowrap; }
+  .tag.ok { background: #e6f4ea; color: #1a7f37; }
+  .tag.miss { background: #fdecea; color: #c5221f; }
+  #main { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex;
+          flex-direction: column; gap: 10px; }
+  .msg { max-width: 76%; padding: 9px 13px; border-radius: 12px; line-height: 1.55;
+         font-size: 14px; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: #1f6feb; color: #fff; }
+  .msg.assistant { align-self: flex-start; background: #fff; border: 1px solid #e4e9ef; }
+  .msg.error { align-self: center; background: #fdecea; color: #c5221f;
+               border: 1px solid #f5c6c2; font-size: 13px; }
+  #candidates { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }
+  .card { background: #fff; border: 1px solid #cfe1ff; border-radius: 10px;
+          padding: 10px 12px; width: 230px; font-size: 13px; }
+  .card h4 { font-size: 14px; margin-bottom: 6px; color: #1f6feb; }
+  .card p { margin: 2px 0; color: #52606d; }
+  .card button { margin-top: 7px; width: 100%; padding: 6px 0; border: none;
+                 border-radius: 8px; background: #1f6feb; color: #fff;
+                 font-size: 13px; cursor: pointer; }
+  .card button:hover { background: #1a5fd0; }
+  #progress { align-self: flex-start; font-size: 12px; color: #6b7785;
+              background: #eef2f7; border-radius: 10px; padding: 8px 12px;
+              max-width: 76%; }
+  #progress div { padding: 1px 0; }
+  #progress span.node { color: #1f6feb; font-weight: 600; margin-right: 6px; }
+  #result { align-self: center; background: #e6f4ea; border: 1px solid #b7dfc2;
+            border-radius: 10px; padding: 12px 18px; font-size: 14px; text-align: center; }
+  #result a { color: #1a7f37; font-weight: 600; }
+  #input-row { display: flex; gap: 8px; padding: 12px 20px; background: #fff;
+               border-top: 1px solid #e4e9ef; flex-shrink: 0; }
+  #input-row input { flex: 1; padding: 10px 14px; border: 1px solid #cbd2d9;
+                     border-radius: 10px; font-size: 14px; outline: none; }
+  #input-row input:focus { border-color: #1f6feb; }
+  #input-row button { padding: 10px 22px; border: none; border-radius: 10px;
+                      background: #1f6feb; color: #fff; font-size: 14px; cursor: pointer; }
+  #input-row button:disabled { background: #9db8e8; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<header>旅行规划助手<small>M2a 测试页（对话 → 候选 → 规划 → 行程）</small></header>
+<div id="status-bar"></div>
+<div id="main"></div>
+<div id="input-row">
+  <input id="chat-input" type="text" placeholder="例如：12月26号从成都去北京玩两天，两个人"
+         onkeydown="if(event.key==='Enter')sendChat()">
+  <button id="send-btn" onclick="sendChat()">发送</button>
+</div>
+<script>
+let sessionId = null;
+const LABELS = { origin: "出发地", destination: "目的地", start_date: "出发日期",
+                 days: "行程天数", party: "出行人数" };
+const main = document.getElementById("main");
+const input = document.getElementById("chat-input");
+const sendBtn = document.getElementById("send-btn");
+
+function addMsg(role, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  div.textContent = text;
+  main.appendChild(div);
+  main.scrollTop = main.scrollHeight;
+}
+
+function renderState(req, missing) {
+  const bar = document.getElementById("status-bar");
+  bar.innerHTML = "";
+  if (!missing.length) {
+    const t = document.createElement("span");
+    t.className = "tag ok";
+    t.textContent = "已识别：需求齐备";
+    bar.appendChild(t);
+  }
+  for (const key of missing) {
+    const t = document.createElement("span");
+    t.className = "tag miss";
+    t.textContent = "缺失：" + (LABELS[key] || key);
+    bar.appendChild(t);
+  }
+}
+
+function renderCandidates(candidates, reply) {
+  if (reply) addMsg("assistant", reply);
+  const wrap = document.createElement("div");
+  wrap.id = "candidates";
+  for (const c of candidates) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const h = document.createElement("h4");
+    h.textContent = c.name;
+    const p1 = document.createElement("p");
+    p1.textContent = "交通：" + (c.transport_est || "待估");
+    const p2 = document.createElement("p");
+    p2.textContent = "天气：" + (c.weather_note || "暂无")
+      + (c.rain_days != null ? "，雨 " + c.rain_days + " 天" : "");
+    const p3 = document.createElement("p");
+    p3.textContent = c.fit_reason || "";
+    const btn = document.createElement("button");
+    btn.textContent = "选它，开始规划";
+    btn.onclick = () => startPlan(c.name);
+    card.appendChild(h); card.appendChild(p1);
+    card.appendChild(p2); card.appendChild(p3); card.appendChild(btn);
+    wrap.appendChild(card);
+  }
+  main.appendChild(wrap);
+  main.scrollTop = main.scrollHeight;
+}
+
+function addProgress(node, message) {
+  let box = document.getElementById("progress");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "progress";
+    main.appendChild(box);
+  }
+  const line = document.createElement("div");
+  const nodeTag = document.createElement("span");
+  nodeTag.className = "node";
+  nodeTag.textContent = node;
+  line.appendChild(nodeTag);
+  line.appendChild(document.createTextNode(message));
+  box.appendChild(line);
+  main.scrollTop = main.scrollHeight;
+}
+
+function renderResult(planUrl, summary) {
+  const div = document.createElement("div");
+  div.id = "result";
+  const text = document.createElement("div");
+  text.textContent = summary;
+  const link = document.createElement("a");
+  link.href = planUrl;
+  link.target = "_blank";
+  link.textContent = "打开行程页面";
+  div.appendChild(text);
+  div.appendChild(link);
+  main.appendChild(div);
+  main.scrollTop = main.scrollHeight;
+}
+
+function onEvent(ev, data) {
+  if (!ev) return;
+  if (ev === "message") addMsg(data.role, data.text);
+  else if (ev === "state") { sessionId = data.session_id; renderState(data.requirement, data.missing); }
+  else if (ev === "candidates") renderCandidates(data.candidates, data.reply);
+  else if (ev === "progress") addProgress(data.node, data.message);
+  else if (ev === "result") renderResult(data.plan_url, data.summary);
+  else if (ev === "error") addMsg("error", "出错了：" + (data && data.message ? data.message : "未知错误"));
+}
+
+function handleBlock(block) {
+  let ev = null, data = null;
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event: ")) ev = line.slice(7);
+    else if (line.startsWith("data: ")) data = line.slice(6);
+  }
+  if (!ev) return;
+  let payload = null;
+  try { payload = data ? JSON.parse(data) : null; } catch (err) { payload = null; }
+  onEvent(ev, payload);
+}
+
+async function readSSE(resp) {
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buf += decoder.decode(chunk.value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      handleBlock(block);
+    }
+  }
+}
+
+async function postStream(url, payload) {
+  sendBtn.disabled = true;
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) { addMsg("error", "请求失败：HTTP " + resp.status); return; }
+    await readSSE(resp);
+  } catch (err) {
+    addMsg("error", "连接异常：" + err);
+  } finally {
+    sendBtn.disabled = false;
+  }
+}
+
+function sendChat() {
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addMsg("user", text);
+  postStream("/api/chat", { session_id: sessionId, message: text });
+}
+
+function startPlan(choice) {
+  addMsg("user", "选择目的地：" + choice);
+  postStream("/api/plan", { session_id: sessionId, destination_choice: choice });
+}
+</script>
+</body>
+</html>

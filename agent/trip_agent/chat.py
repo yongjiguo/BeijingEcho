@@ -79,6 +79,11 @@ def build_user_prompt(state: RequirementState, history: list[dict],
     return "\n".join(lines)
 
 
+def _default_llm() -> LLM:
+    """api 服务层 LLM 懒构造工厂（monkeypatch `chat_mod._default_llm` 注入测试替身）。"""
+    return LLM()
+
+
 def chat_turn(state: RequirementState, history: list[dict],
               user_message: str, llm: LLM) -> ChatTurnResult:
     """N1 单轮：组装 prompt → LLM 抽取 → 返回结果。
@@ -90,14 +95,14 @@ def chat_turn(state: RequirementState, history: list[dict],
     try:
         data = llm.complete_json(N1_SYSTEM, prompt, max_tokens=CHAT_MAX_TOKENS)
         if not isinstance(data, dict):
-            data = {}
+            return ChatTurnResult(reply=FALLBACK_REPLY, patch={}, candidates_needed=False)
         patch = data.get("patch")
         return ChatTurnResult(
             reply=str(data.get("reply") or ""),
             patch=dict(patch) if isinstance(patch, dict) else {},
             candidates_needed=(
                 "destination" in state.missing_core()
-                and bool(data.get("destination_vague"))
+                and data.get("destination_vague") is True
             ),
         )
     except (LLMParseError, LLMError):

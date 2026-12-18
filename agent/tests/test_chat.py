@@ -44,3 +44,16 @@ def test_prompt_carries_history_and_state(monkeypatch):
     chat_turn(state, [{"role": "user", "content": "你好"}, {"role": "assistant", "content": "你好呀"}], "去北京", llm)
     assert "成都" in captured["user"] and "去北京" in captured["user"]
     assert "今天" in captured["user"]  # D1：日期锚点必须注入，否则相对日期无法解析
+
+def test_non_dict_output_returns_fallback():  # Task 5 携带裁决修复 #1：非 dict 兜底返回 FALLBACK
+    llm = LLM_with(['null'])  # json.loads → None（非 dict），不得返回空 reply
+    state = RequirementState()
+    r = chat_turn(state, [], "随便聊聊", llm)
+    assert r.reply == "我走神了，再说一遍好吗？"
+    assert r.patch == {} and r.candidates_needed is False
+
+def test_vague_string_false_does_not_trigger():  # Task 5 携带裁决修复 #2："false" 字符串不触发 N2
+    llm = LLM_with(['{"reply": "ok", "patch": {"origin": "成都"}, "destination_vague": "false"}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "从成都出发", llm)
+    assert r.candidates_needed is False  # bool("false") 曾误判 True
