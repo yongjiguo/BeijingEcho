@@ -400,3 +400,38 @@ def test_orchestration_prompt_contains_daily_temps():
     assert "5/-2℃" in prompt
     # 结构约束要求 days[].weather 携带摄氏整数 high/low
     assert "high" in ORCHESTRATION_SYSTEM and "low" in ORCHESTRATION_SYSTEM
+
+
+# ---- M2b Task 7：ORCHESTRATION_SYSTEM 内嵌「输出结构（严格遵守）」段（schema 强约束） ----
+
+def test_orchestration_system_embeds_output_schema_section():
+    """Task 7：ORCHESTRATION_SYSTEM 追加【输出结构（严格遵守）】段，以紧凑形式声明 tripData
+    必需键与类型（顶层 + weather + days/activities + hotels + budget + tips）。
+
+    键名口径与 assets/generate.normalize 的容忍面一致：使用实际被消费的 camelCase 键
+    （dateRange / dayLabel / pricePerNight …），不声明 normalize 会丢弃或不消费的键。
+    """
+    from trip_agent.plan import ORCHESTRATION_SYSTEM
+    assert "【输出结构（严格遵守）】" in ORCHESTRATION_SYSTEM
+    section = ORCHESTRATION_SYSTEM.split("【输出结构（严格遵守）】", 1)[1]
+    for token in ("title", "dateRange", "travelers", "adults", "children", "elders",
+                  "weather", "days", "hotels", "budget", "tips",
+                  "dayLabel", "weekday", "theme", "activities",
+                  "icon", "high", "low",
+                  "name", "area", "pricePerNight", "highlights", "rating",
+                  "summary", "avgHigh", "avgLow", "rainfall", "clothing", "tips",
+                  "meal", "perPerson", "subtotal", "items", "cost", "total"):
+        assert token in section, f"schema 段缺键：{token}"
+
+
+def test_output_schema_budget_keys_match_canonicalizer():
+    """schema 段声明的 budget 顶层键须与 _canonicalize_budget 的合法键集合一致
+    （五分类 + total/perPerson）——不得声明会被机械剥离的键（第六分类 / currency / note）。
+
+    以 BUDGET_CATS 为单一事实源：未来新增分类而未同步 schema 段时本测试即红。
+    """
+    from trip_agent.plan import ORCHESTRATION_SYSTEM, BUDGET_CATS
+    section = ORCHESTRATION_SYSTEM.split("【输出结构（严格遵守）】", 1)[1]
+    for cat in BUDGET_CATS:
+        assert cat in section, f"schema 段缺预算分类键：{cat}"
+    assert "total" in section and "perPerson" in section

@@ -3,7 +3,9 @@
 接口契约（Task 10 管线消费）：
 - build_itinerary(req, digest, llm, max_retries=2) -> dict：校验通过返回 tripData；
   重试耗尽抛 ItineraryError（携带最后一次 issues 与尝试次数）
-- ORCHESTRATION_SYSTEM：编排 system prompt（内嵌 travel-planner skill 第四/五步规则）
+- ORCHESTRATION_SYSTEM：编排 system prompt（内嵌 travel-planner skill 第四/五步规则 +
+  【输出结构（严格遵守）】schema 段；schema 声明的键与 assets/generate.normalize 的
+  容忍面一致——只列 normalize 会保留/消费的键，不含会被 _canonicalize_budget 剥离的 budget 键）
 
 attempt 上限 = 1 + max_retries（默认共 3 次）。每轮：complete_json → 顶层
 isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小 tripData 形状门
@@ -78,7 +80,18 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 
 【格式约定】
 - weather.icon 只能取：sunny / cloudy / overcast / rainy / stormy / snowy / partlyCloudy
-- 正文禁止出现日编号（D3、Day 3 之类），引用某天一律写具体日期（MM/DD）；日编号只出现在 dayLabel"""
+- 正文禁止出现日编号（D3、Day 3 之类），引用某天一律写具体日期（MM/DD）；日编号只出现在 dayLabel
+
+【输出结构（严格遵守）】
+顶层必填键（缺一即视为无效输出）：title(str)、dateRange(str)、travelers(str)、adults(int)、children(int)、elders(int)、generationDate(str)、weather(obj)、days(arr)、hotels(arr)、budget(obj)、tips(arr[str])
+- weather：{summary(str), avgHigh(int℃), avgLow(int℃), rainfall(str), clothing(str), tips(str)}
+- days[i]：{date("MM/DD"), weekday(str), dayLabel(str), theme(str), weather(obj), activities(arr)}
+- days[i].weather：{icon(见【格式约定】枚举), high(int℃), low(int℃)}
+- days[i].activities[j]：{time("HH:MM"), name(str), duration(str), cost(num), transport(str), note(str)}
+- 餐点活动在 activities[j] 内追加 meal：{name(str), cuisine(str), perPerson(num), recommended(str), location(str)}
+- hotels[i]：{name(str), area(str), pricePerNight(num), highlights(str), rating(str)}
+- budget：{transport, accommodation, food, tickets, other} 五分类（每类 {items:[{name(str), cost(num)}], subtotal(num)}）＋ total(num) ＋ perPerson(num)；除五分类与 total/perPerson 外不得新增任何 budget 顶层键
+- tips[i]：str"""
 
 
 class ItineraryError(Exception):
