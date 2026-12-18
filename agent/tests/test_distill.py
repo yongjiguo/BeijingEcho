@@ -102,6 +102,17 @@ def test_render_skips_empty_sections():
     assert "航班" not in text            # 无航班 → 该节输出空（跳过）
     assert "天气" in text                # weather_summary 兜底文案恒在
 
+def test_local_trip_flight_section_has_no_empty_bullet():
+    """本地游 bundle（交通项 {"mode":"本地游","note":...}）经 distill 后无有效航班，
+    flight_options 为空，digest 文本不含空航班 bullet，也不渲染【航班】节。"""
+    flights = [{"mode": "本地游", "note": "未提供出发地或同城出行，未查询交通"}]
+    card = distill(bundle_full(flights=flights,
+                               reliability={"flights": "本地游"}), REQ)
+    assert card.flight_options == []
+    text = render_digest_text(card)
+    assert "【航班】" not in text
+    assert "\n-" not in text and not text.endswith("-")  # 无空 bullet
+
 # ---- 终审修复波 I-1：可靠度标注链（bundle.reliability → DigestCard → 渲染文本） ----
 
 RELIABILITY_FULL = {"flights": "实查", "hotels": "参考", "poi_facts": "实查(缓存)",

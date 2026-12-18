@@ -144,6 +144,7 @@ def load_request(path: Path) -> TripRequest:
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     names = {f.name for f in fields(TripRequest)}
     kwargs = {k: payload[k] for k in names if k in payload}
+    kwargs.setdefault("origin", None)
     kwargs.setdefault("children", 0)
     kwargs.setdefault("elders", 0)
     kwargs.setdefault("budget", None)

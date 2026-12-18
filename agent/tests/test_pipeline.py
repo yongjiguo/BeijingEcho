@@ -158,6 +158,17 @@ def test_load_request_fills_defaults(tmp_path):
     req = load_request(req_json)
     assert (req.children, req.elders, req.budget, req.preferences) == (0, 0, None, [])
 
+def test_load_request_omits_origin_defaults_none(tmp_path):
+    """CLI req.json 省略 origin（本地游）→ load_request 正常构造，origin 为 None。"""
+    from trip_agent.pipeline import load_request
+    req_json = tmp_path / "req.json"
+    req_json.write_text(json.dumps({
+        "destination": "北京", "start_date": "2026-12-19", "days": 7, "adults": 2,
+    }, ensure_ascii=False), encoding="utf-8")
+    req = load_request(req_json)
+    assert req.origin is None
+    assert (req.children, req.elders, req.budget, req.preferences) == (0, 0, None, [])
+
 def test_cli_missing_req_file_exits_1(tmp_path, capsys):
     """CLI 退出码：异常 → 1，错误打印到 stderr。"""
     from trip_agent.pipeline import main

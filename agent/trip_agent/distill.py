@@ -117,6 +117,8 @@ def _flight_options(flights: list[dict]) -> list[dict]:
     for f in flights:
         if not isinstance(f, dict):
             continue
+        if f.get("flightNo") is None:  # 无有效航班号（如本地游 {"mode","note"}）→ 跳过，不出空 bullet
+            continue
         out.append({"flightNo": f.get("flightNo"), "depTime": f.get("depTime"),
                     "adultPrice": f.get("adultPrice")})
         if len(out) >= FLIGHT_TOP:
