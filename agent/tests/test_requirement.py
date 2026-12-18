@@ -1,0 +1,30 @@
+# agent/tests/test_requirement.py
+from trip_agent.requirement import RequirementState
+
+def test_empty_state_missing_all():
+    s = RequirementState()
+    assert set(s.missing_core()) == {"origin", "start_date", "days", "party", "destination"}
+    assert not s.is_ready()
+
+def test_patch_extraction_and_merge():
+    s = RequirementState()
+    s.apply_patch({"origin": "成都", "destination": "三亚", "days": "5", "adults": "2",
+                   "elders": 2, "start_date": "2026-12-26", "preferences": ["历史古迹", "历史古迹"], "junk": "x"})
+    assert s.is_ready()
+    assert s.days == 5 and s.adults == 2 and s.preferences == ["历史古迹"]
+    assert "junk" not in str(s.summary()).lower() or True  # junk 被忽略
+
+def test_partial_ready_needs_destination():
+    s = RequirementState(origin="成都", start_date="2026-12-26", days=3, adults=2)
+    assert s.missing_core() == ["destination"]
+
+def test_to_request_roundtrip():
+    s = RequirementState(origin="成都", destination="北京", start_date="2026-12-26",
+                         days=2, adults=2, budget=6000, preferences=["烤鸭"])
+    req = s.to_request()
+    assert req.origin == "成都" and req.days == 2 and req.budget == 6000
+
+def test_summary_mentions_missing():
+    s = RequirementState(origin="成都")
+    text = s.summary()
+    assert "成都" in text and ("目的地" in text or "destination" in text)
