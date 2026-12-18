@@ -67,6 +67,9 @@ def test_plan_stream_progress_and_error(monkeypatch, tmp_path):
     events = _parse_sse(r.text)
     kinds = [ev for ev, _ in events]
     assert "progress" in kinds and "error" in kinds and "result" not in kinds
+    # 失败也透出本次已烧 token 量（fake 路径无真实 usage → 全 0，键存在即可）
+    err = next(data for ev, data in events if ev == "error")
+    assert err["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 def test_plan_dir_traversal_blocked(tmp_path):
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
@@ -119,6 +122,8 @@ def test_chat_auto_plan_bridges_progress_and_result(monkeypatch, tmp_path):
     assert detail["date_range"] == "2026-12-26 ~ 2026-12-27"
     assert detail["travelers"] == "2 大人"
     assert detail["weather_summary"] == "晴 -5~3℃"
+    # usage 透出本次规划 LLM 总消耗（fake llm 不走真实 _chat 解析 → 全 0，键存在即可）
+    assert detail["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     sid = next(data["session_id"] for ev, data in events if ev == "state")
     assert app.state.store.get_plan_dir(sid) == result["plan_url"][3:]  # result 已落库
 

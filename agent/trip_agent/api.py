@@ -25,8 +25,11 @@
 SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
 九字段,missing,session_id} / candidates {candidates 五键,reply} /
 progress {node,message} / result {plan_url,summary,detail{title,date_range,
-days,travelers,total,per_person,weather_summary,budget_reliability_note——
-UI 摘要卡数据源，无值字段省略}} / error {message}。
+days,travelers,total,per_person,weather_summary,budget_reliability_note,
+usage——UI 摘要卡数据源，无值字段省略；usage 为本次规划 LLM 总消耗
+{prompt_tokens,completion_tokens,total_tokens}，fake 路径全 0}} /
+error {message,usage（同上，失败也透出已烧 token 量；queue 超时分支除外——
+worker 仍在跑，并发读累计值不安全）}。
 
 并发与线程约束（Task 4 审查裁决）：SessionStore **禁止跨线程共享单例**——
 每请求在 handler 线程新建实例用完即弃；后台规划线程内 KB/Tools/LLM 懒构造
@@ -173,10 +176,14 @@ def create_app(db_path: Path, runs_dir: Path,
 
         chat 自动规划与 /api/plan 共用。worker 内 to_request/依赖构造/run_pipeline
         全程在后台线程；生成器线程只消费 queue；落库在生成器内新建 SessionStore。
+        llm 在 submit 前构造（仅读环境变量无 IO，线程共享安全）、由 worker 闭包
+        使用；生成器在 result/error（q.put 即 worker 已收尾，写入可见）读一次
+        llm.total_usage 附到事件——本次规划的 LLM 总消耗。
         """
         q: queue.Queue = queue.Queue()
         workdir = runs_dir / f"plan-{sid[:8]}"
         executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
+        llm = chat_mod._default_llm()
 
         def _bridge(node: str, message: str) -> None:
             q.put(("progress", (node, message)))
@@ -188,7 +195,7 @@ def create_app(db_path: Path, runs_dir: Path,
                     req=req,
                     kb=_default_kb(kb_path),
                     tools=_default_tools(),
-                    llm=chat_mod._default_llm(),
+                    llm=llm,
                     workdir=workdir,
                     events=_bridge,
                 )
@@ -217,12 +224,15 @@ def create_app(db_path: Path, runs_dir: Path,
                         budget = td.get("budget") or {}
                         summary = (f"{td.get('title', '')}"
                                    f"｜预估 ¥{budget.get('total', 0)}")
+                        detail = _result_detail(td)
+                        detail["usage"] = dict(llm.total_usage)
                         yield _sse("result",
                                    {"plan_url": f"/t/{workdir.name}",
                                     "summary": summary,
-                                    "detail": _result_detail(td)})
+                                    "detail": detail})
                         return
-                    yield _sse("error", {"message": str(payload)})
+                    yield _sse("error", {"message": str(payload),
+                                         "usage": dict(llm.total_usage)})
                     return
             finally:
                 executor.shutdown(wait=False)

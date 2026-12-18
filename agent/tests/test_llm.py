@@ -138,3 +138,38 @@ def test_complete_json_fence_wrapped_output(monkeypatch):
     monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
     assert llm.complete_json("sys", "user") == {"ok": 7}
     assert fake.used == 1  # 剥围栏后首次即成功，不重发
+
+# ---- token 用量记录（M1 审查欠账补齐：last_usage 单次 + total_usage 累计） ----
+
+def test_usage_recorded_and_accumulates_across_calls(monkeypatch):
+    """真实 _chat 路径解析响应 usage：last_usage 记单次，total_usage 两次调用累计。"""
+    payload = json.dumps({
+        "choices": [{"message": {"content": "{\"ok\": 1}"}}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 30, "total_tokens": 130},
+    }).encode("utf-8")
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=None: _FakeResponse(payload))
+    llm = LLM(api_key="test")
+    assert llm.complete_json("sys", "usr") == {"ok": 1}
+    assert llm.last_usage == {"prompt_tokens": 100, "completion_tokens": 30,
+                              "total_tokens": 130}
+    assert llm.total_usage == {"prompt_tokens": 100, "completion_tokens": 30,
+                               "total_tokens": 130}
+    llm.complete_json("sys", "usr")  # 第二次调用验证累加
+    assert llm.total_usage == {"prompt_tokens": 200, "completion_tokens": 60,
+                               "total_tokens": 260}
+    assert llm.last_usage == {"prompt_tokens": 100, "completion_tokens": 30,
+                              "total_tokens": 130}  # last 仍是单次值
+
+def test_usage_missing_defaults_zero(monkeypatch):
+    """响应无 usage 键：last_usage/total_usage 全 0，不炸；构造时初始值同口径。"""
+    assert LLM(api_key="test").total_usage == {"prompt_tokens": 0,
+                                               "completion_tokens": 0,
+                                               "total_tokens": 0}
+    payload = json.dumps({"choices": [{"message": {"content": "{\"ok\": 1}"}}]}).encode("utf-8")
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=None: _FakeResponse(payload))
+    llm = LLM(api_key="test")
+    assert llm.complete_json("sys", "usr") == {"ok": 1}
+    assert llm.last_usage == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    assert llm.total_usage == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import urllib.error
 import urllib.request
 
@@ -88,6 +89,11 @@ class LLM:
     def __init__(self, api_key: str | None = None, base_url: str | None = None):
         self.api_key = api_key if api_key is not None else os.environ.get(API_KEY_ENV)
         self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
+        # token 用量（M1 审查欠账补齐）：last_usage 为最近一次 _chat 的响应
+        # usage（缺键补 0），total_usage 为实例生命周期内累计；真实 _chat 路径
+        # 才会更新——测试 monkeypatch _chat 的 fake 路径无 usage，保持初始全 0
+        self.last_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        self.total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def complete_json(self, system: str, user: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> dict:
         """对话并解析为 dict；解析失败原参数重发一次，仍失败抛 LLMParseError。"""
@@ -107,7 +113,11 @@ class LLM:
             ) from None
 
     def _chat(self, system: str, user: str, max_tokens: int) -> str:
-        """POST /v1/chat/completions 返回 assistant 消息文本；可被测试覆盖。"""
+        """POST /v1/chat/completions 返回 assistant 消息文本；可被测试覆盖。
+
+        副作用：从响应 usage 字段记录 last_usage 并累计 total_usage
+        （缺键补 0），stderr 打印单次/累计消耗（进 uvicorn 日志可查）。
+        """
         if not self.api_key:
             raise LLMError(f"缺少 API key：未传入 api_key 且环境变量 {API_KEY_ENV} 未设置")
         payload = json.dumps(
@@ -149,6 +159,19 @@ class LLM:
             raise LLMError(f"MiniMax HTTP {status}: {body[:500]}")
         try:
             data = json.loads(body)
-            return data["choices"][0]["message"]["content"]
+            content = data["choices"][0]["message"]["content"]
+            usage_raw = data.get("usage") or {}
+            usage = {
+                "prompt_tokens": usage_raw.get("prompt_tokens", 0),
+                "completion_tokens": usage_raw.get("completion_tokens", 0),
+                "total_tokens": usage_raw.get("total_tokens", 0),
+            }
+            self.last_usage = usage
+            for key in self.total_usage:
+                self.total_usage[key] += usage[key]
+            print(f"[llm] usage: +{usage['total_tokens']} tokens "
+                  f"(prompt {usage['prompt_tokens']} / completion {usage['completion_tokens']}); "
+                  f"session total: {self.total_usage['total_tokens']}", file=sys.stderr)
+            return content
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"MiniMax 响应结构不符: {body[:500]}") from exc
