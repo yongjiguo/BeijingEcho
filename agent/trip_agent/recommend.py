@@ -1,0 +1,234 @@
+"""trip_agent.recommend — N2 目的地推荐（降级版：无搜索 key，LLM 常识 + wttr.in 天气）。
+
+接口契约（Task 5 编排消费）：
+- recommend_destinations(state, llm, tools) -> CandidateCard
+- CandidateCard dataclass：candidates（list[dict]，每项逐字锁定五键
+  name / transport_est / rain_days / weather_note / fit_reason）+ reply 文案
+
+流程（spec §5 N2 降级版），三次 LLM 调用顺序固定：
+- Phase A 候选生成：prompt 携带出发地/出行月份/人群（adults/elders/children）/
+  偏好/天数，要求输出 {"candidates": [{"name", "reason"}]}（3-5 个）
+- Phase B2 天气：ThreadPoolExecutor(max_workers=4) 并行查各候选未来 days 天
+  天气；rain_days 统计 condition 含 rain/drizzle/thunder/showers（大小写不
+  敏感）的天数；wttr.in 实际仅返回 ~3 天预报，weather_note 注明实际覆盖
+  天数（如"天气覆盖未来 3 天"）+ 均温；天气空/失败 → rain_days=None、
+  weather_note="天气数据暂不可用"
+- Phase B 交通估算：走 LLM 常识，prompt 附候选清单 + budget，输出
+  {"estimates": [{"name", "transport_est"}]}（transport_est 文本如
+  "直飞约2.5h ≈¥900/人"）
+- Phase C 对比文案：prompt 附候选 + 天气 + 交通数据，输出
+  {"reply": "...", "candidates": [{"name", "fit_reason"}]}
+
+candidate 五键缺一必须补默认（防 KeyError 穿透到下游）：name 缺失的候选
+项直接丢弃；transport_est / fit_reason 缺失补 ""；rain_days / weather_note
+按天气规则取值。测试模式：LLM._chat 实例属性覆盖（LLM_with）+ FakeTools
+鸭子类型传入，全程不真实外呼。
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+from .llm import LLM
+from .requirement import RequirementState
+from .tools import Tools
+
+# 降雨判定关键词：condition 小写后包含任一即计为雨天
+RAIN_KEYWORDS = ("rain", "drizzle", "thunder", "showers")
+WEATHER_UNAVAILABLE = "天气数据暂不可用"
+MAX_CANDIDATES = 5  # Phase A 上限（prompt 要求 3-5 个，超出的机械截断）
+WEATHER_WORKERS = 4
+
+RECOMMEND_SYSTEM = (
+    "你是资深旅行规划师，负责推荐目的地并对比给出建议。"
+    "只输出一个 JSON 对象，不要输出任何其它内容。"
+)
+
+PHASE_A_INSTRUCTION = (
+    '请推荐 3-5 个适合的目的地。只输出 JSON：'
+    '{"candidates": [{"name": "目的地名", "reason": "推荐理由"}]}'
+)
+PHASE_B_INSTRUCTION = (
+    '请基于常识估算从出发地到各候选地的交通方式、耗时与人均费用。只输出 JSON：'
+    '{"estimates": [{"name": "目的地名", "transport_est": "如：直飞约2.5h ≈¥900/人"}]}'
+)
+PHASE_C_INSTRUCTION = (
+    '请结合天气与交通数据对比各候选，给出推荐排序与面向用户的文案（含排序理由）。'
+    '只输出 JSON：{"reply": "推荐文案", '
+    '"candidates": [{"name": "目的地名", "fit_reason": "适配/排序理由"}]}'
+)
+
+
+@dataclass
+class CandidateCard:
+    """N2 推荐卡：候选五键列表 + 对比 reply 文案。"""
+
+    candidates: list[dict]
+    reply: str
+
+
+def _month_text(start_date: str | None) -> str:
+    """start_date → 出行月份（"2026-12-26" → "2026-12"）；无法解析原样返回。"""
+    if start_date and len(start_date) >= 7:
+        return start_date[:7]
+    return start_date or "未提供"
+
+
+def _party_text(state: RequirementState) -> str:
+    """出行人群描述（成人/儿童/老人），全空返回"未提供"。"""
+    parts = []
+    if state.adults:
+        parts.append(f"成人 {state.adults} 人")
+    if state.children:
+        parts.append(f"儿童 {state.children} 人")
+    if state.elders:
+        parts.append(f"老人 {state.elders} 人")
+    return "、".join(parts) or "未提供"
+
+
+def _phase_a_user(state: RequirementState) -> str:
+    prefs = "、".join(state.preferences) if state.preferences else "无特别偏好"
+    return (
+        "【用户需求】\n"
+        f"- 出发地：{state.origin or '未提供'}\n"
+        f"- 出行月份：{_month_text(state.start_date)}\n"
+        f"- 出行人群：{_party_text(state)}\n"
+        f"- 偏好：{prefs}\n"
+        f"- 行程天数：{state.days if state.days is not None else '未提供'} 天\n"
+        f"- 目的地：由你推荐\n\n{PHASE_A_INSTRUCTION}"
+    )
+
+
+def _phase_b_user(names: list[str], state: RequirementState) -> str:
+    budget = f"{state.budget} 元" if state.budget is not None else "未提供"
+    return (
+        f"出发地：{state.origin or '未提供'}\n"
+        f"预算：{budget}\n"
+        f"候选目的地：{'、'.join(names)}\n\n{PHASE_B_INSTRUCTION}"
+    )
+
+
+def _phase_c_user(rows: list[dict]) -> str:
+    return (
+        "【候选对比数据】\n"
+        f"{rows}\n\n{PHASE_C_INSTRUCTION}"
+    )
+
+
+def _fetch_forecast(tools: Tools, city: str, days: int) -> list[dict]:
+    """单候选天气：优先 tools.weather.get_forecast（真实 Tools 聚合形态），
+    兼容测试 FakeTools 顶层 get_forecast（无 weather 属性回退自身，鸭子类型）；
+    失败/非 list 一律归一为 []（与 WeatherClient 失败语义一致）。"""
+    try:
+        client = getattr(tools, "weather", tools)
+        forecast = client.get_forecast(city, days)
+    except Exception:
+        return []
+    return forecast if isinstance(forecast, list) else []
+
+
+def _fetch_all_forecasts(tools: Tools, names: list[str], days: int) -> dict[str, list[dict]]:
+    """Phase B2：并行查询各候选天气（max_workers=4）。"""
+    with ThreadPoolExecutor(max_workers=WEATHER_WORKERS) as pool:
+        futures = [(name, pool.submit(_fetch_forecast, tools, name, days)) for name in names]
+        return {name: future.result() for name, future in futures}
+
+
+def _rain_days_of(forecast: list[dict]) -> int:
+    """统计 condition 含 rain/drizzle/thunder/showers（大小写不敏感）的天数。"""
+    count = 0
+    for day in forecast:
+        condition = day.get("condition") if isinstance(day, dict) else None
+        if isinstance(condition, str) and any(kw in condition.lower() for kw in RAIN_KEYWORDS):
+            count += 1
+    return count
+
+
+def _weather_of(forecast: list[dict]) -> tuple[int | None, str]:
+    """天气 → (rain_days, weather_note)；空/失败 → (None, "天气数据暂不可用")。
+
+    成功时 weather_note 注明实际覆盖天数（wttr.in 仅 ~3 天预报，覆盖天数
+    可能少于行程天数，必须让用户可感知），并附均温（high/low 全量均值）。
+    """
+    if not forecast:
+        return None, WEATHER_UNAVAILABLE
+    note = f"天气覆盖未来 {len(forecast)} 天"
+    temps: list[float] = []
+    for day in forecast:
+        if not isinstance(day, dict):
+            continue
+        for key in ("high", "low"):
+            try:
+                temps.append(float(day[key]))
+            except (KeyError, TypeError, ValueError):
+                pass
+    if temps:
+        note += f"，均温 {round(sum(temps) / len(temps))}℃"
+    return _rain_days_of(forecast), note
+
+
+def _name_map(data: dict, list_key: str, value_key: str) -> dict[str, str]:
+    """LLM 输出的 [{"name", value_key}] → {name: value}；name 空/非 dict 项忽略。"""
+    mapping: dict[str, str] = {}
+    items = data.get(list_key) if isinstance(data, dict) else None
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        if name:
+            mapping[name] = str(item.get(value_key) or "")
+    return mapping
+
+
+def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> CandidateCard:
+    """N2 目的地推荐：Phase A 候选 → Phase B2 并行天气 → Phase B 交通 → Phase C 文案。"""
+    # ---- Phase A：候选生成（name 缺失的候选丢弃，超 5 个截断） ----
+    phase_a = llm.complete_json(RECOMMEND_SYSTEM, _phase_a_user(state))
+    raw = phase_a.get("candidates") if isinstance(phase_a, dict) else None
+    picked: list[tuple[str, str]] = []  # (name, reason)
+    seen: set[str] = set()
+    for item in raw or []:
+        name = str(item.get("name", "")).strip() if isinstance(item, dict) else ""
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        reason = item.get("reason") if isinstance(item, dict) else None
+        picked.append((name, str(reason) if reason is not None else ""))
+        if len(picked) >= MAX_CANDIDATES:
+            break
+    names = [name for name, _ in picked]
+
+    # ---- Phase B2：并行天气 ----
+    forecasts = _fetch_all_forecasts(tools, names, state.days or 0)
+
+    # ---- Phase B：交通估算（LLM 常识） ----
+    phase_b = llm.complete_json(RECOMMEND_SYSTEM, _phase_b_user(names, state))
+    est_map = _name_map(phase_b, "estimates", "transport_est")
+
+    # ---- Phase C：对比文案 ----
+    rows = []
+    for name, reason in picked:
+        rain_days, weather_note = _weather_of(forecasts.get(name, []))
+        rows.append({
+            "name": name,
+            "reason": reason,
+            "rain_days": rain_days,
+            "weather_note": weather_note,
+            "transport_est": est_map.get(name, ""),
+        })
+    phase_c = llm.complete_json(RECOMMEND_SYSTEM, _phase_c_user(rows))
+    reply = str(phase_c.get("reply") or "") if isinstance(phase_c, dict) else ""
+    fit_map = _name_map(phase_c, "candidates", "fit_reason")
+
+    # ---- 组装五键候选卡（缺一补默认，防 KeyError 穿透） ----
+    candidates = [
+        {
+            "name": row["name"],
+            "transport_est": row["transport_est"],
+            "rain_days": row["rain_days"],
+            "weather_note": row["weather_note"],
+            "fit_reason": fit_map.get(row["name"], ""),
+        }
+        for row in rows
+    ]
+    return CandidateCard(candidates=candidates, reply=reply)
