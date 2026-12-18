@@ -5,9 +5,10 @@
 调 flights/hotels/weather/xhs → 各维度按可靠度策略标注 → 原始返回写
 workdir/sources/{flights,hotels,pois,xhs,weather}.json → events("n3", "采集完成")。
 
-可靠度（reliability 每维度取值限于 实查 / 实查(缓存) / 参考 / 估算）：
+可靠度（reliability 每维度取值限于 实查 / 实查(缓存) / 参考 / 估算 / 本地游）：
 - poi_facts：KB 命中未过期 → 实查(缓存)；miss/过期后 search_poi 成功 → 实查；失败 → 参考
 - hotels/flights：flyai 成功 → 实查；flyai None → web_search 兜底有结果 → 参考；search 也空/异常 → 估算
+- flights 本地游（origin 为空或 origin == destination）：不查机票，标 本地游
 - weather：get_forecast 非空 → 实查；空 → 估算
 - xhs_notes：非 None → 参考；None → 估算
 
@@ -32,6 +33,9 @@ FACT_TTL_DAYS = 30
 POI_CATEGORY = "景点"
 XHS_LIMIT = 5
 MAX_WORKERS = 4
+# 本地游（origin 为空或同城）：无跨城交通，机票维度跳过并标注此值
+LOCAL_TRAVEL = "本地游"
+LOCAL_TRANSPORT_NOTE = "未提供出发地或同城出行，未查询交通"
 
 EventFn = Callable[[str, str], None]
 
@@ -160,20 +164,29 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     xhs_fn = _resolve(tools, "search_notes", "xhs")
     web_fn = _resolve(tools, "web_search", "search")
 
+    # 本地游判定（M2b Task 5）：无出发地或出发地即目的地 → 无跨城交通，
+    # 跳过 search_flights / 机票 web_search（查询词也不再拼"从X"），标本地游。
+    is_local = req.origin is None or req.origin == req.destination
+
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         fut_hotels = pool.submit(_flyai_or_search, fly_hotels,
                                  (req.destination, req.start_date, check_out),
                                  f"{req.destination} 酒店 推荐 价格", web_fn)
-        fut_flights = pool.submit(_flyai_or_search, fly_flights,
-                                  (req.origin, req.destination, req.start_date),
-                                  f"{req.origin} 到 {req.destination} 机票 价格", web_fn)
         fut_weather = pool.submit(_run_weather, weather_fn, req.destination, req.days)
         fut_xhs = pool.submit(_run_xhs, xhs_fn, f"{req.destination} 旅游 攻略")
+        if not is_local:
+            fut_flights = pool.submit(_flyai_or_search, fly_flights,
+                                      (req.origin, req.destination, req.start_date),
+                                      f"{req.origin} 到 {req.destination} 机票 价格", web_fn)
 
         hotels, rel_hotels = fut_hotels.result()
-        flights, rel_flights = fut_flights.result()
         weather, rel_weather = fut_weather.result()
         xhs_notes, rel_xhs = fut_xhs.result()
+        if is_local:
+            flights = [{"mode": LOCAL_TRAVEL, "note": LOCAL_TRANSPORT_NOTE}]
+            rel_flights = LOCAL_TRAVEL
+        else:
+            flights, rel_flights = fut_flights.result()
 
     for name, payload in (("flights", flights), ("hotels", hotels), ("pois", pois),
                           ("xhs", xhs_notes), ("weather", weather)):

@@ -2,9 +2,19 @@
 from trip_agent.requirement import RequirementState
 
 def test_empty_state_missing_all():
+    # M2b Task 5：origin 移出核心必填（本地游可不填），缺失集合只剩四项
     s = RequirementState()
-    assert set(s.missing_core()) == {"origin", "start_date", "days", "party", "destination"}
+    assert set(s.missing_core()) == {"start_date", "days", "party", "destination"}
     assert not s.is_ready()
+
+def test_local_trip_ready_without_origin():
+    # 本地游：目的地即出发地，不填 origin 也应核心齐备并可转 TripRequest（origin=None）
+    s = RequirementState(destination="成都", start_date="2026-12-26", days=2, adults=2)
+    assert s.missing_core() == []
+    assert s.is_ready()
+    req = s.to_request()
+    assert req.origin is None          # 绝不用 destination 顶替（否则会造"成都→成都"假机票）
+    assert req.destination == "成都"
 
 def test_patch_extraction_and_merge():
     s = RequirementState()

@@ -88,3 +88,58 @@ def test_collect_walks_nested_tools_clients(tmp_path):
     assert bundle.reliability["xhs_notes"] == "参考"
     assert bundle.reliability["poi_facts"] == "实查"
     assert bundle.poi_facts["颐和园"]["name"] == "颐和园"
+
+
+# ---- M2b Task 5：origin 可选化（本地游跳过机票查询） ----
+
+class RecordingTools:
+    """记录各维度调用名的假件；search_flights 有返回以便断言"未被调用"。"""
+
+    def __init__(self):
+        self.calls = []
+
+    def search_hotels(self, *a):
+        self.calls.append("hotels")
+        return [{"name": "酒店A", "price": 500, "score": 4.7}]
+
+    def search_flights(self, *a):
+        self.calls.append("flights")
+        return [{"flightNo": "CA1", "depTime": "07:30", "adultPrice": 980}]
+
+    def search_poi(self, city, category):
+        self.calls.append("poi")
+        return [{"name": "景山公园", "ticketInfo": {"price": 2}}]
+
+    def get_forecast(self, city, days):
+        return [{"condition": "sunny", "high": 3, "low": -5}] * days
+
+
+def test_collect_skips_flights_when_origin_none(tmp_path):
+    """origin 为 None（本地游）→ 不调 search_flights，交通项标注本地游。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    tools = RecordingTools()
+    req = TripRequest(None, "成都", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert "flights" not in tools.calls                        # search_flights 未被调用（实测）
+    assert bundle.flights == [{"mode": "本地游",
+                               "note": "未提供出发地或同城出行，未查询交通"}]
+
+
+def test_collect_skips_flights_when_same_city(tmp_path):
+    """origin == destination（同城）→ 同样不调 search_flights，标注本地游。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    tools = RecordingTools()
+    req = TripRequest("成都", "成都", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert "flights" not in tools.calls                        # search_flights 未被调用（实测）
+    assert bundle.flights and bundle.flights[0]["mode"] == "本地游"
+
+
+def test_collect_queries_flights_when_cross_city(tmp_path):
+    """回归护栏：跨城（origin != destination）仍正常调用 search_flights。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    tools = RecordingTools()
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    assert "flights" in tools.calls                            # search_flights 被调用
+    assert bundle.flights and bundle.flights[0]["flightNo"] == "CA1"

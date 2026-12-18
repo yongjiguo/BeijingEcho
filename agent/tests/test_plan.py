@@ -24,6 +24,14 @@ def test_success_first_try(monkeypatch):
     data = build_itinerary(REQ, DIGEST, llm)
     assert validate_trip(data) == []
 
+def test_plan_accepts_none_origin():
+    """M2b Task 5：origin 为 None（本地游）的请求可正常走编排——结构门/prompt 不拦截。"""
+    good = FIXTURE.read_text(encoding="utf-8")
+    llm = LLM_with(FakeLLM([good]))
+    req = TripRequest(None, "北京", "2026-12-19", 7, 2, 0, 0, None, [])
+    data = build_itinerary(req, DIGEST, llm)
+    assert validate_trip(data) == []
+
 def test_retry_on_invalid_json(monkeypatch):  # Review Focus #1
     good = FIXTURE.read_text(encoding="utf-8")
     llm = LLM_with(FakeLLM(["```json\n{\"broken\": 1", good]))

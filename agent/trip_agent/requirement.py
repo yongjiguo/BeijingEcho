@@ -38,10 +38,11 @@ class RequirementState:
                             self.preferences.append(item)
 
     def missing_core(self) -> list[str]:
-        """核心要素缺失清单（顺序：origin/start_date/days/party/destination）。"""
+        """核心要素缺失清单（顺序：start_date/days/party/destination）。
+
+        origin（出发地）不在此列——本地游/同城出行可不填（M2b Task 5）。
+        """
         missing: list[str] = []
-        if not self.origin:
-            missing.append("origin")
         if not self.start_date:
             missing.append("start_date")
         if self.days is None or self.days <= 0:
@@ -61,7 +62,7 @@ class RequirementState:
         if not self.is_ready():
             raise ValueError(f"核心需求未齐备，缺失：{self.missing_core()}")
         return TripRequest(
-            origin=self.origin or "",
+            origin=self.origin or None,
             destination=self.destination or "",
             start_date=self.start_date or "",
             days=self.days or 0,
@@ -95,7 +96,6 @@ class RequirementState:
             filled.append("偏好 " + "、".join(self.preferences))
         text = "已确认：" + ("；".join(filled) if filled else "暂无")
         labels = {
-            "origin": "出发地",
             "destination": "目的地",
             "start_date": "出发日期",
             "days": "行程天数",
