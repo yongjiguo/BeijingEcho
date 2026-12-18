@@ -617,3 +617,57 @@ def test_index_insight_panel_has_dest_input():
     assert "kb-insight-dest" in html          # addInsight 读取该输入
     assert 'dest: "全局"' not in html          # 硬编码已移除（留空由后端兜底为全局）
     assert "/api/kb/insights" in html          # 契约端点不变
+
+
+# ---- M2b Task 2：SSE 断开取消（克隆客户端断开 → 后台规划线程真正停下） ----
+
+def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
+    """TestClient 请求 /api/plan 并在流中途断开 → 生成器 finally 调 token.cancel()：
+    token.cancelled=True 且规划 LLM 调用数（1）严格少于完整跑完的次数（2 = N4 编排 +
+    英文翻译）。观测手段：token 暴露于 app.state.active_tokens[sid]。"""
+    import threading, time
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+
+    fixture = Path(__file__).resolve().parent / "fixtures" / "beijing_trip.json"
+    calls = {"n": 0}
+    entered = threading.Event()   # worker 已进入首个 N4 LLM 调用
+    gate = threading.Event()      # 阻塞首个 LLM 调用，制造"断开发生在规划中途"
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+
+        def _chat(s, u, m):
+            calls["n"] += 1
+            entered.set()
+            gate.wait(timeout=5)          # 停在首个（N4）LLM 调用内
+            return fixture.read_text(encoding="utf-8")
+
+        llm._chat = _chat
+        return llm
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    import trip_agent.api as api_mod
+    stub_tools = SimpleNamespace(weather=SimpleNamespace(
+        get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
+    monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)
+    with client.stream("POST", "/api/plan", json={"session_id": sid}) as resp:
+        for line in resp.iter_lines():
+            if "开始规划" in line:
+                break
+        assert entered.wait(timeout=5)        # worker 确已进入首个 LLM 调用
+    # 退出流上下文 = 客户端断开 → 生成器 finally → token.cancel()
+    token = app.state.active_tokens[sid]
+    gate.set()                                 # 放行首个 LLM 调用
+    deadline = time.time() + 3
+    while not token.cancelled and time.time() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.3)                            # 给 worker 走到取消检查点后静默退出
+    assert token.cancelled is True
+    assert calls["n"] == 1                     # 仅首个 N4 调用；英文翻译未执行
+    assert calls["n"] < 2                      # 严格少于完整跑完的次数

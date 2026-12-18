@@ -50,6 +50,7 @@ pipeline 调用形式固定为 `from trip_agent import pipeline` +
 from __future__ import annotations
 
 import json
+import inspect
 import queue
 import re
 import subprocess
@@ -65,6 +66,7 @@ from pydantic import BaseModel
 
 from trip_agent import chat as chat_mod
 from trip_agent import pipeline
+from trip_agent.cancel import CancelToken, PipelineCancelled
 from trip_agent.kb import KB, LAYER_CURATED, LAYER_FACT
 from trip_agent.recommend import recommend_destinations
 from trip_agent.requirement import RequirementState
@@ -164,6 +166,18 @@ def _default_kb(kb_path: Path) -> KB:
     return KB(kb_path)
 
 
+def _accepts_cancel(fn) -> bool:
+    """run_pipeline 是否接受 cancel 关键字参数。
+
+    规划 worker 需把 CancelToken 传给 run_pipeline；但既有测试以 6 参签名替身
+    monkeypatch run_pipeline（不含 cancel）。仅在真实接受时传参，兼容既有替身。
+    """
+    try:
+        return "cancel" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):  # 无法取签名（内建等）→ 保守视为不接受
+        return False
+
+
 def _state_event(state: RequirementState, sid: str) -> str:
     """state 事件帧：九字段 requirement + 缺失清单 + session_id。"""
     return _sse("state", {
@@ -214,6 +228,9 @@ def create_app(db_path: Path, runs_dir: Path,
     application.state.db_path = db_path
     application.state.runs_dir = runs_dir
     application.state.kb_path = kb_path
+    # 取消令牌观测点（Task 2）：每规划任务 sid → CancelToken，供测试断言断开后
+    # 后台线程确实被取消；覆盖写入即可，不影响任何路由的对外行为。
+    application.state.active_tokens: dict[str, CancelToken] = {}
 
     def _plan_events(sid: str, state: RequirementState):
         """规划 SSE 生成器：后台线程跑 run_pipeline，queue.Queue 桥接事件。
@@ -228,6 +245,8 @@ def create_app(db_path: Path, runs_dir: Path,
         workdir = runs_dir / f"plan-{sid[:8]}"
         executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
         llm = chat_mod._default_llm()
+        token = CancelToken()
+        application.state.active_tokens[sid] = token  # 观测点：断开后可断言已取消
 
         def _bridge(node: str, message: str) -> None:
             q.put(("progress", (node, message)))
@@ -235,7 +254,7 @@ def create_app(db_path: Path, runs_dir: Path,
         def _worker() -> None:
             try:
                 req = state.to_request()
-                result = pipeline.run_pipeline(
+                kwargs = dict(
                     req=req,
                     kb=_default_kb(kb_path),
                     tools=_default_tools(),
@@ -243,7 +262,14 @@ def create_app(db_path: Path, runs_dir: Path,
                     workdir=workdir,
                     events=_bridge,
                 )
+                if _accepts_cancel(pipeline.run_pipeline):
+                    kwargs["cancel"] = token  # 断开 → 管线在检查点抛 PipelineCancelled
+                result = pipeline.run_pipeline(**kwargs)
                 q.put(("result", result))
+            except PipelineCancelled:
+                # 客户端已断开：静默收尾，不再向队列（已断开的连接）推任何事件。
+                # 必须置于 except Exception 之前，否则取消会被误当错误事件推送。
+                return
             except Exception as exc:  # ItineraryError/LLMError/RuntimeError 等 → error 收尾不悬挂
                 q.put(("error", exc))
 
@@ -283,6 +309,9 @@ def create_app(db_path: Path, runs_dir: Path,
                                          "usage": dict(llm.total_usage)})
                     return
             finally:
+                # 客户端断开（生成器被关闭）或正常结束都会执行：置位取消令牌，
+                # 令仍在后台跑的 worker 在下一个检查点提前退出，不再烧 token。
+                token.cancel()
                 executor.shutdown(wait=False)
 
         return _gen()

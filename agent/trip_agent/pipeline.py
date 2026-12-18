@@ -23,6 +23,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Callable
 
+from .cancel import CancelToken, PipelineCancelled
 from .collect import collect
 from .distill import DigestCard, distill
 from .kb import KB
@@ -57,14 +58,25 @@ class PipelineResult:
 
 
 def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
-                 workdir: Path, events: EventFn) -> PipelineResult:
-    """N3→N4→N5 全管线：采集 → 精选 → 编排 → 渲染 → 验收。"""
+                 workdir: Path, events: EventFn,
+                 cancel: CancelToken | None = None) -> PipelineResult:
+    """N3→N4→N5 全管线：采集 → 精选 → 编排 → 渲染 → 验收。
+
+    cancel（可选，Task 2）：传入 CancelToken 时在若干检查点协作式取消——已取消
+    则抛 PipelineCancelled（api 规划 worker 捕获后静默收尾，且不落地最终产物）。
+    缺省 None 时与旧版逐字一致（零取消检查点开销、产物照常产出）。
+    """
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
+
+    if cancel is not None:                       # ① 进入 collect 前
+        cancel.raise_if_cancelled()
 
     bundle = collect(req, kb, tools, workdir, events)  # n3 事件由 collect 发
 
     events("n4", "精选与编排开始")
+    if cancel is not None:                       # ② collect 之后（N4 LLM 编排前）
+        cancel.raise_if_cancelled()
     digest = distill(bundle, req)
     insights = kb.rules_for(req.destination)  # 偏好规则：全局 + 目的地（M2b-1）
     trip_data = build_itinerary(req, digest, llm, insights=insights)
@@ -73,18 +85,43 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
         raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")
     events("n4", "行程编排完成")
 
+    if cancel is not None:                       # ③ build_itinerary 之后（N5 前）
+        cancel.raise_if_cancelled()
+
     events("n5", "渲染与验收开始")
-    html_path = render_html(trip_data, workdir / "plan.html")  # 原地 normalize
+    # 产物保护：先写 .tmp 临时名，取消检查通过后再 rename 正式名——取消发生时
+    # workdir 内既无 plan.html/plan.md/tripData.json 正式产物，也无 .tmp 残留。
+    html_path = workdir / "plan.html"
     md_path = workdir / "plan.md"
-    md_path.write_text(render_markdown(trip_data), encoding="utf-8")
-    (workdir / "tripData.json").write_text(
-        json.dumps(trip_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    json_path = workdir / "tripData.json"
+    html_tmp = workdir / "plan.html.tmp"
+    md_tmp = workdir / "plan.md.tmp"
+    json_tmp = workdir / "tripData.json.tmp"
+    tmp_paths = (html_tmp, md_tmp, json_tmp)
+    render_html(trip_data, html_tmp)  # 原地 normalize
+    md_tmp.write_text(render_markdown(trip_data), encoding="utf-8")
+    json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+
+    if cancel is not None:                       # ④ 渲染产物落盘（rename）前
+        try:
+            cancel.raise_if_cancelled()
+        except PipelineCancelled:
+            for path in tmp_paths:               # 清理临时文件，绝不落地半成品
+                path.unlink(missing_ok=True)
+            raise
+
+    html_tmp.replace(html_path)
+    md_tmp.replace(md_path)
+    json_tmp.replace(json_path)
     report = verify_page(html_path, trip_data)
 
     # 英文版子步骤：翻译 → 双渲染（plan-en.html + plan-en.md）。失败降级跳过
     # （TranslateError/LLMError/LLMParseError），绝不阻塞中文主产物。
     en_html_path: Path | None = None
     en_md_path: Path | None = None
+    if cancel is not None:                       # ⑤ 英文版子步骤前
+        cancel.raise_if_cancelled()
     events("n5", "生成英文版…")
     try:
         en_data = translate_tripdata(trip_data, llm)

@@ -200,3 +200,68 @@ def test_pipeline_injects_kb_rules_into_prompt(tmp_path):
     llm._chat = _chat
     run_pipeline(REQ, kb, FT(), llm, tmp_path, lambda n, m: None)
     assert any("全家不吃辣（来源：全局）" in u for u in seen)
+
+
+# ---- M2b Task 2：协作式取消（SSE 断开即停，消灭孤儿管线） ----
+
+import pytest
+from trip_agent.cancel import CancelToken, PipelineCancelled
+
+
+def test_pipeline_cancel_before_n4_stops_llm(tmp_path):
+    """取消发生在 N3 之后（n4 事件触发）→ N4 编排的 LLM 零调用（实测 0）。"""
+    token = CancelToken()
+    events: list = []
+    llm = LLM(api_key="test")
+    calls = {"n": 0}
+
+    def _chat(s, u, m):                 # 任何 LLM 调用都被计数（本场景应为 0）
+        calls["n"] += 1
+        return FIXTURE.read_text(encoding="utf-8")
+
+    llm._chat = _chat
+
+    def _ev(node, message):
+        events.append((node, message))
+        if node == "n4":                # 已进入 N4 节点事件后取消
+            token.cancel()
+
+    with pytest.raises(PipelineCancelled):
+        run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                     _ev, cancel=token)
+    assert token.cancelled
+    assert calls["n"] == 0              # N4 编排 LLM 调用次数 = 0
+    assert any(n == "n4" for n, _ in events)
+
+
+def test_pipeline_cancel_no_artifacts(tmp_path):
+    """取消发生在 N5 渲染阶段（临时名已写盘）→ workdir 既无 plan.html/
+    plan.md/tripData.json 正式产物，也无 .tmp 残留（取消检查未过即清理抛出）。"""
+    token = CancelToken()
+
+    def _ev(node, message):
+        if node == "n5" and message == "渲染与验收开始":
+            token.cancel()
+
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: FIXTURE.read_text(encoding="utf-8")
+    with pytest.raises(PipelineCancelled):
+        run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                     _ev, cancel=token)
+    assert token.cancelled
+    for name in ("plan.html", "plan.md", "tripData.json"):
+        assert not (tmp_path / name).exists()
+    assert list(tmp_path.glob("*.tmp")) == []   # 无 .tmp 残留
+
+
+def test_pipeline_cancel_none_unchanged(tmp_path):
+    """cancel=None（旧调用形态）→ 正常产出全部正式产物，无 .tmp 残留。"""
+    llm = LLM(api_key="test")
+    _counting_llm(llm)
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: None)
+    assert result.html_path == tmp_path / "plan.html"
+    assert result.md_path == tmp_path / "plan.md"
+    assert result.html_path.exists() and result.md_path.exists()
+    assert (tmp_path / "tripData.json").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
