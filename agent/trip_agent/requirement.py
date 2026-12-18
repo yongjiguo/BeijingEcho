@@ -44,7 +44,7 @@ class RequirementState:
             missing.append("origin")
         if not self.start_date:
             missing.append("start_date")
-        if self.days is None:
+        if self.days is None or self.days <= 0:
             missing.append("days")
         if not self.adults or self.adults <= 0:
             missing.append("party")

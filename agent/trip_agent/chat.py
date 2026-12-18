@@ -1,0 +1,104 @@
+"""trip_agent.chat — N1 对话节点：多轮旅行要素收集。
+
+chat_turn 固定顺序组装 user prompt（首行日期锚点"今天：YYYY-MM-DD（星期X）"
+作相对日期推算基准 → state.summary() 需求摘要 → 最近 6 条 history（旧→新）
+→ 本轮用户消息 → JSON 输出格式要求）→ llm.complete_json(N1_SYSTEM, prompt)
+→ 返回 ChatTurnResult。
+
+职责边界：chat_turn **不应用 patch**——状态写入一律由服务层经
+RequirementState.apply_patch 完成（单一写入口）；也 **不采信 LLM 的"齐了"**
+——ready 以状态机 is_ready() 为准。candidates_needed = destination 仍缺失
+且 LLM 判定 destination_vague（用户意向非具体城市/地区，如"暖和的地方"）
+→ 上层据此触发 N2 目的地候选推荐。
+
+LLMParseError / LLMError 兜底：返回固定口语化 reply + 空 patch +
+candidates_needed=False，不向上抛出。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+from .llm import LLM, LLMError, LLMParseError
+from .requirement import RequirementState
+
+N1_SYSTEM = (
+    "你是旅行规划要素收集助手，通过多轮友好口语化的对话，帮用户把旅行需求聊清楚。\n"
+    "七要素清单（引导示例）：\n"
+    "1. 出发地（如：成都）；2. 出发日期（具体到日，如 2026-12-27）；"
+    "3. 行程天数（如：5 天）；4. 同行人（成人/儿童/老人人数，如：两大一小）；"
+    "5. 目的地（具体城市/地区，如：三亚）；6. 预算（总预算，元，如：8000）；"
+    "7. 偏好（如：海岛、美食、亲子、历史古迹）。\n"
+    "相对日期推算：以用户消息上方首行\"今天：…（星期X）\"为唯一时间基准，"
+    "把相对表述换算为具体 YYYY-MM-DD：\"下周六\"→即将到来的下个周六的日期；"
+    "\"12月下旬\"→就近合理日（如 12-20）；\"月底\"→当月最后一天。"
+    "禁止凭训练数据里的时间观念猜日期。\n"
+    "追问策略：每轮最多追问 2-3 个缺失要素，友好口语化，一次问清；"
+    "\"当前需求状态\"里已确认的要素不要重复问；用户更正时以最新说法为准。\n"
+    "patch 规则：只包含本轮新确认或修正的要素键（origin/destination/start_date/"
+    "days/adults/children/elders/budget/preferences），已确认过的要素不要重复输出。\n"
+    "destination_vague 判定：本轮用户表达的目的地意向不是具体城市/地区名"
+    "（例如\"暖和的地方\"\"小众一些\"\"随便哪里都行\"）时为 true；"
+    "给出了具体城市/地区名则为 false。\n"
+    "任何时候只输出一个 JSON 对象，不要输出任何其它文字："
+    '{"reply": "给用户的回复", "patch": {...}, "destination_vague": false}'
+)
+
+FALLBACK_REPLY = "我走神了，再说一遍好吗？"
+CHAT_MAX_TOKENS = 8000
+HISTORY_MAX_TURNS = 6
+WEEKDAY_CN = ["一", "二", "三", "四", "五", "六", "日"]
+
+
+@dataclass
+class ChatTurnResult:
+    """一轮 N1 对话产物（Task 5 服务层消费）：reply 展示、patch 待服务层应用、
+    candidates_needed 触发 N2 候选推荐。"""
+
+    reply: str
+    patch: dict
+    candidates_needed: bool
+
+
+def build_user_prompt(state: RequirementState, history: list[dict],
+                      user_message: str) -> str:
+    """固定顺序组装 user prompt：日期锚点 → 状态摘要 → 最近 6 条 history（旧→新）
+    → 本轮消息 → 输出格式要求。"""
+    today = date.today()
+    lines = [
+        f"今天：{today.isoformat()}（星期{WEEKDAY_CN[today.weekday()]}）",
+        f"当前需求状态：{state.summary()}",
+        "最近对话：",
+    ]
+    for msg in list(history)[-HISTORY_MAX_TURNS:]:
+        speaker = "用户" if msg.get("role") == "user" else "助手"
+        lines.append(f"{speaker}：{msg.get('content', '')}")
+    lines.append(f"用户：{user_message}")
+    lines.append('输出格式：只输出 JSON {"reply": "...", "patch": {...}, "destination_vague": bool}')
+    return "\n".join(lines)
+
+
+def chat_turn(state: RequirementState, history: list[dict],
+              user_message: str, llm: LLM) -> ChatTurnResult:
+    """N1 单轮：组装 prompt → LLM 抽取 → 返回结果。
+
+    不应用 patch（服务层经 apply_patch 单一写入口）、不抛 LLM 异常
+    （LLMParseError/LLMError 兜底为固定 reply + 空 patch）。
+    """
+    prompt = build_user_prompt(state, history, user_message)
+    try:
+        data = llm.complete_json(N1_SYSTEM, prompt, max_tokens=CHAT_MAX_TOKENS)
+        if not isinstance(data, dict):
+            data = {}
+        patch = data.get("patch")
+        return ChatTurnResult(
+            reply=str(data.get("reply") or ""),
+            patch=dict(patch) if isinstance(patch, dict) else {},
+            candidates_needed=(
+                "destination" in state.missing_core()
+                and bool(data.get("destination_vague"))
+            ),
+        )
+    except (LLMParseError, LLMError):
+        return ChatTurnResult(reply=FALLBACK_REPLY, patch={}, candidates_needed=False)

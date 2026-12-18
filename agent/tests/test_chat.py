@@ -1,0 +1,46 @@
+# agent/tests/test_chat.py
+from trip_agent.chat import chat_turn, ChatTurnResult
+from trip_agent.requirement import RequirementState
+from trip_agent.llm import LLM
+
+def LLM_with(fake_responses):
+    import json as _json
+    llm = LLM(api_key="test")
+    seq = iter(fake_responses)
+    llm._chat = lambda s, u, mt: next(seq)
+    return llm
+
+def test_multi_element_single_turn():  # Review Focus #1
+    llm = LLM_with(['{"reply": "好的，确认一下：12月27日成都出发，两大一小去三亚5天，对吗？", "patch": {"origin": "成都", "destination": "三亚", "days": 5, "adults": 2, "children": 1, "start_date": "2026-12-27"}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "下周六带爸妈和娃从成都去三亚玩5天", llm)
+    assert r.reply and isinstance(r.patch, dict)
+    # patch 未应用前 state 不变，应用后 ready 由控制器负责
+    state.apply_patch(r.patch)
+    assert state.is_ready() and not r.candidates_needed
+
+def test_destination_vague_triggers_candidates():  # "暖和的地方"
+    llm = LLM_with(['{"reply": "想去暖和的地方，我给你几个候选！", "patch": {"origin": "成都", "days": 5, "adults": 2, "start_date": "2026-12-26"}, "destination_vague": true}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "12月下旬从成都出发，两口子去暖和的地方玩5天", llm)
+    assert r.candidates_needed is True
+    state.apply_patch(r.patch)
+    assert state.missing_core() == ["destination"]
+
+def test_ready_validity_guard():  # Review Focus #2：LLM 谎报 ready
+    llm = LLM_with(['{"reply": "齐了！", "patch": {"origin": "成都"}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "成都", llm)
+    assert state.missing_core() != []  # 控制器以状态机判定为准
+
+def test_prompt_carries_history_and_state(monkeypatch):
+    captured = {}
+    llm = LLM(api_key="test")
+    def fake_chat(system, user, mt):
+        captured["user"] = user
+        return '{"reply": "ok", "patch": {}, "destination_vague": false}'
+    llm._chat = fake_chat
+    state = RequirementState(origin="成都")
+    chat_turn(state, [{"role": "user", "content": "你好"}, {"role": "assistant", "content": "你好呀"}], "去北京", llm)
+    assert "成都" in captured["user"] and "去北京" in captured["user"]
+    assert "今天" in captured["user"]  # D1：日期锚点必须注入，否则相对日期无法解析

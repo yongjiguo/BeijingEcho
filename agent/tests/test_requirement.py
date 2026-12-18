@@ -12,7 +12,15 @@ def test_patch_extraction_and_merge():
                    "elders": 2, "start_date": "2026-12-26", "preferences": ["历史古迹", "历史古迹"], "junk": "x"})
     assert s.is_ready()
     assert s.days == 5 and s.adults == 2 and s.preferences == ["历史古迹"]
-    assert "junk" not in str(s.summary()).lower() or True  # junk 被忽略
+    assert "junk" not in str(s.summary()).lower()  # junk 被忽略
+
+def test_non_positive_days_is_missing():
+    # 审查裁决：days<=0 视为未填，否则 collect 0 天天气/plan prompt 自相矛盾
+    for bad in (0, -2):
+        s = RequirementState(origin="成都", destination="三亚",
+                             start_date="2026-12-26", days=bad, adults=2)
+        assert "days" in s.missing_core()
+        assert not s.is_ready()
 
 def test_partial_ready_needs_destination():
     s = RequirementState(origin="成都", start_date="2026-12-26", days=3, adults=2)
