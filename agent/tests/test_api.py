@@ -759,3 +759,101 @@ def test_plan_lock_released_after_finish(monkeypatch, tmp_path):
     k2 = [ev for ev, _ in _parse_sse(r2.text)]
     assert "progress" in k2 and "result" in k2         # 锁已释放 → 再次进管线
     assert calls["n"] == 2
+
+
+# ---- 修复轮：锁粒度对齐共享资源 + 抢锁后构造异常兜底释放 ----
+
+def test_plan_lock_keyed_by_workdir_prefix(monkeypatch, tmp_path):
+    """修复轮 P3-1：锁键须与实际共享资源 workdir = plan-{sid[:8]} 同粒度。
+
+    两个**不同但前 8 位相同**的 sid 并发触发 /api/plan → 恰好一个进管线
+    （progress+result），另一个收到含"已有规划"的 error。若锁仍按完整 sid 建键，
+    二者各持各的锁、同时进管线并发写同一 plan-{sid[:8]} 目录 → 竞态未消除。
+    沿用既有真并发手法：TestClient 非 with 上下文 + 阻塞栅栏。
+    """
+    import threading
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    from trip_agent.requirement import RequirementState
+
+    entered = threading.Event()   # sid_a 的 worker 已进管线（此时锁已被持有）
+    release = threading.Event()   # 放行 sid_a 的 worker 收尾
+
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        entered.set()
+        assert release.wait(timeout=5)   # 停住，打开请求重叠窗口
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid_a, sid_b = "abcdefghAAAA", "abcdefghBBBB"   # 不同 sid，前 8 位相同
+    ready = dict(origin="成都", destination="北京",
+                 start_date="2026-12-26", days=2, adults=2)
+    app.state.store.save_state(sid_a, RequirementState(**ready))
+    app.state.store.save_state(sid_b, RequirementState(**ready))
+
+    client = TestClient(app)   # 不用 with：每次请求独立 portal → 跨线程真并发
+
+    first = {}
+
+    def run_first():
+        first["resp"] = client.post("/api/plan", json={"session_id": sid_a})
+
+    t = threading.Thread(target=run_first)
+    t.start()
+    try:
+        assert entered.wait(timeout=5)   # A 已进管线并持锁：重叠窗口已打开
+        second = client.post("/api/plan", json={"session_id": sid_b})   # 主线程发 B
+        assert second.status_code == 200
+        ev_b = _parse_sse(second.text)
+        assert [ev for ev, _ in ev_b] == ["error"]   # B 被拒，未启动 worker
+        assert "已有规划" in ev_b[0][1]["message"]
+    finally:
+        release.set()   # 无论如何放行 A，避免线程悬挂
+    t.join(timeout=5)
+    assert not t.is_alive()
+    ev_a = _parse_sse(first["resp"].text)
+    kinds_a = [ev for ev, _ in ev_a]
+    assert "progress" in kinds_a and "result" in kinds_a and "error" not in kinds_a
+
+
+def test_plan_lock_released_when_construction_fails(monkeypatch, tmp_path):
+    """修复轮 P3-2：抢锁成功后、返回生成器前的构造阶段抛异常须释放锁。
+
+    令 _default_llm 首次构造即抛异常 → 该请求失败；若锁未被释放，下一次同 sid
+    请求会被误拒（只收 error）；修复后应能正常进管线（progress+result）。"""
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod
+    import trip_agent.pipeline as pipe_mod
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline",
+                        lambda req, kb, tools, llm, workdir, events:
+                        SimpleNamespace(trip_data={"title": "北京行"}))
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)
+
+    calls = {"n": 0}
+
+    def flaky_llm():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("llm 构造失败")   # 抢锁成功后、产出生成器前炸
+        return SimpleNamespace(total_usage={})
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(flaky_llm))
+
+    try:
+        client.post("/api/plan", json={"session_id": sid})   # 构造阶段抛异常
+    except RuntimeError:
+        pass
+
+    r2 = client.post("/api/plan", json={"session_id": sid})
+    kinds = [ev for ev, _ in _parse_sse(r2.text)]
+    assert "progress" in kinds and "result" in kinds and "error" not in kinds
+    assert calls["n"] == 2   # 第二次确实重新执行了构造（锁已释放 → 重新进管线）

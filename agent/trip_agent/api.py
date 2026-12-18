@@ -110,19 +110,30 @@ _PLAN_LOCKS: dict[str, threading.Lock] = {}
 _PLAN_LOCKS_GUARD = threading.Lock()
 
 
+def _plan_lock_key(sid: str) -> str:
+    """锁键 = 实际共享资源粒度：workdir = runs_dir / f"plan-{sid[:8]}"。
+
+    修复轮 P3-1：原先按**完整 sid** 建键，但真正的共享资源只取前 8 位——两个
+    不同 sid 只要前 8 位相同（客户端可自传 sid）就会各持各的锁、并发写同一
+    plan-{sid[:8]} 目录，竞态未被覆盖。统一取 sid[:8] 与 workdir 同粒度。
+    """
+    return sid[:8]
+
+
 def _acquire_plan_lock(sid: str) -> bool:
     """非阻塞取得该 sid 的规划锁；已有规划在跑则返回 False（不阻塞、不排队）。"""
+    key = _plan_lock_key(sid)
     with _PLAN_LOCKS_GUARD:
-        lock = _PLAN_LOCKS.get(sid)
+        lock = _PLAN_LOCKS.get(key)
         if lock is None:
             lock = threading.Lock()
-            _PLAN_LOCKS[sid] = lock
+            _PLAN_LOCKS[key] = lock
     return lock.acquire(blocking=False)
 
 
 def _release_plan_lock(sid: str) -> None:
     """释放该 sid 的规划锁（条目保留：删除会与并发的取/建有竞态）。"""
-    lock = _PLAN_LOCKS.get(sid)
+    lock = _PLAN_LOCKS.get(_plan_lock_key(sid))
     if lock is not None:
         lock.release()
 
@@ -275,13 +286,9 @@ def create_app(db_path: Path, runs_dir: Path,
             def _rejected():
                 yield _sse("error", {"message": PLAN_BUSY_MESSAGE})
             return _rejected()
-        q: queue.Queue = queue.Queue()
-        workdir = runs_dir / f"plan-{sid[:8]}"
-        executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
-        llm = chat_mod._default_llm()
-        token = CancelToken()
-        application.state.active_tokens[sid] = token  # 观测点：断开后可断言已取消
-
+        # 修复轮 P3-2：抢锁成功→返回生成器之间的构造/装配阶段若抛异常（queue /
+        # ThreadPoolExecutor / _default_llm 构造或 submit 失败），必须释放锁后
+        # 重新抛出，否则该 sid 的锁被永久占用、后续同会话规划全被误拒。
         def _bridge(node: str, message: str) -> None:
             q.put(("progress", (node, message)))
 
@@ -307,7 +314,17 @@ def create_app(db_path: Path, runs_dir: Path,
             except Exception as exc:  # ItineraryError/LLMError/RuntimeError 等 → error 收尾不悬挂
                 q.put(("error", exc))
 
-        executor.submit(_worker)
+        try:
+            q: queue.Queue = queue.Queue()
+            workdir = runs_dir / f"plan-{sid[:8]}"
+            executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
+            llm = chat_mod._default_llm()
+            token = CancelToken()
+            application.state.active_tokens[sid] = token  # 观测点：断开后可断言已取消
+            executor.submit(_worker)
+        except BaseException:
+            _release_plan_lock(sid)
+            raise
 
         def _gen():
             try:
