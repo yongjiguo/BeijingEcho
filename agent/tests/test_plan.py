@@ -357,3 +357,22 @@ def test_build_itinerary_insights_none_unchanged(monkeypatch):
     llm._chat = lambda s, u, mt: (seen.append(u), FIXTURE.read_text(encoding="utf-8"))[1]
     build_itinerary(REQ, DIGEST, llm)
     assert "旅行偏好规则" not in seen[0]
+
+
+# ---- M2b Task 4：逐日温度贯通到 LLM prompt ----
+
+def test_orchestration_prompt_contains_daily_temps():
+    """采集侧逐日温度须出现在发给 LLM 的 user prompt 中（否则 LLM 无据填 days[].weather）。"""
+    from trip_agent.plan import _base_user_prompt
+    from trip_agent.distill import distill
+    from trip_agent.collect import ResearchBundle
+    weather = [{"condition": "晴", "high": 3, "low": -5},
+               {"condition": "多云", "high": 5, "low": -2}]
+    bundle = ResearchBundle(flights=[], hotels=[], pois=[], poi_facts={},
+                            xhs_notes=[], weather=weather, reliability={})
+    card = distill(bundle, REQ)
+    prompt = _base_user_prompt(REQ, card)
+    assert "3/-5℃" in prompt     # 逐日温度片段（high/low）进入 user prompt
+    assert "5/-2℃" in prompt
+    # 结构约束要求 days[].weather 携带摄氏整数 high/low
+    assert "high" in ORCHESTRATION_SYSTEM and "low" in ORCHESTRATION_SYSTEM

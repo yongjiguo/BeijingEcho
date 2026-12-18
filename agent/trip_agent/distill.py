@@ -44,7 +44,11 @@ _DIM_FOR_STEP = {
 
 @dataclass
 class DigestCard:
-    """N4 精选卡（Task 7 prompt 组装消费）。reliability 逐维度可靠度标注随卡透传。"""
+    """N4 精选卡（Task 7 prompt 组装消费）。reliability 逐维度可靠度标注随卡透传。
+
+    weather_daily：逐日数值温度 [{"day", "condition", "high", "low"}]——数值随卡透传，
+    供 prompt 逐日温度行与渲染侧 normalize 回填消费。
+    """
 
     weather_summary: str
     flight_options: list[dict]
@@ -52,6 +56,7 @@ class DigestCard:
     poi_cards: list[dict]
     meal_candidates: list[dict]
     xhs_takeaways: list[str]
+    weather_daily: list[dict] = field(default_factory=list)
     reliability: dict[str, str] = field(default_factory=dict)
 
 
@@ -69,6 +74,17 @@ def _weather_summary(weather: list[dict]) -> str:
         rng = f"{day.get('low')}~{day.get('high')}℃"
         parts.append(" ".join(x for x in (f"D{i}", cond, rng) if x))
     return "；".join(parts) if parts else WEATHER_EMPTY
+
+
+def _weather_daily(weather: list[dict]) -> list[dict]:
+    """逐日温度结构化：[{"day": i, "condition", "high", "low"}]（沿用采集侧原始数值，不字符串化）。"""
+    out: list[dict] = []
+    for i, day in enumerate(weather, 1):
+        if not isinstance(day, dict):
+            continue
+        out.append({"day": i, "condition": str(day.get("condition") or ""),
+                    "high": day.get("high"), "low": day.get("low")})
+    return out
 
 
 def _hotel_cards(hotels: list[dict]) -> list[dict]:
@@ -174,6 +190,7 @@ def distill(bundle: ResearchBundle, req: TripRequest,
             poi_cards=poi_cards,
             meal_candidates=meals,
             xhs_takeaways=takeaways[:n_xhs],  # 未截断原文参与预算估算
+            weather_daily=_weather_daily(bundle.weather),
             reliability=reliability,
         )
         if _estimate_tokens(render_digest_text(card)) <= token_budget:
@@ -202,6 +219,10 @@ def render_digest_text(digest: DigestCard) -> str:
     lines: list[str] = []
     if digest.weather_summary:
         lines.append(f"{_section_title(_DIGEST_STEPS[0], digest.reliability)} {digest.weather_summary}")
+    if digest.weather_daily:
+        lines.append("逐日温度：" + "；".join(
+            f"D{d.get('day')} {d.get('condition')} {d.get('high')}/{d.get('low')}℃"
+            for d in digest.weather_daily))
     if digest.flight_options:
         lines.append(_section_title(_DIGEST_STEPS[1], digest.reliability))
         for f in digest.flight_options:

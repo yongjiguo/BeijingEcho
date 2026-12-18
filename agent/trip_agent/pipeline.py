@@ -98,7 +98,7 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     md_tmp = workdir / "plan.md.tmp"
     json_tmp = workdir / "tripData.json.tmp"
     tmp_paths = (html_tmp, md_tmp, json_tmp)
-    render_html(trip_data, html_tmp)  # 原地 normalize
+    render_html(trip_data, html_tmp, weather_daily=digest.weather_daily)  # 原地 normalize（逐日温度回填）
     md_tmp.write_text(render_markdown(trip_data), encoding="utf-8")
     json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
                         encoding="utf-8")
@@ -125,7 +125,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     events("n5", "生成英文版…")
     try:
         en_data = translate_tripdata(trip_data, llm)
-        en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en")
+        en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en",
+                                   weather_daily=digest.weather_daily)
         en_md_path = workdir / "plan-en.md"
         en_md_path.write_text(render_markdown(en_data, lang="en"), encoding="utf-8")
     except (TranslateError, LLMError, LLMParseError):

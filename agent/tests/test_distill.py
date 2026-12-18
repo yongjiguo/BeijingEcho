@@ -133,3 +133,17 @@ def test_render_digest_text_reliability_annotations():
 def test_render_digest_text_without_reliability_keeps_plain_titles():
     text = render_digest_text(distill(bundle_full(), REQ))
     assert "可靠度" not in text  # 无标注数据 → 标题保持原样（向后兼容）
+
+# ---- M2b Task 4：逐日温度结构化透传（形态对齐，供 normalize 回填消费） ----
+
+def test_digest_has_weather_daily():
+    weather = [{"condition": "晴", "high": 3, "low": -5},
+               {"condition": "多云", "high": 5, "low": -2}]
+    card = distill(bundle_full(weather=weather), REQ)
+    assert card.weather_daily == [
+        {"day": 1, "condition": "晴", "high": 3, "low": -5},
+        {"day": 2, "condition": "多云", "high": 5, "low": -2},
+    ]
+    # 数值沿用采集侧原始整数，禁止字符串化
+    assert all(isinstance(d["high"], int) and isinstance(d["low"], int)
+               for d in card.weather_daily)

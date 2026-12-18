@@ -436,6 +436,7 @@ const SVG = {
 };
 
 const weatherIcons = { sunny: SVG.sun, cloudy: SVG.cloud, rainy: SVG.rain, stormy: SVG.storm, snowy: SVG.snow, partlyCloudy: SVG.cloudSun, overcast: SVG.cloud };
+const tempNum = v => (v == null) ? '' : v;  // 温度缺失 → 空串（== null 同时覆盖 null 与缺值）
 const budgetColors = { transport: '#0EA5E9', accommodation: '#8B5CF6', food: '#F97316', tickets: '#F43F5E', other: '#64748B' };
 const budgetIcons = { transport: SVG.plane, accommodation: SVG.hotel, food: SVG.utensils, tickets: SVG.ticket, other: SVG.box };
 const budgetLabels = UI.BUDGET_LABELS;
@@ -447,7 +448,7 @@ function renderWeather(weather, days) {
     return `<div class="weather-card">
       <div class="w-date">${d.date} ${d.weekday}</div>
       <div class="w-icon" style="color:${d.weather.icon === 'sunny' ? '#F59E0B' : d.weather.icon === 'rainy' ? '#0EA5E9' : '#64748B'}">${icon}</div>
-      <div class="w-temp">${d.weather.high}° <span class="w-temp-low">/ ${d.weather.low}°</span></div>
+      <div class="w-temp">${tempNum(d.weather.high)}° <span class="w-temp-low">/ ${tempNum(d.weather.low)}°</span></div>
     </div>`;
   }).join('');
 
@@ -495,7 +496,7 @@ function renderDays(days) {
             <div class="day-meta">
               <span>${day.date} ${day.weekday}</span>
               <span style="display:inline-flex;align-items:center;gap:3px;color:${day.weather.icon === 'sunny' ? '#F59E0B' : '#64748B'}">
-                <span class="icon icon-sm">${wIcon}</span> ${day.weather.high}°/${day.weather.low}°
+                <span class="icon icon-sm">${wIcon}</span> ${tempNum(day.weather.high)}°/${tempNum(day.weather.low)}°
               </span>
             </div>
           </div>

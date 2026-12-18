@@ -60,7 +60,8 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 
 【tripData JSON 结构】
 顶层字段：title、dateRange、travelers、adults、generationDate、weather、days、hotels、budget、tips
-- days[]：date、weekday、dayLabel（从 D0 开始按序编号，到达日为 D0）、theme、weather.icon、activities[]
+- days[]：date、weekday、dayLabel（从 D0 开始按序编号，到达日为 D0）、theme、weather、activities[]
+- days[].weather：{"icon": "<图标>", "high": <int>, "low": <int>}；high/low 必须为摄氏整数，取自精选卡「逐日温度」行，不得省略或写 null
 - activities[]：time（HH:MM）、name、duration、cost、transport、note；餐点活动须含 meal{name, cuisine, perPerson, recommended, location}
 - 同一天 activities 按 time 升序排列
 

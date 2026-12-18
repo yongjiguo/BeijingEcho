@@ -80,3 +80,49 @@ def test_render_markdown_en_sections():
     assert f"**{meal['name']}** ({meal['cuisine']}) ¥{meal['perPerson']}/person" in md
     zh_md = render_markdown(data)
     assert "## Overview" not in zh_md and "## 概览" in zh_md  # 默认 zh 不受影响
+
+
+# ---- M2b Task 4：逐日温度回填 + 渲染容错（消灭 undefined°） ----
+
+def test_normalize_backfills_weather_temps():
+    """days[].weather 缺 high/low 或非数值 → 用传入的逐日温度回填；无回填源 → 删除键。"""
+    from trip_agent.assets import generate as g
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["days"][0]["weather"].pop("high")
+    data["days"][0]["weather"].pop("low")            # 完全缺失
+    data["days"][1]["weather"]["high"] = "0"         # 非数值（字符串）
+    weather_daily = [{"day": i + 1, "condition": "晴", "high": 10 + i, "low": i}
+                     for i in range(len(data["days"]))]
+    g.normalize(data, [], weather_daily)
+    assert data["days"][0]["weather"]["high"] == 10
+    assert data["days"][0]["weather"]["low"] == 0
+    assert data["days"][1]["weather"]["high"] == 11  # 字符串被数值回填覆盖
+    # 无回填源且已缺 → 删除键，绝不留 None/字符串
+    data2 = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data2["days"][0]["weather"].pop("high")
+    g.normalize(data2, [], [])
+    assert "high" not in data2["days"][0]["weather"]
+    assert set(data2["days"][0]["weather"]) == {"icon", "low"}  # 无多余键
+
+
+def test_weather_render_omits_temp_when_missing(tmp_path):
+    """缺温度 tripData 用真实 template 渲染后，页面执行 JS 的结果里 undefined 出现 0 次。"""
+    from playwright.sync_api import sync_playwright
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    for day in data["days"]:
+        day["weather"].pop("high", None)
+        day["weather"].pop("low", None)              # 逐日温度整段缺失
+    data["weather"]["avgHigh"] = None                # markdown 顶部温度缺失
+    data["weather"]["avgLow"] = None
+    out = render_html(data, tmp_path / "plan.html")
+    assert out.read_text(encoding="utf-8").count("undefined") == 0   # 源文本层兜底
+    md = render_markdown(data)
+    assert md.count("undefined") == 0 and "None" not in md           # markdown 同步容错
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        page.goto(out.resolve().as_uri())
+        page.wait_for_selector(".day-card", timeout=10_000)
+        dom = page.content()                         # 真实执行页面 JS 后的 DOM
+        browser.close()
+    assert dom.count("undefined") == 0

@@ -80,6 +80,11 @@ _LABELS = {
 }
 
 
+def _temp(v) -> object:
+    """温度值容错：数值原样返回，缺失/None/其它 → 空串（绝不渲染 None/undefined）。"""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else ""
+
+
 def _activity_line(a: dict, L: dict) -> str:
     meal = a.get("meal")
     if meal:
@@ -109,7 +114,7 @@ def render_markdown(trip_data: dict, lang: str = "zh") -> str:
     w = trip_data.get("weather") or {}
     lines += ["## %s" % L["weather"], ""]
     lines.append(L["bullet"] % (L["summary"], w.get("summary", "")))
-    lines.append(L["temp"] % (w.get("avgHigh", ""), w.get("avgLow", "")))
+    lines.append(L["temp"] % (_temp(w.get("avgHigh")), _temp(w.get("avgLow"))))
     lines.append(L["bullet"] % (L["rainfall"], w.get("rainfall", "")))
     lines.append(L["bullet"] % (L["clothing"], w.get("clothing", "")))
     lines.append(L["bullet"] % (L["tips"], w.get("tips", "")))
