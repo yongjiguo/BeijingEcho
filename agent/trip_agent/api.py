@@ -5,8 +5,10 @@
   无 session_id 先建会话 → store 取 state+recent_messages(6) → chat_turn →
   apply_patch → save_state → add_message(user+assistant) → SSE：message(reply)
   + state → N2 硬门：destination 缺失且 candidates_needed → recommend →
-  candidates 事件；state.is_ready()（destination 确定）→ message("要素齐了，
-  开始为你规划") + 自动后台起规划（同 /api/plan 逻辑桥接 progress/result/error）。
+  candidates 事件；state.is_ready() 且消息命中确认词（_is_confirm）→
+  message("要素齐了，开始为你规划") + 起规划（同 /api/plan 逻辑桥接
+  progress/result/error）；is_ready 但未确认 → message 确认等待文案，不自动
+  开工（用户实测反馈修复：防"追问可选项"与"自动开工"先后矛盾）。
   硬门以状态机 destination 缺失为准，不只依赖 candidates_needed 字段。
 - POST /api/plan {"session_id": str, "destination_choice": str|None}：
   destination_choice 非空时回填 state.destination → 后台 ThreadPoolExecutor
@@ -58,9 +60,21 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "api" / "static"
 PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
 PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
 READY_MESSAGE = "要素齐了，开始为你规划"
+# 方案 A（用户验收反馈）：要素齐但未确认时的等待文案（须含"预算未填按舒适档"说明）
+CONFIRM_WAIT_MESSAGE = ("核心要素齐了，随时可以开始规划～预算没填的话我会按舒适档安排。"
+                        "点击下方按钮或回复「开始」即可。")
 HISTORY_LIMIT = 6  # N1 滚动窗口（chat.HISTORY_MAX_TURNS 同口径）
 
+# 确认意图关键词（方案 A 裁决）：大小写不敏感子串匹配，命中即视为同意开工
+_CONFIRM_WORDS = ("开始", "规划", "好的", "确认", "可以", "行", "ok", "go", "就这么定")
+
 _SSE_HEADERS = {"Cache-Control": "no-cache"}
+
+
+def _is_confirm(text: str) -> bool:
+    """确认词判定：要素齐后须用户显式确认才起规划（防追问与自动开工矛盾）。"""
+    lowered = (text or "").lower()
+    return any(word in lowered for word in _CONFIRM_WORDS)
 
 
 class ChatBody(BaseModel):
@@ -197,10 +211,15 @@ def create_app(db_path: Path, runs_dir: Path,
                                               _default_tools())
                 yield _sse("candidates",
                            {"candidates": card.candidates, "reply": card.reply})
-            elif state.is_ready():
-                # spec 五幕：信息齐即开工，chat 流内直接后台起规划
+            elif state.is_ready() and _is_confirm(body.message):
+                # 用户显式确认 → 起规划（同 /api/plan 桥接）
                 yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})
                 yield from _plan_events(sid, state)
+            elif state.is_ready():
+                # 方案 A：要素齐但未确认 → 不自动开工，等确认（前端据 state
+                # missing=[] 显示「开始规划」按钮）
+                yield _sse("message", {"role": "assistant",
+                                       "text": CONFIRM_WAIT_MESSAGE})
 
         return StreamingResponse(_gen(), media_type="text/event-stream",
                                  headers=_SSE_HEADERS)

@@ -1,5 +1,7 @@
 # agent/tests/test_api.py
 import json
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 from trip_agent.api import create_app
 
@@ -80,7 +82,7 @@ def test_index_served(tmp_path):
 # ---- 以下为实施补充测试（brief 四条逐字之外，守住自动规划桥接与 N2 硬门生产路径） ----
 
 def test_chat_auto_plan_bridges_progress_and_result(monkeypatch, tmp_path):
-    """is_ready 且 destination 确定：chat 流内自动起规划，桥接 progress + result 并落库 plan_dir。"""
+    """is_ready 且消息含确认词：chat 流内起规划，桥接 progress + result 并落库 plan_dir。"""
     from types import SimpleNamespace
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
@@ -96,7 +98,7 @@ def test_chat_auto_plan_bridges_progress_and_result(monkeypatch, tmp_path):
         events("n3", "开始采集")
         return SimpleNamespace(trip_data={"title": "北京两日", "budget": {"total": 6000}})
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
-    r = client.post("/api/chat", json={"message": "12月26号从成都去北京玩两天，两个人"})
+    r = client.post("/api/chat", json={"message": "12月26号从成都去北京玩两天，两个人，开始吧"})
     events = _parse_sse(r.text)
     kinds = [ev for ev, _ in events]
     assert "message" in kinds and "progress" in kinds and "result" in kinds and "error" not in kinds
@@ -135,3 +137,62 @@ def test_chat_candidates_via_hard_gate(monkeypatch, tmp_path):
     assert cand["candidates"][0]["name"] == "三亚"
     assert cand["candidates"][0]["rain_days"] is not None
     assert any(ev == "state" and "destination" in data["missing"] for ev, data in events)
+
+# ---- 方案 A（用户验收反馈）：要素齐后须显式确认才起规划，防"追问与自动开工矛盾" ----
+
+def test_chat_ready_with_confirm_word_starts_plan(monkeypatch, tmp_path):
+    """is_ready + 确认词（"开始吧"）→ chat 流起规划：SSE 含 progress（READY_MESSAGE 保留）。"""
+    from types import SimpleNamespace
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        seq = iter(['{"reply": "好的", "patch": {"origin":"成都","destination":"北京","start_date":"2026-12-26","days":2,"adults":2}, "destination_vague": false}'])
+        llm._chat = lambda s,u,mt: next(seq)
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京两日", "budget": {"total": 6000}})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    r = client.post("/api/chat", json={"message": "12月26号从成都去北京玩两天，两个人，开始吧"})
+    events = _parse_sse(r.text)
+    kinds = [ev for ev, _ in events]
+    assert "progress" in kinds and "result" in kinds
+    assert any(ev == "message" and "要素齐了" in data["text"] for ev, data in events)
+
+def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
+    """is_ready + 非确认词 → 不起规划：无 progress，发确认等待文案 + state missing=[]。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    from trip_agent.requirement import RequirementState
+    sid = app.state.store.create_session()
+    app.state.store.save_state(sid, RequirementState(
+        origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        seq = iter(['{"reply": "好的，天数改为 5 天", "patch": {"days": 5}, "destination_vague": false}'])
+        llm._chat = lambda s,u,mt: next(seq)
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    def fake_run(req, kb, tools, llm, workdir, events):
+        raise AssertionError("非确认词不应起规划")
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    r = client.post("/api/chat", json={"session_id": sid, "message": "等等，改成5天"})
+    events = _parse_sse(r.text)
+    kinds = [ev for ev, _ in events]
+    assert "progress" not in kinds and "candidates" not in kinds
+    state_data = next(data for ev, data in events if ev == "state")
+    assert state_data["missing"] == []
+    assert any(ev == "message" and ("舒适档" in data["text"] or "开始" in data["text"])
+               for ev, data in events)
+
+def test_index_has_plan_confirm_button():
+    """前端：state 事件 missing=[] 显示「🚀 开始规划」按钮，点击 POST /api/plan。"""
+    html = (Path(__file__).resolve().parent.parent / "api" / "static"
+            / "index.html").read_text(encoding="utf-8")
+    assert "🚀 开始规划" in html
+    assert "missing.length === 0" in html
+    assert "/api/plan" in html

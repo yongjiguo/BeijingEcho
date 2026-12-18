@@ -157,7 +157,11 @@ function renderResult(planUrl, summary) {
 function onEvent(ev, data) {
   if (!ev) return;
   if (ev === "message") addMsg(data.role, data.text);
-  else if (ev === "state") { sessionId = data.session_id; renderState(data.requirement, data.missing); }
+  else if (ev === "state") {
+    sessionId = data.session_id;
+    renderState(data.requirement, data.missing);
+    if (data.missing && data.missing.length === 0) showPlanCta();
+  }
   else if (ev === "candidates") renderCandidates(data.candidates, data.reply);
   else if (ev === "progress") addProgress(data.node, data.message);
   else if (ev === "result") renderResult(data.plan_url, data.summary);
@@ -210,6 +214,21 @@ async function postStream(url, payload) {
   }
 }
 
+function showPlanCta() {
+  // 要素齐（missing=[]）且未自动开工：显示确认按钮（方案 A），样式复用候选卡
+  if (document.getElementById("plan-cta")) return;
+  const wrap = document.createElement("div");
+  wrap.id = "plan-cta";
+  wrap.className = "card";
+  wrap.style.alignSelf = "flex-start";
+  const btn = document.createElement("button");
+  btn.textContent = "🚀 开始规划";
+  btn.onclick = () => startPlan(null);
+  wrap.appendChild(btn);
+  main.appendChild(wrap);
+  main.scrollTop = main.scrollHeight;
+}
+
 function sendChat() {
   const text = input.value.trim();
   if (!text) return;
@@ -219,8 +238,10 @@ function sendChat() {
 }
 
 function startPlan(choice) {
-  addMsg("user", "选择目的地：" + choice);
-  postStream("/api/plan", { session_id: sessionId, destination_choice: choice });
+  if (choice) addMsg("user", "选择目的地：" + choice);
+  const payload = { session_id: sessionId };
+  if (choice) payload.destination_choice = choice;
+  postStream("/api/plan", payload);
 }
 </script>
 </body>
