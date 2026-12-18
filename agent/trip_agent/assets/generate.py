@@ -102,9 +102,11 @@ def normalize(data, warnings, weather_daily=None):
     """Make day labels and budget sums consistent. Mutates data in place.
 
     weather_daily（可选）：采集侧逐日温度 [{"high": <num>, "low": <num>}, ...]（与 days 同序）。
-    逐日温度对齐（M2b Task 4）：days[i].weather 的 high/low 非数值时用 weather_daily[i]
-    回填；回填源也缺 → 删除该键——保证传给模板/页面的键要么是数值、要么不存在，
-    绝不出现 None/字符串/undefined 触发 `undefined°`。缺省 None 时不做对齐（旧调用方零改动）。
+    逐日温度对齐（M2b Task 4）仅在显式传入该参数时执行：days[i].weather 的 high/low
+    非数值时用 weather_daily[i] 回填；回填源也缺 → 删除该键——保证传给模板/页面的键
+    要么是数值、要么不存在，绝不出现 None/字符串/undefined 触发 `undefined°`。
+    缺省 None 时不做温度对齐（旧调用方零改动，与 render/html.py 契约一致）；
+    注意：显式传入「空 list」仍视为提供了回填源 → 会执行对齐并清理非数值温度键。
     """
     for i, day in enumerate(data.get("days", [])):
         raw = str(day.get("dayLabel", "")).strip()
@@ -118,21 +120,22 @@ def normalize(data, warnings, weather_daily=None):
             warnings.append("dayLabel 归一化 %s: %r → %r" % (day.get("date", i), raw, label))
         day["dayLabel"] = label
 
-    daily = weather_daily or []
-    for i, day in enumerate(data.get("days", [])):
-        weather = day.get("weather")
-        if not isinstance(weather, dict):
-            continue
-        src = daily[i] if i < len(daily) and isinstance(daily[i], dict) else {}
-        for key in ("high", "low"):
-            cur = weather.get(key)
-            if isinstance(cur, (int, float)) and not isinstance(cur, bool):
-                continue  # 已是数值 → 原样保留
-            fill = src.get(key)
-            if isinstance(fill, (int, float)) and not isinstance(fill, bool):
-                weather[key] = int(fill)  # 用采集侧逐日温度回填
-            else:
-                weather.pop(key, None)    # 无回填源 → 删除键（绝不留 None/字符串）
+    if weather_daily is not None:                 # 缺省 None → 完全不动温度键（向后兼容）
+        for i, day in enumerate(data.get("days", [])):
+            weather = day.get("weather")
+            if not isinstance(weather, dict):
+                continue
+            src = (weather_daily[i]
+                   if i < len(weather_daily) and isinstance(weather_daily[i], dict) else {})
+            for key in ("high", "low"):
+                cur = weather.get(key)
+                if isinstance(cur, (int, float)) and not isinstance(cur, bool):
+                    continue  # 已是数值 → 原样保留
+                fill = src.get(key)
+                if isinstance(fill, (int, float)) and not isinstance(fill, bool):
+                    weather[key] = int(fill)  # 用采集侧逐日温度回填
+                else:
+                    weather.pop(key, None)    # 无回填源 → 删除键（绝不留 None/字符串）
 
     budget = data.get("budget") or {}
     cats = [(k, v) for k, v in budget.items() if isinstance(v, dict) and "items" in v]

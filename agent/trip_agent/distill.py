@@ -65,13 +65,20 @@ def _estimate_tokens(text: str) -> int:
     return len(text) // 2
 
 
+def _num(v) -> bool:
+    """数值判定：int/float 且非 bool（None/字符串/布尔均视为缺失）。"""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _weather_summary(weather: list[dict]) -> str:
     parts = []
     for i, day in enumerate(weather, 1):
         if not isinstance(day, dict):
             continue
         cond = str(day.get("condition") or "")
-        rng = f"{day.get('low')}~{day.get('high')}℃"
+        # 仅当 high/low 均为数值才拼温度区间；任一缺失 → 不输出（绝不出 None）
+        rng = (f"{day.get('low')}~{day.get('high')}℃"
+               if _num(day.get("low")) and _num(day.get("high")) else "")
         parts.append(" ".join(x for x in (f"D{i}", cond, rng) if x))
     return "；".join(parts) if parts else WEATHER_EMPTY
 
@@ -85,6 +92,15 @@ def _weather_daily(weather: list[dict]) -> list[dict]:
         out.append({"day": i, "condition": str(day.get("condition") or ""),
                     "high": day.get("high"), "low": day.get("low")})
     return out
+
+
+def _daily_temp(d: dict) -> str:
+    """单日温度片段：high/low 均为数值 → 'D1 晴 3/-5℃'；任一缺失 → 仅 'D1 晴'（绝不出 None）。"""
+    cond = str(d.get("condition") or "")
+    if _num(d.get("high")) and _num(d.get("low")):
+        return " ".join(x for x in (f"D{d.get('day')}", cond,
+                                    f"{d.get('high')}/{d.get('low')}℃") if x)
+    return " ".join(x for x in (f"D{d.get('day')}", cond) if x)
 
 
 def _hotel_cards(hotels: list[dict]) -> list[dict]:
@@ -220,9 +236,7 @@ def render_digest_text(digest: DigestCard) -> str:
     if digest.weather_summary:
         lines.append(f"{_section_title(_DIGEST_STEPS[0], digest.reliability)} {digest.weather_summary}")
     if digest.weather_daily:
-        lines.append("逐日温度：" + "；".join(
-            f"D{d.get('day')} {d.get('condition')} {d.get('high')}/{d.get('low')}℃"
-            for d in digest.weather_daily))
+        lines.append("逐日温度：" + "；".join(_daily_temp(d) for d in digest.weather_daily))
     if digest.flight_options:
         lines.append(_section_title(_DIGEST_STEPS[1], digest.reliability))
         for f in digest.flight_options:

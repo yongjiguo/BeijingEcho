@@ -105,6 +105,17 @@ def test_normalize_backfills_weather_temps():
     assert set(data2["days"][0]["weather"]) == {"icon", "low"}  # 无多余键
 
 
+def test_normalize_default_path_leaves_temps_untouched():
+    """文档-实现一致：weather_daily 缺省(None) 时不做任何温度对齐（旧调用方零改动）。"""
+    from trip_agent.assets import generate as g
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["days"][0]["weather"]["high"] = None     # 非数值（None）
+    data["days"][0]["weather"]["low"] = "3"       # 非数值（字符串）
+    g.normalize(data, [])                          # 缺省 weather_daily → 默认路径
+    assert data["days"][0]["weather"]["high"] is None   # 原样保留，未被清理
+    assert data["days"][0]["weather"]["low"] == "3"
+
+
 def test_weather_render_omits_temp_when_missing(tmp_path):
     """缺温度 tripData 用真实 template 渲染后，页面执行 JS 的结果里 undefined 出现 0 次。"""
     from playwright.sync_api import sync_playwright

@@ -147,3 +147,19 @@ def test_digest_has_weather_daily():
     # 数值沿用采集侧原始整数，禁止字符串化
     assert all(isinstance(d["high"], int) and isinstance(d["low"], int)
                for d in card.weather_daily)
+
+
+# ---- 修复轮：采集侧缺 high/low 时，prompt 文本绝不得出现 None ----
+
+def test_missing_daily_temps_omit_none():
+    """缺 high/low（None 或键整体缺失）→ 逐日温度行与天气摘要均不出现 None。"""
+    weather = [{"condition": "晴", "high": 3, "low": -5},       # 完整
+               {"condition": "多云", "high": None, "low": None},  # 显式 None
+               {"condition": "小雨"}]                              # 键整体缺失
+    card = distill(bundle_full(weather=weather), REQ)
+    text = render_digest_text(card)
+    assert "None" not in text
+    assert "None" not in card.weather_summary
+    assert "D1 晴 3/-5℃" in text          # 完整日仍照常输出温度数值
+    assert "D2 多云" in text               # 缺失日保留 condition，不输出温度
+    assert "D3 小雨" in text
