@@ -120,7 +120,7 @@ TRANSLATE_SYSTEM = """你是专业旅游行程翻译器。把中文 tripData JSO
 - cost/price/pricePerNight/perPerson/subtotal/total/adults/days 数组长度/date/dayLabel/weather.icon 一律原样保留，禁止改动
 
 【文案字段全译为英文】
-- title、weather.summary、weather.clothing、weather.tips、weather.rainfall
+- title、travelers（人数串译为英文，如 "2 adults, 1 child"）、weather.summary、weather.clothing、weather.tips、weather.rainfall
 - days[].theme、activities[].name、duration、transport、note
 - meal.name、meal.cuisine、meal.recommended、meal.location
 - hotels[].name、area、highlights；budget 各分类 items[].name；tips[]

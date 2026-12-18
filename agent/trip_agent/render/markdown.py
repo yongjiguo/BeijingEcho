@@ -85,13 +85,35 @@ def _temp(v) -> object:
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else ""
 
 
-def _party_text(trip_data: dict) -> str:
-    """人数行文案：优先用 travelers 串；缺失时由三数值拼装（不再只取 adults）。
+# 英文人数类别（数量为 1 用单数，其余加 s）
+_EN_PARTY_WORDS = (("adults", "adult"), ("children", "child"), ("elders", "elder"))
 
-    拼装口径与 plan._format_travelers 一致：数量为 0 的类别不出现；全为 0 回退
-    "0 人"（与 reconcile 产物口径统一）。
+
+def _party_text_en(trip_data: dict) -> str:
+    """英文人数串：由三数值确定性拼装（单复数正确；数量为 0 不出现；全 0 回退 "0 travelers"）。"""
+    parts = []
+    for key, word in _EN_PARTY_WORDS:
+        n = trip_data.get(key) or 0
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            n = int(n)
+            parts.append("%d %s" % (n, word if n == 1 else word + "s"))
+    return ", ".join(parts) or "0 travelers"
+
+
+def _party_text(trip_data: dict, lang: str = "zh") -> str:
+    """人数行文案。
+
+    zh：优先用 travelers 串；缺失时由三数值拼装（拼装口径与 plan._format_travelers
+    一致：数量为 0 的类别不出现；全为 0 回退 "0 人"）。
+    en：travelers 串已是英文（纯 ASCII）时直接复用；含非 ASCII（中文串，如已校正人数
+    "2 成人 1 儿童"）时改由三数值确定性拼装英文串——翻译依赖 LLM 不可靠，渲染侧必须
+    兜底，英文产物绝不出现中文人数。
     """
     travelers = trip_data.get("travelers")
+    if lang == "en":
+        if travelers and str(travelers).isascii():
+            return str(travelers)
+        return _party_text_en(trip_data)
     if travelers:
         return str(travelers)
     counts = tuple(trip_data.get(k) or 0 for k in ("adults", "children", "elders"))
@@ -121,8 +143,11 @@ def render_markdown(trip_data: dict, lang: str = "zh") -> str:
 
     lines += ["## %s" % L["overview"], ""]
     lines.append(L["bullet"] % (L["dates"], trip_data.get("dateRange", "")))
-    lines.append(L["bullet"] % (L["travelers"], trip_data.get("travelers", "")))
-    party = _party_text(trip_data)
+    travelers_disp = trip_data.get("travelers", "")
+    party = _party_text(trip_data, lang)
+    if lang == "en" and travelers_disp and not str(travelers_disp).isascii():
+        travelers_disp = party                           # 中文串 → 改用英文拼装，绝不输出中文
+    lines.append(L["bullet"] % (L["travelers"], travelers_disp))
     if party:
         lines.append(L["party_fmt"] % party)
     lines.append("")

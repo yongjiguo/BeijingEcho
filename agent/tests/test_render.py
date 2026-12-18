@@ -169,3 +169,48 @@ def test_weather_render_omits_temp_when_missing(tmp_path):
         dom = page.content()                         # 真实执行页面 JS 后的 DOM
         browser.close()
     assert dom.count("undefined") == 0
+
+
+# ---- M2b Task 6 修复轮：英文产物人数不得出现中文（markdown 与 HTML hero 双路径） ----
+
+def test_en_party_lines_and_hero_localized(tmp_path):
+    """已校正人数（travelers 为中文串）时，英文 markdown 人数行与英文 HTML hero
+    都必须英文化（由三数值确定性拼装，绝不渲染中文）；中文产物保持原行为。"""
+    import re
+    from playwright.sync_api import sync_playwright
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["travelers"] = "2 成人 1 儿童"                 # 已校正人数（中文串）
+    data["adults"], data["children"], data["elders"] = 2, 1, 0
+
+    # 中文产物：保持正确行为不变
+    assert "- 人数：2 成人 1 儿童" in render_markdown(data)
+
+    # 英文 markdown：人数行英文化，不含中文人数
+    en_md = render_markdown(data, lang="en")
+    party_lines = [l for l in en_md.splitlines()
+                   if l.startswith("- Party:") or l.startswith("- Travelers:")]
+    assert party_lines == ["- Travelers: 2 adults, 1 child",
+                           "- Party: 2 adults, 1 child"], party_lines
+    assert "2 成人 1 儿童" not in en_md
+    for zh_word in ("成人", "儿童", "老人"):
+        assert zh_word not in "\n".join(party_lines)
+
+    # 英文 HTML：静态 hero 占位符英文化
+    out = render_html(data, tmp_path / "plan-en.html", lang="en")
+    html = out.read_text(encoding="utf-8")
+    m = re.search(r'<span id="heroTravelers">(.*?)</span>', html)
+    assert m and "2 adults, 1 child" in m.group(1), m.group(1) if m else None
+
+    # 英文 HTML：页面 JS 执行后 hero 仍为英文（JS 从内嵌数据拼装，不取中文串）
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        page.goto(out.resolve().as_uri())
+        page.wait_for_selector(".day-card", timeout=10_000)
+        hero = page.inner_text("#heroTravelers").strip()
+        browser.close()
+    assert hero == "2 adults, 1 child", hero
+
+    # 中文 HTML：hero 人数保持中文
+    zh_html = render_html(data, tmp_path / "plan-zh.html").read_text(encoding="utf-8")
+    assert "2 成人 1 儿童" in zh_html

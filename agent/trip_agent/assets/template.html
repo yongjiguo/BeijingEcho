@@ -558,10 +558,25 @@ function renderTips(tips) {
   ).join('');
 }
 
+function displayTravelers(data) {
+  const text = (data.travelers || '').toString();
+  // 英文页：travelers 为中文串（非 ASCII）时用三数值确定性拼装，绝不显示中文人数
+  if (UI.LANG === 'en' && text && /[^\x00-\x7F]/.test(text)) {
+    const parts = [];
+    const words = [['adults', 'adult'], ['children', 'child'], ['elders', 'elder']];
+    for (const [key, word] of words) {
+      const n = Number(data[key]) || 0;
+      if (n > 0) parts.push(`${n} ${word}${n === 1 ? '' : 's'}`);
+    }
+    return parts.join(', ') || '0 travelers';
+  }
+  return text;
+}
+
 if (tripData) {
   document.getElementById('heroTitle').textContent = tripData.title;
   if (tripData.dateRange) document.getElementById('heroDate').textContent = tripData.dateRange;
-  if (tripData.travelers) document.getElementById('heroTravelers').textContent = tripData.travelers;
+  if (tripData.travelers) document.getElementById('heroTravelers').textContent = displayTravelers(tripData);
   if (tripData.budget) document.getElementById('heroBudget').textContent = `¥${(tripData.budget.total || 0).toLocaleString()}`;
   renderWeather(tripData.weather, tripData.days);
   renderDays(tripData.days);

@@ -98,6 +98,30 @@ def _fmt(n):
     return "{:,.0f}".format(n) if n.is_integer() else "{:,.2f}".format(n)
 
 
+# 英文人数类别（数量为 1 用单数，其余加 s）
+_EN_PARTY_WORDS = (("adults", "adult"), ("children", "child"), ("elders", "elder"))
+
+
+def _party_counts_en(data) -> str:
+    """英文人数串：由三数值确定性拼装（单复数正确；0 不出现；全 0 回退 "0 travelers"）。"""
+    parts = []
+    for key, word in _EN_PARTY_WORDS:
+        n = data.get(key) or 0
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            n = int(n)
+            parts.append("%d %s" % (n, word if n == 1 else word + "s"))
+    return ", ".join(parts) or "0 travelers"
+
+
+def _display_travelers(data, lang) -> str:
+    """hero 人数展示串：en 且 travelers 为中文（非 ASCII）时用三数值拼装英文串兜底，
+    否则原样返回 travelers——翻译依赖 LLM 不可靠，渲染侧必须确定性兜底，英文页不出现中文人数。"""
+    text = str(data.get("travelers") or "")
+    if lang == "en" and text and not text.isascii():
+        return _party_counts_en(data)
+    return text
+
+
 def _party_denominator(data) -> float:
     """人均预算分母 = 总人数（adults + children + elders）。
 
@@ -263,7 +287,7 @@ def render(data, lang):
         "{{LANG}}": ui["LANG"],
         "{{TRIP_TITLE}}": html.escape(str(data.get("title", ""))),
         "{{DATE_RANGE}}": html.escape(str(data.get("dateRange", ""))),
-        "{{TRAVELERS}}": html.escape(str(data.get("travelers", ""))),
+        "{{TRAVELERS}}": html.escape(_display_travelers(data, lang)),
         "{{TOTAL_BUDGET}}": _fmt(budget.get("total", 0)),
         "{{PER_PERSON}}": _fmt(budget.get("perPerson", 0)),
         "{{GENERATION_DATE}}": html.escape(str(data.get("generationDate", ""))),
