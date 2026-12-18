@@ -17,7 +17,10 @@
   事件正常收尾（不悬挂连接）。
 - GET /t/{dir_name} → runs_dir/<dir_name>/plan.html（FileResponse；目录名
   白名单 ^[a-zA-Z0-9-]+$ 防路径遍历）
-- GET / → agent/api/static/index.html 测试页
+- GET /t/{dir_name}/plan.md → 同目录 plan.md（text/markdown; charset=utf-8，
+  同白名单校验；「复制文字版」数据源）
+- GET / → agent/api/static/index.html 测试页（Cache-Control: no-cache 防
+  浏览器缓存旧版前端）
 
 SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
 九字段,missing,session_id} / candidates {candidates 五键,reply} /
@@ -59,6 +62,10 @@ _DIR_NAME_RE = re.compile(r"^[a-zA-Z0-9-]+$")
 # 恶意 sid（如 "../.."）可路径注入上跳写 runs 父目录，故 chat/plan 入口强校验
 _SESSION_ID_RE = re.compile(r"^[a-zA-Z0-9]{1,32}$")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "api" / "static"
+# 缺陷修复（用户反馈2）：runs/db/kb 路径一律基于本文件位置绝对化——旧版用
+# Path("agent/runs") 相对 cwd，README 指引 `cd agent && uvicorn` 启动时解析为
+# agent/agent/runs（不存在）→ /t/* 全 404"打不开"；绝对化后任意 cwd 均可达
+AGENT_DIR = Path(__file__).resolve().parent.parent
 PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
 PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
 READY_MESSAGE = "要素齐了，开始为你规划"
@@ -272,6 +279,17 @@ def create_app(db_path: Path, runs_dir: Path,
                                  media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
 
+    @application.get("/t/{dir_name}/plan.md")
+    def serve_plan_md(dir_name: str):
+        """文字版 Markdown（用户反馈3）：前端「复制文字版」fetch 此路由取全文
+        直接进剪贴板（贴微信即读），不再复制 404 的 URL。"""
+        if not _DIR_NAME_RE.match(dir_name):
+            raise HTTPException(status_code=400, detail="非法目录名")
+        md_path = runs_dir / dir_name / "plan.md"
+        if not md_path.is_file():
+            raise HTTPException(status_code=404, detail="文字版不存在")
+        return FileResponse(md_path, media_type="text/markdown; charset=utf-8")
+
     @application.get("/t/{dir_name}")
     def serve_plan_page(dir_name: str):
         if not _DIR_NAME_RE.match(dir_name):
@@ -283,9 +301,14 @@ def create_app(db_path: Path, runs_dir: Path,
 
     @application.get("/")
     def serve_index():
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+        # 缺陷修复（用户反馈1）：no-cache 强制浏览器每次校验版本——旧版无
+        # Cache-Control，浏览器启发式缓存旧 index.html（无 showPlanCta 逻辑），
+        # 服务端确认等待文案（新）与旧前端（无按钮）错位 → "没看见开始按钮"
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html",
+                            headers={"Cache-Control": "no-cache"})
 
     return application
 
 
-app = create_app(Path("agent/sessions.sqlite"), Path("agent/runs"))
+app = create_app(AGENT_DIR / "sessions.sqlite", AGENT_DIR / "runs",
+                 kb_path=AGENT_DIR / "kb.sqlite")

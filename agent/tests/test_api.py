@@ -295,3 +295,58 @@ def test_confirm_tighten_reject_word_not_confirmed(monkeypatch, tmp_path):
     r = client.post("/api/chat", json={"session_id": sid, "message": "不行，换个地方"})
     kinds = [ev for ev, _ in _parse_sse(r.text)]
     assert "progress" not in kinds and "result" not in kinds and calls == []
+
+# ---- 用户实测反馈修复三连（CTA 缓存错位 / /t 链接 cwd 断裂 / 复制文字版内容） ----
+
+def test_plan_md_route_serves_markdown(tmp_path):
+    """GET /t/{dir}/plan.md → 200 + text/markdown + 全文内容；原 /t/{dir} 仍出 plan.html。"""
+    runs = tmp_path/"runs"/"plan-abc123"
+    runs.mkdir(parents=True)
+    (runs/"plan.md").write_text("# 北京三日游\n\nDay1 故宫。", encoding="utf-8")
+    (runs/"plan.html").write_text("<html>plan</html>", encoding="utf-8")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.get("/t/plan-abc123/plan.md")
+    assert r.status_code == 200
+    assert "text/markdown" in r.headers["content-type"]
+    assert r.headers["content-type"].endswith("charset=utf-8")
+    assert r.text.startswith("# 北京三日游")
+    html = client.get("/t/plan-abc123")
+    assert html.status_code == 200 and "text/html" in html.headers["content-type"]
+
+def test_plan_md_route_404_and_400(tmp_path):
+    """plan.md 路由 404：目录不存在 / 目录存在但无 plan.md；400：非法目录名。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    (tmp_path/"runs"/"plan-empty999").mkdir(parents=True)
+    client = TestClient(app)
+    assert client.get("/t/plan-nonexistent/plan.md").status_code == 404
+    assert client.get("/t/plan-empty999/plan.md").status_code == 404
+    assert client.get("/t/..%2F..%2Fetc/plan.md").status_code in (400, 404)
+
+def test_index_no_cache_header(tmp_path):
+    """用户反馈1修复：GET / 带 Cache-Control: no-cache——防浏览器启发式缓存
+    旧版前端（无 showPlanCta）与服务端确认文案错位致"没看见开始按钮"。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.headers.get("cache-control") == "no-cache"
+
+def test_module_app_paths_absolute():
+    """用户反馈2修复：模块级 app 的 runs/db/kb 路径基于 __file__ 绝对化，
+    任意 cwd（含 README 的 cd agent && uvicorn）启动 /t/* 均可达。"""
+    import trip_agent.api as api_mod
+    assert api_mod.app.state.runs_dir.is_absolute()
+    assert api_mod.app.state.db_path.is_absolute()
+    assert api_mod.app.state.kb_path.is_absolute()
+
+def test_index_copy_md_content_button():
+    """用户反馈3修复：前端按钮改「复制文字版」（copyMdContent fetch 全文进剪贴板），
+    旧「复制文字版链接」（仅复制 URL）逻辑移除。"""
+    html = (Path(__file__).resolve().parent.parent / "api" / "static"
+            / "index.html").read_text(encoding="utf-8")
+    assert "复制文字版" in html
+    assert "copyMdContent" in html
+    assert "clipboard.writeText(md)" in html
+    assert "复制文字版链接" not in html
+    assert "copyMdLink" not in html

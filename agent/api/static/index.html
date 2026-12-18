@@ -600,8 +600,8 @@ function renderResult(planUrl, summary, detail) {
   open.textContent = "打开完整行程页 →";
   const copy = document.createElement("button");
   copy.className = "btn-secondary";
-  copy.textContent = "复制文字版链接";
-  copy.onclick = () => copyMdLink(planUrl);
+  copy.textContent = "复制文字版";
+  copy.onclick = () => copyMdContent(planUrl);
   actions.appendChild(open); actions.appendChild(copy);
   body.appendChild(actions);
   card.appendChild(banner); card.appendChild(body);
@@ -609,14 +609,22 @@ function renderResult(planUrl, summary, detail) {
   scrollBottom();
 }
 
-function copyMdLink(planUrl) {
-  const abs = location.origin + planUrl.replace(/\/$/, "") + "/plan.md";
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(abs)
-      .then(() => window.alert("已复制文字版链接：\n" + abs))
-      .catch(() => window.prompt("请手动复制：", abs));
-  } else {
-    window.prompt("请手动复制：", abs);
+async function copyMdContent(planUrl) {
+  // 用户反馈3修复：复制文字版【内容】（Markdown 全文，贴微信直接看），
+  // 不再复制 URL（旧版 URL 指向 /t/<dir>/plan.md 且该路由不存在必 404）
+  const mdUrl = location.origin + planUrl.replace(/\/$/, "") + "/plan.md";
+  try {
+    const resp = await fetch(mdUrl);
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const md = await resp.text();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(md);
+      window.alert("文字版已复制，可直接粘贴到微信");
+    } else {
+      window.prompt("请手动复制文字版（全选）：", md);
+    }
+  } catch (err) {
+    window.prompt("文字版获取失败，可打开此链接手动复制：", mdUrl);
   }
 }
 
