@@ -196,3 +196,47 @@ def test_canonicalize_budget_merges_extra_category_with_empty_items():
     _canonicalize_budget(raw)
     assert "shopping" not in raw["budget"]
     assert raw["budget"]["other"]["items"] == other_items_before
+
+# ---- 最终修复：budget 顶层杂音键机械剥离（run15 renderBudget 崩溃） ----
+
+def test_budget_noise_keys_stripped_without_retry(monkeypatch):
+    # run15 崩溃场景：budget 顶层混入字符串杂音键 currency/note + 仅三分类
+    # （accommodation/food 缺席、金额由 other 承载）——杂音键此前后端全放行
+    # 直达渲染层，template.html renderBudget 对 Object.entries(budget) 动态
+    # 遍历取 data.subtotal.toLocaleString()，字符串键取到 undefined 即崩、
+    # renderTips 中断 → tips 0/5 → verify.passed=False。canonicalize 在
+    # validate 前把一切非五分类且非 total/perPerson 的键机械剥离。
+    # FakeLLM 仅 1 条响应：走重试 FakeLLM 队列空即 AssertionError（零重试）。
+    from trip_agent.plan import BUDGET_CATS, _canonicalize_budget  # noqa: F401（接入点经全流程验证）
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    del raw["budget"]["accommodation"]
+    del raw["budget"]["food"]
+    raw["budget"]["currency"] = "CNY"
+    raw["budget"]["note"] = "价格为 2026-12 实查口径"
+    llm = LLM_with(FakeLLM([json.dumps(raw, ensure_ascii=False)]))
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert "currency" not in data["budget"] and "note" not in data["budget"]
+    # 三分类保留 + total/perPerson 保留，无任何杂音键残留
+    assert set(data["budget"]) == {"transport", "tickets", "other", "total", "perPerson"}
+    cats_total = sum(data["budget"][c]["subtotal"]
+                     for c in ("transport", "tickets", "other"))
+    assert data["budget"]["total"] == cats_total            # normalize 由分类重算
+    assert data["budget"]["perPerson"] == cats_total        # fixture tripData adults=1
+    assert validate_trip(data) == []
+
+def test_canonicalize_budget_preserves_legitimate_keys():
+    # 反例表征：杂音剥离不得误删合法键——五分类与 total/perPerson 全部原样
+    # 保留（分类块含 items/subtotal 不被重建或改动），仅杂音键被删。
+    from trip_agent.plan import BUDGET_CATS, _canonicalize_budget
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["budget"]["currency"] = "CNY"
+    raw["budget"]["note"] = "备注"
+    cats_before = {c: raw["budget"][c] for c in BUDGET_CATS}
+    total_before, per_before = raw["budget"]["total"], raw["budget"]["perPerson"]
+    _canonicalize_budget(raw)
+    assert "currency" not in raw["budget"] and "note" not in raw["budget"]
+    assert set(raw["budget"]) == set(BUDGET_CATS) | {"total", "perPerson"}
+    for c in BUDGET_CATS:
+        assert raw["budget"][c] == cats_before[c]
+    assert raw["budget"]["total"] == total_before
+    assert raw["budget"]["perPerson"] == per_before

@@ -12,7 +12,10 @@ isinstance dict 检查（非 dict 视为解析失败，计入重试）→ 最小
 五分类键 / hotels 项缺 name 亦在此拦截——run8/10/11 冒烟崩溃形态）→
 budget 溢出分类机械归一（五分类之外含 items 的键并入 other，金额无损；
 run12 死锁形态：normalize 求和域=所有含 items 键 vs validate 仅五分类，
-不归一则 total 两道防线互斥、重试注定全败）→ normalize 机械修正（budget
+不归一则 total 两道防线互斥、重试注定全败）与杂音键剥离（budget 顶层
+凡非五分类且非 total/perPerson 的键，除溢出分类外一律删除——run15 形态：
+字符串杂音键 currency/note 直达渲染层崩 renderBudget、tips 中断）→
+normalize 机械修正（budget
 subtotal/total/perPerson 重算与 dayLabel 归一是确定性计算，warnings 忽略，
 不消耗 LLM 重试；budget 非 dict 时跳过，留给 validate 报 STRUCTURE 走重试）→
 hotels 字符串展示字段机械兜底（F1：
@@ -190,7 +193,7 @@ def _fill_hotel_string_defaults(data: dict) -> None:
 
 
 def _canonicalize_budget(data: dict) -> None:
-    """把 budget 中五分类之外含 items 的键机械并入 other（金额无损）。
+    """把 budget 机械归一：溢出分类并入 other（金额无损），杂音键直接剥离。
 
     run12 死锁形态：LLM 在五分类外多输出含 items 的第六分类键——normalize
     求和域为所有含 items 键（assets/generate.py）而 validate 求和域仅五分类
@@ -198,24 +201,38 @@ def _canonicalize_budget(data: dict) -> None:
     fix_hint 又不告知第六分类存在 → LLM 照改也会被下一轮 normalize 覆盖回去，
     重试数学上注定全败。本函数在 normalize 前把溢出分类 items 并入 other、
     删除多余键，使两道防线同域；不手算 subtotal，由后续 normalize 统一重算。
-    budget 非 dict 直接返回（结构门/validate 另行报 STRUCTURE 走重试）。
+    run15 崩溃形态：budget 顶层混入字符串杂音键（currency/note）——
+    template.html renderBudget 对 Object.entries(budget) 动态遍历只排除
+    total/perPerson，字符串键取 data.subtotal 得 undefined，调
+    .toLocaleString() 即 TypeError → renderTips 不执行 → tips 0/5 →
+    verify.passed=False。故凡非五分类且非 total/perPerson 的键一律处置：
+    dict 且含 items 的并入 other（金额无损），其余任何形态（字符串、list、
+    None 等）直接剥离。budget 非 dict 直接返回（结构门/validate 另行报
+    STRUCTURE 走重试）。
     """
     budget = data.get("budget")
     if not isinstance(budget, dict):
         return
-    extra = [key for key, blk in budget.items()
-             if key not in BUDGET_CATS and isinstance(blk, dict)
-             and isinstance(blk.get("items"), list)]
-    if not extra:
-        return
-    other = budget.get("other")
-    if not isinstance(other, dict):  # 不存在或形态不符均重建
-        other = {"items": [], "subtotal": 0}
-        budget["other"] = other
-    if not isinstance(other.get("items"), list):
-        other["items"] = []
-    for key in extra:
-        other["items"].extend(budget.pop(key)["items"])
+    extra: list[str] = []
+    noise: list[str] = []
+    for key, blk in budget.items():
+        if key in BUDGET_CATS or key in ("total", "perPerson"):
+            continue  # 合法键不处置（分类 + 求和三数，剥离会破坏预算自洽）
+        if isinstance(blk, dict) and isinstance(blk.get("items"), list):
+            extra.append(key)   # 溢出分类：items 并入 other，金额无损
+        else:
+            noise.append(key)   # 其余一切形态（字符串/list/None…）：剥离
+    if extra:
+        other = budget.get("other")
+        if not isinstance(other, dict):  # 不存在或形态不符均重建
+            other = {"items": [], "subtotal": 0}
+            budget["other"] = other
+        if not isinstance(other.get("items"), list):
+            other["items"] = []
+        for key in extra:
+            other["items"].extend(budget.pop(key)["items"])
+    for key in noise:
+        budget.pop(key)
 
 
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
