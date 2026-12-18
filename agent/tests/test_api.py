@@ -196,3 +196,64 @@ def test_index_has_plan_confirm_button():
     assert "🚀 开始规划" in html
     assert "missing.length === 0" in html
     assert "/api/plan" in html
+
+# ---- 确认词收紧（修复"行"/"ok"/"go" 子串误命中："行程改成5天"含"行"被误判确认） ----
+
+def _preset_ready_session(app):
+    """预置 is_ready 会话（五要素齐），返回 sid。"""
+    from trip_agent.requirement import RequirementState
+    sid = app.state.store.create_session()
+    app.state.store.save_state(sid, RequirementState(
+        origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
+    return sid
+
+def _confirm_tighten_env(monkeypatch):
+    """统一假件：LLM 固定响应；run_pipeline 假件记录调用次数供断言。"""
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
+    from types import SimpleNamespace
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: ('{"reply": "好的，已更新", "patch": {"days": 4}, '
+                                      '"destination_vague": false}')
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    calls = []
+    def fake_run(req, kb, tools, llm, workdir, events):
+        calls.append(req)
+        events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    return calls
+
+def test_confirm_tighten_explicit_start_still_triggers(monkeypatch, tmp_path):
+    """"行程改成5天再开始"含高置信完整词"开始"→ 确认触发规划（合理确认不误伤）。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    calls = _confirm_tighten_env(monkeypatch)
+    client = TestClient(app)
+    r = client.post("/api/chat", json={"session_id": sid, "message": "行程改成5天再开始"})
+    kinds = [ev for ev, _ in _parse_sse(r.text)]
+    assert "progress" in kinds and "result" in kinds and len(calls) == 1
+
+def test_confirm_tighten_itinerary_change_not_confirmed(monkeypatch, tmp_path):
+    """"行程改成5天"不含任何确认词（旧版误命中"行"）→ 不起规划，走确认等待文案。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    calls = _confirm_tighten_env(monkeypatch)
+    client = TestClient(app)
+    r = client.post("/api/chat", json={"session_id": sid, "message": "行程改成5天"})
+    events = _parse_sse(r.text)
+    kinds = [ev for ev, _ in events]
+    assert "progress" not in kinds and "result" not in kinds and calls == []
+    assert any(ev == "message" and ("舒适档" in d["text"] or "开始" in d["text"])
+               for ev, d in events)
+
+def test_confirm_tighten_reject_word_not_confirmed(monkeypatch, tmp_path):
+    """"不行，换个地方"（旧版误命中"行"）→ 否定语义不起规划。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    calls = _confirm_tighten_env(monkeypatch)
+    client = TestClient(app)
+    r = client.post("/api/chat", json={"session_id": sid, "message": "不行，换个地方"})
+    kinds = [ev for ev, _ in _parse_sse(r.text)]
+    assert "progress" not in kinds and "result" not in kinds and calls == []
