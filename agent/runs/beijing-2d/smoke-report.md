@@ -594,3 +594,130 @@ tripData 未产出 → ≈/~ 标注在正文中的最终分布本轮无从核验
 ## R6.10 消耗说明
 
 本轮：2 次冒烟（run12 = N3 采集 + 3 个编排大请求，单请求 ~11k-13k completion tokens，合计 ≈33k-39k；run13 = 仅 N3，首请求 429 零 completion）+ 1 次额度探测（429 即拒，零消耗）+ 2 次源码复核（零调用）。诊断脚本 1 个（/tmp/diag_r12_probe_429.py）。TokenPlanPlus 订阅额度边际，无按量费用。**额度已再次触顶，任何复测前必须先解决配额。**未触碰白名单外项目文件，未修改任何管线代码。
+
+---
+
+# 最终冒烟（闭环）— 额度恢复后 Final Fix Wave 3 闭环验证（commit fb31c2a 后，2026-12-18）
+
+**结论先行：BLOCKED**（第 14/15 次冒烟，重跑额度 2/2 用尽。前 13 次全部已知故障层实测零复发——五道防线覆盖域内全部有效；run14 死于已知 TICKETS_ACTIVITY_MISMATCH 谱系 3 轮重试同败，run15 全程 exit=0 产出五件套但 verify.passed=False，收敛出第 4 类 budget 形态偏移：**顶层杂音键 currency/note × renderBudget 动态遍历 → toLocaleString 崩溃 → tips 中断**。零代码改动，完整形态差异记录如下）
+
+## R7.1 执行记录（两次冒烟）
+
+| # | 耗时 | 退出码 | 结果 |
+|---|---|---|---|
+| run14（本回合第 1 次） | ≈390s | 1 | N3 ✓ → N4 校验 3 轮重试同败：`[TICKETS_ACTIVITY_MISMATCH] budget.tickets.items：tickets 一景点一条且与对应 activity cost 同数：调整 budget.tickets.items 使分项合计等于 4,184，并同步 budget.tickets.subtotal`——run6 已见谱系（H4.1 裁决预期走 LLM 重试），temperature=1.0 生成抖动下重试 3 轮未修到位 |
+| run15（重跑 1/1） | ≈360s | 0 | N3 ✓ → N4 ✓（编排通过校验，重试轮数 stderr 不可见）→ N5 ✓ 五件套产出，`verify.passed=False` |
+
+前置：runs/beijing-2d/ 清理至仅剩 smoke-report.md（sources 旧存档删除）后执行；kb.sqlite 沿用（27 条 curated）。**MiniMax 额度已由用户恢复，全程零 429。**
+
+## R7.2 stderr 事件序列（run15 全文）
+
+```
+n3|开始采集
+n3|POI 事实就绪（0 条）
+n3|采集完成
+n4|精选与编排开始
+n4|行程编排完成
+n5|渲染与验收开始
+n5|渲染与验收完成
+pipeline 完成：…/runs/beijing-2d/plan.html | …/runs/beijing-2d/plan.md | verify.passed=False
+EXIT_CODE=0
+```
+
+N3→N4→N5 顺序正确（15 次冒烟事件链零失败）。
+
+## R7.3 新形态偏移定位：budget 顶层杂音键（run15 实锤，完整形态差异）
+
+run15 的 `budget` 顶层键集合：`currency / tickets / transport / total / perPerson / note / other`——其中 **`currency: "CNY"` 与 `note: "总预算按各分类分项重新计算；…" 是两个字符串杂音键**（非五分类、非 total/perPerson）。budget 仅三分类（tickets/transport/other，accommodation/food 缺席，住宿与餐饮金额由 other 承载）。
+
+**后端校验链全放行机理（逐环节实测核对）**：
+1. 结构门 F2-b（plan.py/validate.py）：只拦「五分类键**全部**缺失或不含 items」→ 三分类含 items → 放行；
+2. canonicalize（方案 c，plan.py）：只处理「值是 dict 且 items 是 list」的溢出键 → 字符串键不匹配 → 不处理；
+3. normalize 求和域（generate.py L116 `isinstance(v, dict) and "items" in v`）→ 字符串键不计入 → 求和正确（700+4604+660=5964）；
+4. validate `_check_budget/_check_tickets`：逐分类检查 + total/perPerson 联动 → 零 issue → 管线防御终检通过 → 直达渲染层。
+
+**前端崩溃机理（template.html 逐行核对 + verify 离线复现确证）**：
+- renderBudget L532：`cats = Object.entries(budget).filter(([k]) => !['total','perPerson'].includes(k))` **动态遍历不设白名单** → cats = `[currency, tickets, transport, note, other]`（含 2 个字符串对）；
+- L534-536 预算占比条：`data.subtotal` 为 undefined → `width:NaN%`（不崩，仅样式失效，次要）；
+- **L543：`data.subtotal.toLocaleString()` → `("CNY").subtotal` = undefined → `TypeError: Cannot read properties of undefined (reading 'toLocaleString')` → renderBudget 中断**；
+- L569 `renderTips` 不执行 → `.tip-card` 0/5；
+- 遮蔽效应（历史 J3 同款）：`{{TOTAL_BUDGET}}` 由 Python 侧 `_fmt(total)` 静态替换（generate.py L225）→ `.budget-total-amount` 断言仍过，崩溃不影响该断言。
+
+与 13 次历史的谱系定位：budget 形态偏移第 4 类（run8 `{total:1}` 无分类 → run8/10/11 `categories[]` → run12 第六分类 → **本轮三分类+顶层杂音键**）；hotels/weather/name 门覆盖域内零触发（weather 为 dict 正常、hotels 均有 name、F1 兜底字段在位）；canonicalize 覆盖域内零触发（无第六分类）。属 K4.3「校验链仍非 schema 全量保证」预言的第二次显形（前次为 run12 溢出分类中游死锁，本次为杂音键直达渲染层）。
+
+## R7.4 产物核验矩阵（brief Step 4 全项，run15）
+
+| 验收项 | 结果 | 证据 |
+|---|---|---|
+| 五件套齐全 | ✅ | tripData.json 9959B / plan.html 43318B / plan.md 4224B / sources/{weather 140B, flights/hotels/pois/xhs 各 2B=`[]`} |
+| dayLabel D0/D1 | ✅ | days[0].dayLabel="D0"、days[1].dayLabel="D1" |
+| weather.icon 合法 | ✅ | 顶层 daily[].icon 与 days[].weather.icon 均 "overcast"（合法图标集） |
+| 预算三数自洽（分类小计和=总计=页面显示） | ✅ | tickets 4604（1800+2+1000+1802，items 和=subtotal ✓）+ transport 700（600+100 ✓）+ other 660（180+40+200+80+160 ✓）= **5964** = budget.total = perPerson 2982×2 = 页面 `.budget-total-amount` **¥5,964** |
+| tickets 一景点一条且与 activity cost 同数 | ✅ | 故宫 1800=1800 / 景山 2=2 / 天坛 1000=1000 / 正乙祠 1802=1802，4 门票类活动 4 条 tickets 一一对应（run14 的 lint 同类报错在 run15 修复到位） |
+| plan.md 六节齐全无残缺 | ⚠️ | 六节标题齐全（概览/天气/每日行程/住宿/预算/贴士）✅；残缺 ❌：天气节「平均最高/平均最低/降水/穿衣/提示」全空（weather dict 缺 avgHigh/avgLow/clothing/tips 等内部键）；住宿节「位置：｜¥/晚｜亮点：｜评分：」字段空（渲染器读 area/pricePerNight/highlights/rating——前三者缺失或被 F1 兜底为空串、location 键名不被渲染器消费）——K4.3 预言的放行域实测显形 |
+| plan.html >50KB | ❌ | 43318B < 50KB（tips 0 渲染中断 + 住宿卡字段缺失，内容量连带减少） |
+| verify passed=True | ❌ | False（console 1 错 + tips 0/5，详见 R7.6） |
+| 可靠度标注抽查（~ ≈ 出现在参考/估算价格旁） | ✅ | weather.reliability=「实查」；「估算价≈」遍布各 items note（故宫/天坛/涮肉/交通等）；「参考价~100元/人」（四季民福烤鸭）——~ ≈ 均在参考/估算价格旁 |
+
+## R7.5 可靠度标注表（N3 实况，run15 重存档 10:21）
+
+| 维度 | 可靠度 | 证据 |
+|---|---|---|
+| weather | 实查 | wttr.in 2 天 Smoky haze -7~0℃（weather.json 140B；tripData weather.reliability=实查） |
+| flights | 估算 | flyai 不可用 → `[]`（spec 风险表第一项降级路径持续实测 ✓） |
+| hotels | 估算 | `[]` → tripData hotels[0] 全字段估算价≈ 标注 |
+| poi_facts | 参考 | 0 条（fact 层无缓存 + search_poi 不可用，与历次一致） |
+| xhs_notes | 估算 | mcporter(小红书) 不可用 → `[]` |
+
+## R7.6 verify 离线复现取数（/tmp/diag_final_verify.py，零 LLM）
+
+```
+console_errors = ["Cannot read properties of undefined (reading 'toLocaleString')"]
+dom = {'days': 2, 'acts': 16, 'meals': 4, 'tips': 0, 'budget_total': '¥5,964'}
+expected: days=2 acts=16 meals=4 tips=5 budget_total=5964.0
+passed = False
+```
+
+DOM 断言值：`.day-card` 2/2 ✅、`.tl-item` 16/16 ✅、`.meal-card` 4/4 ✅、`.tip-card` **0/5 ❌**、`.budget-total-amount` ¥5,964=5964.0 ✅（5 项断言 4 过 1 败）+ console 1 错 → passed=False。崩溃点 renderBudget L543（R7.3），崩后 renderTips 不执行。
+
+## R7.7 五道防线实测评估（commit fb31c2a 全量，run14/15）
+
+| 防线 | 本轮表现 |
+|---|---|
+| reasoning_effort=low + 16k/300s（llm.py） | ✅ HTTP 层零故障零 429（run14 3 轮重试、run15 编排通过均完整返回）；TICKETS_ACTIVITY_MISMATCH 重试遵循仍概率性（run14 同败属已知谱系） |
+| normalize 前置（预算/ dayLabel 机械重算） | ✅ 预算三数零 lint 报错自洽、dayLabel D0/D1 就位 |
+| hotels 字符串字段 F1 兜底 | ✅ highlights/area/rating 兜底 ""，renderHotels `h.highlights.split()` 未崩（run10/11 崩溃源消解的实证） |
+| weather/budget 五分类/hotels-name 结构门（F2） | ✅ 覆盖域内零触发；**杂音键 currency/note 在覆盖域外**（本轮唯一漏点） |
+| budget 第六分类 canonicalize（Final Fix Wave 3） | ✅ 零第六分类（LLM 直接产出三分类），run12 死锁形态未复发 |
+
+## R7.8 spec §14 M1 验收逐条结论（已验证 / 待 M2）
+
+| §14 条目 | 结论 |
+|---|---|
+| 1. 端到端 | 部分已验证：exit=0、五件套、N3→N4→N5 事件链、全降级路径 ✅；verify.passed=False ❌ 未闭环 |
+| 2. 成果质量 | 部分：2 日 16 活动 4 餐行程主体完整、预算三数/tickets 自洽、DOM 4/5 ✅；tips 中断 + html<50KB ❌ |
+| 3. 修改（L1/L3） | 待 M2 |
+| 4. 文字版 | 未闭环：六节标题齐全 ✅ 但天气四字段/住宿字段残缺 ❌（同源 tripData 残缺所致） |
+| 5. 分享链接 | 待 M2（M1 以 runs/ 目录交付） |
+| 6. 限流 | 待 M2 |
+| 7. 成本 | 订阅消耗可预测 ✅（本回合 ≈4-7 个编排大请求，粗估 ≈45k-80k completion tokens，额度恢复后未再触顶）；按量 ≤0.5 元/次 待 M2（搜索工具全降级零按量调用） |
+| 8. 知识库 | 导入层 ✅（27 条幂等）；命中路径与二次规划 ≤0.3 元 待 M2（POI 事实 0 条与历次一致） |
+
+## R7.9 最终验收声明
+
+**M1 冒烟验收未通过（BLOCKED）——第 14/15 次冒烟，15 次累计。**
+
+15 次冒烟事实全谱收敛：N3 采集层 15/15 零失败；N4 HTTP 层自 fix round 2 起 9 次运行零超时零截断；run12 求和域死锁、run10/11 hotels highlights 崩溃、run8 weather/budget 形态偏移经四道修复波后**全部零复发**（防线覆盖域内实测全部有效）；run15 首次全程 exit=0 产出五件套且行程主体/预算/tickets 质量达标。唯一卡点为**budget 顶层杂音键（currency/note）× renderBudget Object.entries 动态遍历**的第 4 类形态偏移——后端校验链四处环节逐一放行、前端单点崩溃，非模型能力问题、非随机抖动。
+
+**恢复条件（需新一轮裁决，本回合按契约零代码改动）**：
+1. **budget 杂音键治理**（三选一）：
+   a. **结构门补拦截（推荐，与门哲学一致）**：`_structure_issues`/`_check_structure` 加「budget 顶层存在五分类与 total/perPerson 之外的键 → STRUCTURE，fix_hint 明示『budget 只保留 transport/accommodation/food/tickets/other 五分类 + total/perPerson，货币与说明文字不放入 budget（或统一放 note 字符串键且渲染器豁免）』」——把偏移拦进 LLM 重试；
+   b. **canonicalize 机械剥离**：字符串杂音键（currency/note）删除或迁移出 budget（零重试，治于中游）；
+   c. **渲染层守卫**：renderBudget cats 过滤加「值为 dict 且含 items」条件（治标，涉 template.html 属 Task 9 拷贝件）。
+2. **md 残缺域（独立残留项，不阻断上项）**：weather dict 内部键（avgHigh/avgLow/clothing/tips）与 hotels 渲染器消费键（pricePerNight；location 键名映射）——K4.3/F3 已明示超既往裁决范围，如需闭环「md 无残缺」验收项需另行裁决（同属结构门/prompt Schema 强约束或机械兜底路线）。
+
+任一杂音键方案落地后重跑冒烟即可走完渲染验收（其余故障面已 15 次实测无障碍）；verify.passed=True + html>50KB 预期随 tips 恢复渲染同步达成（tips 5 条内容已在 tripData 中就位）。
+
+## R7.10 消耗说明
+
+本回合：2 次冒烟（run14 = N3 + 3 个编排大请求 3 轮重试；run15 = N3 + 编排通过 [重试轮数 stderr 不可见，≈1-3 个大请求] + N5 渲染验收）+ 1 次 verify 离线复现（Playwright，零 LLM）+ 源码复核（零调用）。单请求 ~11k-13k completion tokens，合计粗估 ≈45k-80k。TokenPlanPlus 订阅额度边际，无按量费用。诊断脚本 1 个（/tmp/diag_final_verify.py）。未修改任何管线代码，未触碰白名单外项目文件。
