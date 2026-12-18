@@ -91,6 +91,41 @@ class ItineraryError(Exception):
         super().__init__(msg)
 
 
+class TranslateError(Exception):
+    """英文版翻译重试耗尽仍未产出通过校验的 tripData（携带最后一次 issues）。"""
+
+    def __init__(self, issues: list[Issue], detail: str = ""):
+        self.issues = list(issues or [])
+        self.detail = detail
+        msg = "英文版行程翻译失败：tripData 未通过校验"
+        if self.issues:
+            head = "；".join(f"[{i.issue_type}] {i.path}：{i.fix_hint}"
+                             for i in self.issues[:5])
+            msg += f" — 最后校验问题：{head}"
+        if detail:
+            msg += f" — {detail}"
+        super().__init__(msg)
+
+
+TRANSLATE_SYSTEM = """你是专业旅游行程翻译器。把中文 tripData JSON 完整翻译为英文版。必须遵守：
+
+【结构与数值严格不变】
+- cost/price/pricePerNight/perPerson/subtotal/total/adults/days 数组长度/date/dayLabel/weather.icon 一律原样保留，禁止改动
+
+【文案字段全译为英文】
+- title、weather.summary、weather.clothing、weather.tips、weather.rainfall
+- days[].theme、activities[].name、duration、transport、note
+- meal.name、meal.cuisine、meal.recommended、meal.location
+- hotels[].name、area、highlights；budget 各分类 items[].name；tips[]
+- weekday 译为英文星期（周五 → Fri）
+
+【翻译规范】
+- 地名用通行英文名（故宫 → Forbidden City、天坛 → Temple of Heaven），无通行名用拼音
+- 餐厅/酒店名英译后保留中文括注，如 "Nanmen Shuanrou 南门涮肉"（方便外籍用户导航出示）
+- 正文引用日期一律写 Dec 22 式英文日期，禁止 Day 3 / D3 编号（dayLabel 的 D0 格式保留）
+- 只输出英文 tripData JSON，不要输出任何解释"""
+
+
 def _base_user_prompt(req: TripRequest, digest: DigestCard) -> str:
     return (
         f"{render_digest_text(digest)}\n\n"
@@ -277,3 +312,45 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     return data
         retry_note = _retry_suffix(issues)
     raise ItineraryError(issues, attempt)
+
+
+def translate_tripdata(data: dict, llm: LLM) -> dict:
+    """中文 tripData → LLM 翻译英文版 → validate_trip → issues 回灌重试 1 次。
+
+    与 build_itinerary 同款循环骨架（attempt 上限 2 = 首次 + 1 次重试）：
+    complete_json → 顶层 dict 检查 → validate_trip（结构校验通用；
+    DAY_REF_IN_TEXT 对英文正文同样有效）→ 通过则 normalize 机械兜底
+    （budget subtotal/total/perPerson 确定性重算，warnings 忽略）后返回；
+    issues 非空拼 fix_hint 进下一轮。LLMParseError 首轮计入重试（提示重发
+    JSON），末轮原样上抛；LLMError 直接上抛——两者由管线层捕获降级
+    （英文版失败不阻塞中文主产物）。重试耗尽抛 TranslateError（携带 issues）。
+    """
+    base_prompt = json.dumps(data, ensure_ascii=False)
+    retry_note = ""
+    issues: list[Issue] = []
+    for attempt in (1, 2):  # 首次 + 1 次重试
+        try:
+            en_data = llm.complete_json(TRANSLATE_SYSTEM, base_prompt + retry_note)
+        except LLMParseError:
+            if attempt >= 2:
+                raise
+            retry_note = ("\n上一版输出无法解析为 JSON。"
+                          "请重新翻译并只输出一个 JSON 对象，即完整英文 tripData。")
+            continue
+        if not isinstance(en_data, dict):
+            issues = [Issue(
+                STRUCTURE_ISSUE_TYPE, "$",
+                "顶层不是 JSON 对象",
+                "顶层必须是一个 JSON 对象（完整英文 tripData），不要输出数组或其它类型",
+            )]
+        else:
+            issues = validate_trip(en_data)
+            if not issues:
+                # normalize 机械兜底（与 build_itinerary 同款）：budget
+                # subtotal/total/perPerson 重算与 dayLabel 归一是确定性计算，
+                # 翻译环节数值漂移在此无损修复（warnings 忽略）。
+                if isinstance(en_data.get("budget"), (dict, type(None))):
+                    normalize(en_data, [])
+                return en_data
+        retry_note = _retry_suffix(issues)
+    raise TranslateError(issues)

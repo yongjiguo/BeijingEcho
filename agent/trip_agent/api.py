@@ -17,8 +17,9 @@
   事件正常收尾（不悬挂连接）。
 - GET /t/{dir_name} → runs_dir/<dir_name>/plan.html（FileResponse；目录名
   白名单 ^[a-zA-Z0-9-]+$ 防路径遍历）
-- GET /t/{dir_name}/plan.md → 同目录 plan.md（text/markdown; charset=utf-8，
-  同白名单校验；「复制文字版」数据源）
+- GET /t/{dir_name}/{filename} → 同目录产物文件（英文版共生成 M2a 重构：
+  filename 精确白名单 plan.html/plan.md/plan-en.html/plan-en.md；.md 出
+  text/markdown; charset=utf-8——「复制文字版」与英文文字版数据源）
 - GET / → agent/api/static/index.html 测试页（Cache-Control: no-cache 防
   浏览器缓存旧版前端）
 
@@ -61,6 +62,9 @@ from trip_agent.session_store import SessionStore
 from trip_agent.tools import Tools
 
 _DIR_NAME_RE = re.compile(r"^[a-zA-Z0-9-]+$")
+# /t/{dir}/{filename} 文件名精确白名单（英文版共生成 M2a）：只放行四种管线产物，
+# 防 /t/plan-x/../../etc/passwd 类路径遍历与任意文件读取
+_PLAN_FILES = ("plan.html", "plan.md", "plan-en.html", "plan-en.md")
 # session_id 白名单（Task 5 审查裁决）：workdir = runs_dir / f"plan-{sid[:8]}"
 # 恶意 sid（如 "../.."）可路径注入上跳写 runs 父目录，故 chat/plan 入口强校验
 _SESSION_ID_RE = re.compile(r"^[a-zA-Z0-9]{1,32}$")
@@ -225,6 +229,10 @@ def create_app(db_path: Path, runs_dir: Path,
                         summary = (f"{td.get('title', '')}"
                                    f"｜预估 ¥{budget.get('total', 0)}")
                         detail = _result_detail(td)
+                        # 英文版共生成（M2a）：en_html_path 非 None 时透出英文页
+                        # URL（前端摘要卡加「English Version」按钮）；None 省略字段
+                        if getattr(payload, "en_html_path", None):
+                            detail["en_plan_url"] = f"/t/{workdir.name}/plan-en.html"
                         detail["usage"] = dict(llm.total_usage)
                         yield _sse("result",
                                    {"plan_url": f"/t/{workdir.name}",
@@ -289,16 +297,22 @@ def create_app(db_path: Path, runs_dir: Path,
                                  media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
 
-    @application.get("/t/{dir_name}/plan.md")
-    def serve_plan_md(dir_name: str):
-        """文字版 Markdown（用户反馈3）：前端「复制文字版」fetch 此路由取全文
-        直接进剪贴板（贴微信即读），不再复制 404 的 URL。"""
+    @application.get("/t/{dir_name}/{filename}")
+    def serve_plan_file(dir_name: str, filename: str):
+        """行程产物文件路由（英文版共生成 M2a 重构）：filename 精确白名单
+        {plan.html, plan.md, plan-en.html, plan-en.md}——防路径遍历与任意文件
+        读取（目录名白名单同样适用）；.md 出 text/markdown; charset=utf-8
+        （「复制文字版」数据源），.html 出 text/html。"""
         if not _DIR_NAME_RE.match(dir_name):
             raise HTTPException(status_code=400, detail="非法目录名")
-        md_path = runs_dir / dir_name / "plan.md"
-        if not md_path.is_file():
-            raise HTTPException(status_code=404, detail="文字版不存在")
-        return FileResponse(md_path, media_type="text/markdown; charset=utf-8")
+        if filename not in _PLAN_FILES:
+            raise HTTPException(status_code=400, detail="非法文件名")
+        file_path = runs_dir / dir_name / filename
+        if not file_path.is_file():
+            raise HTTPException(status_code=404, detail="文件不存在")
+        if filename.endswith(".md"):
+            return FileResponse(file_path, media_type="text/markdown; charset=utf-8")
+        return FileResponse(file_path, media_type="text/html")
 
     @application.get("/t/{dir_name}")
     def serve_plan_page(dir_name: str):

@@ -240,3 +240,79 @@ def test_canonicalize_budget_preserves_legitimate_keys():
         assert raw["budget"][c] == cats_before[c]
     assert raw["budget"]["total"] == total_before
     assert raw["budget"]["perPerson"] == per_before
+
+# ---- 英文版共生成：translate_tripdata（翻译 → validate_trip → fix_hint 重试 1 次） ----
+
+_EN_THEMES = [
+    "Arrival · First Impressions of Beijing",
+    "Forbidden City All Day (Ming History Core)",
+    "Indoor Museums + Zoo Panda House (Coldest -12°C)",
+    "Changling Tomb + Temple of Heaven (Imperial Tombs & Rituals)",
+    "Mutianyu Great Wall (Full Day)",
+    "National Museum Ming Relics + 798 Contemporary Art",
+    "Prince Gong's Mansion · Nanluoguxiang · Houhai · Night Airport Run",
+]
+
+
+def _en_fixture() -> dict:
+    """中文 fixture 的英文化最小版（FakeLLM 翻译响应样稿）：结构/数值原样，文案字段英文化。"""
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["title"] = "Beijing: Ming History & Art in 7 Days"
+    raw["travelers"] = "1 adult (female) · self-drive"
+    raw["weather"]["summary"] = ("Dry and cold winter with little precipitation; "
+                                 "coldest on 12/21-12/22 at -12°C, cold protection is a must for all-day outdoor days")
+    raw["weather"]["clothing"] = ("Long down jacket + sweater + thermal underwear + hat/gloves/scarf "
+                                  "+ anti-slip boots; strong indoor heating, dress in layers")
+    raw["weather"]["tips"] = "Bring enough heat packs (Forbidden City, Ming Tombs are all-day outdoor)"
+    for day, theme in zip(raw["days"], _EN_THEMES):
+        day["theme"] = theme
+    return raw
+
+
+def test_translate_success_keeps_structure_and_numbers():
+    # 翻译样稿过 validate_trip；数值/结构严格不变（budget 三数与各分类 items cost 逐项一致）
+    from trip_agent.plan import translate_tripdata
+    zh = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    en = translate_tripdata(
+        zh, LLM_with(FakeLLM([json.dumps(_en_fixture(), ensure_ascii=False)])))
+    assert validate_trip(en) == []
+    assert en["budget"]["total"] == zh["budget"]["total"] == 19404
+    assert en["budget"]["perPerson"] == zh["budget"]["perPerson"]
+    for cat in ("transport", "accommodation", "food", "tickets", "other"):
+        assert ([it["cost"] for it in en["budget"][cat]["items"]]
+                == [it["cost"] for it in zh["budget"][cat]["items"]])
+    # 文案字段已英文化
+    assert en["title"] == "Beijing: Ming History & Art in 7 Days"
+    assert en["days"][0]["theme"] == _EN_THEMES[0]
+    # dayLabel 保持 D<序号> 格式，days 数组长度不变
+    assert [d["dayLabel"] for d in en["days"]] == [f"D{i}" for i in range(7)]
+
+
+def test_translate_retries_once_with_fix_hint():
+    # 首版 theme 残留 "Day 3" → DAY_REF_IN_TEXT（对英文同样有效），带 fix_hint 重试 1 次后成功
+    from trip_agent.plan import translate_tripdata
+    zh = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    bad = _en_fixture()
+    bad["days"][2]["theme"] = "Day 3: indoor museums and zoo panda house"
+    good = _en_fixture()
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(bad, ensure_ascii=False),
+                    json.dumps(good, ensure_ascii=False)])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
+    en = translate_tripdata(zh, llm)
+    assert validate_trip(en) == []
+    assert len(seen) == 2                          # 首次翻译 + 1 次重试
+    assert "[DAY_REF_IN_TEXT]" in seen[1]          # 重试 prompt 含 issue_type
+    assert "改为具体日期" in seen[1]                # 重试 prompt 含 fix_hint
+
+
+def test_translate_gives_up_raises_translate_error():
+    # 两轮均未通过校验 → TranslateError（携带最后 issues）
+    from trip_agent.plan import TranslateError, translate_tripdata
+    zh = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    bad = json.dumps({"garbage": True})
+    llm = LLM_with(FakeLLM([bad, bad]))
+    with pytest.raises(TranslateError) as exc_info:
+        translate_tripdata(zh, llm)
+    assert exc_info.value.issues                   # 异常携带 issues

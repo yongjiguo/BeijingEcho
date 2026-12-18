@@ -625,6 +625,14 @@ function renderResult(planUrl, summary, detail) {
   copy.textContent = "复制文字版";
   copy.onclick = () => copyMdContent(planUrl);
   actions.appendChild(open); actions.appendChild(copy);
+  // 英文版共生成（M2a）：en_plan_url 存在时加第三按钮（新窗口打开英文行程页）
+  if (d.en_plan_url) {
+    const en = document.createElement("a");
+    en.className = "btn-secondary";
+    en.href = d.en_plan_url; en.target = "_blank"; en.rel = "noopener";
+    en.textContent = "English Version";
+    actions.appendChild(en);
+  }
   body.appendChild(actions);
   card.appendChild(banner); card.appendChild(body);
   shell.appendChild(card);

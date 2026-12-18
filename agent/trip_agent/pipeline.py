@@ -26,9 +26,9 @@ from typing import Callable
 from .collect import collect
 from .distill import DigestCard, distill
 from .kb import KB
-from .llm import LLM
+from .llm import LLM, LLMError, LLMParseError
 from .models import TripRequest
-from .plan import ItineraryError, build_itinerary
+from .plan import ItineraryError, TranslateError, build_itinerary, translate_tripdata
 from .render.html import render_html
 from .render.markdown import render_markdown
 from .tools import Tools
@@ -41,13 +41,19 @@ DEFAULT_DB = Path("agent/kb.sqlite")
 
 @dataclass
 class PipelineResult:
-    """管线产物（Task 11 消费）。trip_data 为 normalize 后的最终 dict。"""
+    """管线产物（Task 11 消费）。trip_data 为 normalize 后的最终 dict。
+
+    en_html_path/en_md_path：英文版行程产物（N5 英文版子步骤产出）；
+    翻译失败降级跳过时为 None（英文版失败绝不阻塞中文主产物）。
+    """
 
     trip_data: dict
     html_path: Path
     md_path: Path
     verify: VerifyReport
     digest: DigestCard
+    en_html_path: Path | None = None
+    en_md_path: Path | None = None
 
 
 def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
@@ -73,10 +79,25 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     (workdir / "tripData.json").write_text(
         json.dumps(trip_data, ensure_ascii=False, indent=2), encoding="utf-8")
     report = verify_page(html_path, trip_data)
+
+    # 英文版子步骤：翻译 → 双渲染（plan-en.html + plan-en.md）。失败降级跳过
+    # （TranslateError/LLMError/LLMParseError），绝不阻塞中文主产物。
+    en_html_path: Path | None = None
+    en_md_path: Path | None = None
+    events("n5", "生成英文版…")
+    try:
+        en_data = translate_tripdata(trip_data, llm)
+        en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en")
+        en_md_path = workdir / "plan-en.md"
+        en_md_path.write_text(render_markdown(en_data, lang="en"), encoding="utf-8")
+    except (TranslateError, LLMError, LLMParseError):
+        events("n5", "英文版生成失败（不影响中文版）")
+
     events("n5", "渲染与验收完成")
 
     return PipelineResult(trip_data=trip_data, html_path=html_path,
-                          md_path=md_path, verify=report, digest=digest)
+                          md_path=md_path, verify=report, digest=digest,
+                          en_html_path=en_html_path, en_md_path=en_md_path)
 
 
 def load_request(path: Path) -> TripRequest:

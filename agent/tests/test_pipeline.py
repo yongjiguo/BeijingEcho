@@ -8,6 +8,47 @@ from trip_agent.llm import FakeLLM, LLM  # FakeLLM 同 brief；FL(LLM) 需 LLM �
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "beijing_trip.json"
 REQ = TripRequest("成都", "北京", "2026-12-19", 7, 2, 0, 0, None, [])
 
+# 英文翻译响应样稿（fixture 英文化最小版：结构/数值原样，title/theme 英文化）
+_EN_TITLE = "Beijing: Ming History & Art in 7 Days"
+_EN_THEMES = [
+    "Arrival · First Impressions of Beijing",
+    "Forbidden City All Day (Ming History Core)",
+    "Indoor Museums + Zoo Panda House (Coldest -12°C)",
+    "Changling Tomb + Temple of Heaven (Imperial Tombs & Rituals)",
+    "Mutianyu Great Wall (Full Day)",
+    "National Museum Ming Relics + 798 Contemporary Art",
+    "Prince Gong's Mansion · Nanluoguxiang · Houhai · Night Airport Run",
+]
+
+
+def _en_tripdata() -> dict:
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["title"] = _EN_TITLE
+    for day, theme in zip(raw["days"], _EN_THEMES):
+        day["theme"] = theme
+    return raw
+
+
+class FT:  # 同 test_collect.FakeTools（weather 假件防 wttr.in 真实外呼）
+    def search_hotels(self, *a): return [{"name": "酒店A", "price": 500, "score": 4.7}]
+    def search_flights(self, *a): return None
+    def search_poi(self, city, cat): return None
+    def get_forecast(self, city, days): return [{"condition": "sunny", "high": 3, "low": -5}] * days
+
+
+def _counting_llm(llm: LLM, zh_first: bool = True):
+    """计数式 _chat：第 1 次返回中文 fixture（N4 编排），其后返回英文翻译样稿。"""
+    calls = {"n": 0}
+
+    def _chat(s, u, m):
+        calls["n"] += 1
+        if calls["n"] == 1 and zh_first:
+            return FIXTURE.read_text(encoding="utf-8")
+        return json.dumps(_en_tripdata(), ensure_ascii=False)
+
+    llm._chat = _chat
+    return calls
+
 def test_end_to_end_with_fakes(tmp_path, monkeypatch):
     events = []
     class FT:  # 同 test_collect.FakeTools
@@ -29,21 +70,60 @@ def test_end_to_end_with_fakes(tmp_path, monkeypatch):
     assert any(e[0] == "n5" for e in events)
 
 def test_events_cover_n3_n4_n5_in_order(tmp_path, monkeypatch):
-    """管线顺序裁决：collect 发 n3；pipeline 在 n4 开始/结束、n5 开始/结束各发事件。"""
+    """管线顺序裁决：collect 发 n3；pipeline 在 n4 开始/结束、n5 开始/结束各发事件。
+
+    英文版子步骤并入 N5（成功路径 3 个 n5 事件：开始 + 生成英文版… + 完成）。"""
     events = []
-    class FT:
-        def search_hotels(self, *a): return [{"name": "酒店A", "price": 500, "score": 4.7}]
-        def search_flights(self, *a): return None
-        def search_poi(self, city, cat): return None
-        def get_forecast(self, city, days): return [{"condition": "sunny", "high": 3, "low": -5}] * days
     llm = LLM(api_key="test")
-    llm._chat = lambda s, u, m: FIXTURE.read_text(encoding="utf-8")  # 实例属性覆盖（模式同 test_plan）
+    _counting_llm(llm)  # 第 1 次编排响应中文 fixture，其后英文翻译样稿
     run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
                  lambda n, m: events.append((n, m)))
     nodes = [n for n, _ in events]
     assert nodes[0] == "n3" and "n4" in nodes and "n5" in nodes
-    assert nodes.count("n4") == 2 and nodes.count("n5") == 2
+    assert nodes.count("n4") == 2 and nodes.count("n5") == 3
     assert nodes.index("n4") > nodes.index("n3") and nodes.index("n5") > nodes.index("n4")
+    assert ("n5", "生成英文版…") in events        # 英文版子步骤事件
+    en_idx = nodes.index("n5", 1)                 # 第二个 n5 事件即英文版子步骤
+    assert nodes[en_idx] == "n5"
+
+
+def test_pipeline_generates_english_artifacts(tmp_path):
+    """英文版共生成成功路径：en_html_path/en_md_path 非 None 且文件落盘，
+    英文 HTML lang=en、英文 md 节名、中文主产物不受影响。"""
+    llm = LLM(api_key="test")
+    _counting_llm(llm)
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: None)
+    assert result.en_html_path is not None and result.en_md_path is not None
+    assert result.en_html_path == tmp_path / "plan-en.html"
+    assert result.en_md_path == tmp_path / "plan-en.md"
+    assert result.en_html_path.exists() and result.en_md_path.exists()
+    en_html = result.en_html_path.read_text(encoding="utf-8")
+    assert '<html lang="en">' in en_html and _EN_TITLE in en_html
+    en_md = result.en_md_path.read_text(encoding="utf-8")
+    assert f"# {_EN_TITLE}" in en_md and "## Daily Itinerary" in en_md
+    # 中文主产物不受影响
+    assert result.html_path.exists() and result.md_path.exists() and result.verify.passed
+
+
+def test_pipeline_english_failure_keeps_main_artifacts(tmp_path):
+    """英文版翻译抛 LLMParseError → 降级跳过（en_* 为 None），中文主产物完好。"""
+    llm = LLM(api_key="test")
+    calls = {"n": 0}
+
+    def _chat(s, u, m):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return FIXTURE.read_text(encoding="utf-8")  # N4 编排正常
+        return "totally not json {broken"                # 翻译两次解析均失败 → LLMParseError
+
+    llm._chat = _chat
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: None)
+    assert result.en_html_path is None and result.en_md_path is None
+    assert result.verify.passed
+    assert result.html_path.exists() and result.md_path.exists()
+    assert not (tmp_path / "plan-en.html").exists()
 
 def test_tripdata_json_written_normalized(tmp_path):
     """Task 8 裁决：tripData.json 写 normalize 后的 dict（render_html 原地改写被 json/md/verify 继承）。

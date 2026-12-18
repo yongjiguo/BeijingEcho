@@ -360,3 +360,82 @@ def test_index_copy_md_content_button():
     assert "clipboard.writeText(md)" in html
     assert "复制文字版链接" not in html
     assert "copyMdLink" not in html
+
+# ---- 英文版共生成（M2a）：result detail en_plan_url + /t/{dir}/{filename} 路由 ----
+
+def test_result_detail_contains_en_plan_url(monkeypatch, tmp_path):
+    """fake_run 返回 en_html_path 非 None → result.detail 含 en_plan_url（/t/<dir>/plan-en.html）。"""
+    from types import SimpleNamespace
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    import trip_agent.pipeline as pipe_mod
+    def fake_run(req, kb, tools, llm, workdir, events):
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}},
+                               en_html_path=workdir / "plan-en.html",
+                               en_md_path=workdir / "plan-en.md")
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    client = TestClient(app)
+    r = client.post("/api/plan", json={"session_id": sid})
+    result = next(data for ev, data in _parse_sse(r.text) if ev == "result")
+    assert result["detail"]["en_plan_url"] == f"{result['plan_url']}/plan-en.html"
+    assert result["detail"]["en_plan_url"].endswith("/plan-en.html")
+
+def test_result_detail_omits_en_plan_url_when_none(monkeypatch, tmp_path):
+    """en_html_path 为 None（英文版失败降级）→ result.detail 不含 en_plan_url 字段；
+    fake 无 en_html_path 属性（旧版 SimpleNamespace）同样省略不炸。"""
+    from types import SimpleNamespace
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    import trip_agent.pipeline as pipe_mod
+    def fake_run(req, kb, tools, llm, workdir, events):
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}},
+                               en_html_path=None, en_md_path=None)
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    client = TestClient(app)
+    r = client.post("/api/plan", json={"session_id": sid})
+    result = next(data for ev, data in _parse_sse(r.text) if ev == "result")
+    assert "en_plan_url" not in result["detail"]
+
+def test_plan_file_route_serves_en_html_and_en_md(tmp_path):
+    """GET /t/{dir}/plan-en.html → 200 text/html；GET /t/{dir}/plan-en.md → 200 text/markdown；
+    旧 /t/{dir}（默认 plan.html）与 /t/{dir}/plan.md 兼容不变。"""
+    runs = tmp_path/"runs"/"plan-abc123"
+    runs.mkdir(parents=True)
+    (runs/"plan.html").write_text("<html>plan</html>", encoding="utf-8")
+    (runs/"plan.md").write_text("# 北京三日游", encoding="utf-8")
+    (runs/"plan-en.html").write_text('<html lang="en">plan en</html>', encoding="utf-8")
+    (runs/"plan-en.md").write_text("# Beijing in 3 days", encoding="utf-8")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    en_html = client.get("/t/plan-abc123/plan-en.html")
+    assert en_html.status_code == 200 and "text/html" in en_html.headers["content-type"]
+    assert 'lang="en"' in en_html.text
+    en_md = client.get("/t/plan-abc123/plan-en.md")
+    assert en_md.status_code == 200
+    assert "text/markdown" in en_md.headers["content-type"]
+    assert en_md.headers["content-type"].endswith("charset=utf-8")
+    assert en_md.text.startswith("# Beijing in 3 days")
+    # 旧路由兼容：/t/{dir} 默认 plan.html；/t/{dir}/plan.md 原样
+    assert client.get("/t/plan-abc123").status_code == 200
+    assert client.get("/t/plan-abc123/plan.md").status_code == 200
+
+def test_plan_file_route_404_400(tmp_path):
+    """/t/{dir}/{filename}：文件缺失/目录缺失 → 404；非法目录名或非法文件名 → 400/404。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    (tmp_path/"runs"/"plan-empty999").mkdir(parents=True)
+    (tmp_path/"runs"/"plan-empty999"/"plan.html").write_text("<html></html>", encoding="utf-8")
+    client = TestClient(app)
+    assert client.get("/t/plan-nonexistent/plan-en.html").status_code == 404
+    assert client.get("/t/plan-nonexistent/plan-en.md").status_code == 404
+    assert client.get("/t/plan-empty999/plan-en.html").status_code == 404   # 目录有但文件无
+    assert client.get("/t/..%2F..%2Fetc/plan-en.html").status_code in (400, 404)
+    assert client.get("/t/plan-empty999/secret.html").status_code in (400, 404)   # 白名单外文件名
+    assert client.get("/t/plan-empty999/..%2F..%2Fsecret.md").status_code in (400, 404)
+
+def test_index_has_english_version_button():
+    """前端：result.detail.en_plan_url 存在时摘要卡按钮区渲染「English Version」第三按钮
+    （btn-secondary 新窗口打开英文页）。"""
+    html = (Path(__file__).resolve().parent.parent / "api" / "static"
+            / "index.html").read_text(encoding="utf-8")
+    assert "English Version" in html
+    assert "en_plan_url" in html

@@ -54,3 +54,29 @@ def test_render_html_lang_attribute(tmp_path):
     assert '<html lang="zh-CN">' in zh_out.read_text(encoding="utf-8")
     en_out = render_html(data, tmp_path / "plan_en.html", lang="en")
     assert '<html lang="en">' in en_out.read_text(encoding="utf-8")
+
+# ---- 英文版共生成：render_markdown(lang="en")（默认 zh 完全向后兼容） ----
+
+def test_render_markdown_en_sections():
+    # 英文节名全集 + 数值内容；默认 lang="zh" 时不含英文节名（向后兼容哨兵）
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    md = render_markdown(data, lang="en")
+    for section in ["Overview", "Weather", "Daily Itinerary",
+                    "Accommodation", "Budget", "Tips"]:
+        assert f"## {section}" in md
+    assert f"# {data['title']}" in md
+    # 逐日标题：date/weekday/dayLabel/theme 依次拼接
+    day0 = data["days"][0]
+    assert f"### {day0['date']} {day0['weekday']} {day0['dayLabel']} {day0['theme']}" in md
+    # 预算节：英文分类名 + Total/Per person 行，数值不变
+    budget_section = md.split("## Budget", 1)[1].split("## Tips", 1)[0]
+    for label in ["Transport", "Accommodation", "Food", "Tickets", "Other"]:
+        assert label in budget_section
+    assert "Total" in budget_section and "Per person" in budget_section
+    assert str(data["budget"]["total"]) in budget_section
+    assert str(data["budget"]["perPerson"]) in budget_section
+    # meal 活动英文行格式：**{name}** ({cuisine}) ¥{perPerson}/person
+    meal = next(a["meal"] for day in data["days"] for a in day["activities"] if a.get("meal"))
+    assert f"**{meal['name']}** ({meal['cuisine']}) ¥{meal['perPerson']}/person" in md
+    zh_md = render_markdown(data)
+    assert "## Overview" not in zh_md and "## 概览" in zh_md  # 默认 zh 不受影响
