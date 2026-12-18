@@ -11,8 +11,9 @@ RequirementState.apply_patch 完成（单一写入口）；也 **不采信 LLM �
 且 LLM 判定 destination_vague（用户意向非具体城市/地区，如"暖和的地方"）
 → 上层据此触发 N2 目的地候选推荐。
 
-LLMParseError / LLMError 兜底：返回固定口语化 reply + 空 patch +
-candidates_needed=False，不向上抛出。
+LLMError / LLMParseError 兜底：按错误类型返回如实文案（LLMError 透出
+截断后的真实错误原因 + 额度/网络排查提示；LLMParseError 与非 dict 输出
+提示重发）+ 空 patch + candidates_needed=False，不向上抛出。
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ N1_SYSTEM = (
     '{"reply": "给用户的回复", "patch": {...}, "destination_vague": false}'
 )
 
-FALLBACK_REPLY = "我走神了，再说一遍好吗？"
+PARSE_FAIL_REPLY = "AI 返回了无法解析的内容，请再发一次试试。"
 CHAT_MAX_TOKENS = 8000
 HISTORY_MAX_TURNS = 6
 WEEKDAY_CN = ["一", "二", "三", "四", "五", "六", "日"]
@@ -89,13 +90,13 @@ def chat_turn(state: RequirementState, history: list[dict],
     """N1 单轮：组装 prompt → LLM 抽取 → 返回结果。
 
     不应用 patch（服务层经 apply_patch 单一写入口）、不抛 LLM 异常
-    （LLMParseError/LLMError 兜底为固定 reply + 空 patch）。
+    （按错误类型兜底为如实文案 + 空 patch）。
     """
     prompt = build_user_prompt(state, history, user_message)
     try:
         data = llm.complete_json(N1_SYSTEM, prompt, max_tokens=CHAT_MAX_TOKENS)
         if not isinstance(data, dict):
-            return ChatTurnResult(reply=FALLBACK_REPLY, patch={}, candidates_needed=False)
+            return ChatTurnResult(reply=PARSE_FAIL_REPLY, patch={}, candidates_needed=False)
         patch = data.get("patch")
         return ChatTurnResult(
             reply=str(data.get("reply") or ""),
@@ -105,5 +106,10 @@ def chat_turn(state: RequirementState, history: list[dict],
                 and data.get("destination_vague") is True
             ),
         )
-    except (LLMParseError, LLMError):
-        return ChatTurnResult(reply=FALLBACK_REPLY, patch={}, candidates_needed=False)
+    except LLMError as e:
+        reason = str(e)[:120]
+        reply = (f"AI 服务调用失败：{reason}。"
+                 "常见原因是 token 额度用尽或网络异常，请检查 MiniMax 额度后重试。")
+        return ChatTurnResult(reply=reply, patch={}, candidates_needed=False)
+    except LLMParseError:
+        return ChatTurnResult(reply=PARSE_FAIL_REPLY, patch={}, candidates_needed=False)

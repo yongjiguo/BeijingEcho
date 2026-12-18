@@ -1,7 +1,7 @@
 # agent/tests/test_chat.py
 from trip_agent.chat import chat_turn, ChatTurnResult
 from trip_agent.requirement import RequirementState
-from trip_agent.llm import LLM
+from trip_agent.llm import LLM, LLMError
 
 def LLM_with(fake_responses):
     import json as _json
@@ -45,11 +45,29 @@ def test_prompt_carries_history_and_state(monkeypatch):
     assert "成都" in captured["user"] and "去北京" in captured["user"]
     assert "今天" in captured["user"]  # D1：日期锚点必须注入，否则相对日期无法解析
 
-def test_non_dict_output_returns_fallback():  # Task 5 携带裁决修复 #1：非 dict 兜底返回 FALLBACK
+def test_non_dict_output_returns_parse_fail_reply():  # Task 5 携带裁决修复 #1：非 dict 兜底为解析失败文案
     llm = LLM_with(['null'])  # json.loads → None（非 dict），不得返回空 reply
     state = RequirementState()
     r = chat_turn(state, [], "随便聊聊", llm)
-    assert r.reply == "我走神了，再说一遍好吗？"
+    assert "无法解析" in r.reply
+    assert r.patch == {} and r.candidates_needed is False
+
+def test_llm_error_returns_honest_service_failure():  # 兜底文案改造：LLMError 如实透出原因（429 额度样貌）
+    llm = LLM(api_key="test")
+    def fake_chat(system, user, mt):
+        raise LLMError("HTTP 429: quota exceeded")
+    llm._chat = fake_chat
+    state = RequirementState()
+    r = chat_turn(state, [], "去北京玩2天", llm)
+    assert "调用失败" in r.reply and "额度" in r.reply
+    assert "429" in r.reply  # 真实错误原因截断透出，用户可见问题本质
+    assert r.patch == {} and r.candidates_needed is False
+
+def test_llm_parse_error_returns_parse_fail_reply():  # 兜底文案改造：LLMParseError 提示重发
+    llm = LLM_with(["这不是JSON", "这不是JSON"])  # 两次解析均失败 → LLMParseError
+    state = RequirementState()
+    r = chat_turn(state, [], "去北京玩2天", llm)
+    assert "无法解析" in r.reply
     assert r.patch == {} and r.candidates_needed is False
 
 def test_vague_string_false_does_not_trigger():  # Task 5 携带裁决修复 #2："false" 字符串不触发 N2
