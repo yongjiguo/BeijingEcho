@@ -21,7 +21,9 @@
 
 SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
 九字段,missing,session_id} / candidates {candidates 五键,reply} /
-progress {node,message} / result {plan_url,summary} / error {message}。
+progress {node,message} / result {plan_url,summary,detail{title,date_range,
+days,travelers,total,per_person,weather_summary,budget_reliability_note——
+UI 摘要卡数据源，无值字段省略}} / error {message}。
 
 并发与线程约束（Task 4 审查裁决）：SessionStore **禁止跨线程共享单例**——
 每请求在 handler 线程新建实例用完即弃；后台规划线程内 KB/Tools/LLM 懒构造
@@ -117,6 +119,34 @@ def _state_event(state: RequirementState, sid: str) -> str:
     })
 
 
+def _result_detail(td: dict) -> dict:
+    """result 事件 detail 组装（UI 摘要卡数据源）：字段全部从 trip_data 取，
+    各键 .get 兜底（测试 fake 常给极简 trip_data），无值字段省略不炸。"""
+    detail = {}
+    if td.get("title"):
+        detail["title"] = td["title"]
+    if td.get("dateRange"):
+        detail["date_range"] = td["dateRange"]
+    days = td.get("days")
+    if isinstance(days, (list, tuple)):
+        detail["days"] = len(days)
+    elif isinstance(days, int) and not isinstance(days, bool):
+        detail["days"] = days
+    if td.get("travelers"):
+        detail["travelers"] = td["travelers"]
+    budget = td.get("budget") if isinstance(td.get("budget"), dict) else {}
+    if budget.get("total") is not None:
+        detail["total"] = budget["total"]
+    if budget.get("perPerson") is not None:
+        detail["per_person"] = budget["perPerson"]
+    weather = td.get("weather") if isinstance(td.get("weather"), dict) else {}
+    if weather.get("summary"):
+        detail["weather_summary"] = weather["summary"]
+    if td.get("budget_reliability_note"):
+        detail["budget_reliability_note"] = td["budget_reliability_note"]
+    return detail
+
+
 def create_app(db_path: Path, runs_dir: Path,
                kb_path: Path = Path("agent/kb.sqlite")) -> FastAPI:
     """构建 FastAPI 应用（依赖注入便于测试；模块级 app 供 uvicorn）。"""
@@ -176,11 +206,14 @@ def create_app(db_path: Path, runs_dir: Path,
                         continue
                     elif kind == "result":
                         SessionStore(db_path).set_plan_dir(sid, workdir.name)
-                        budget = payload.trip_data.get("budget") or {}
-                        summary = (f"{payload.trip_data.get('title', '')}"
+                        td = payload.trip_data if isinstance(payload.trip_data, dict) else {}
+                        budget = td.get("budget") or {}
+                        summary = (f"{td.get('title', '')}"
                                    f"｜预估 ¥{budget.get('total', 0)}")
                         yield _sse("result",
-                                   {"plan_url": f"/t/{workdir.name}", "summary": summary})
+                                   {"plan_url": f"/t/{workdir.name}",
+                                    "summary": summary,
+                                    "detail": _result_detail(td)})
                         return
                     yield _sse("error", {"message": str(payload)})
                     return

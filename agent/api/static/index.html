@@ -3,160 +3,644 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>旅行规划助手（M2a 测试页）</title>
+<title>行程管家 · AI 旅行规划</title>
 <style>
+  :root {
+    --primary: #0d9488;
+    --primary-dark: #0f766e;
+    --accent: #f59e0b;
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --ink: #1e293b;
+    --muted: #64748b;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --line: #e2e8f0;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-         background: #f4f6f9; color: #1f2933; height: 100vh;
-         display: flex; flex-direction: column; }
-  header { background: #1f6feb; color: #fff; padding: 12px 20px; font-size: 17px;
-           font-weight: 600; flex-shrink: 0; }
-  header small { font-weight: 400; opacity: .85; margin-left: 10px; font-size: 12px; }
-  #status-bar { background: #fff; border-bottom: 1px solid #e4e9ef; padding: 8px 20px;
-                display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-                flex-shrink: 0; min-height: 20px; }
-  .tag { font-size: 12px; padding: 3px 10px; border-radius: 12px; white-space: nowrap; }
-  .tag.ok { background: #e6f4ea; color: #1a7f37; }
-  .tag.miss { background: #fdecea; color: #c5221f; }
-  #main { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex;
-          flex-direction: column; gap: 10px; }
-  .msg { max-width: 76%; padding: 9px 13px; border-radius: 12px; line-height: 1.55;
-         font-size: 14px; word-break: break-word; }
-  .msg.user { align-self: flex-end; background: #1f6feb; color: #fff; }
-  .msg.assistant { align-self: flex-start; background: #fff; border: 1px solid #e4e9ef; }
-  .msg.error { align-self: center; background: #fdecea; color: #c5221f;
-               border: 1px solid #f5c6c2; font-size: 13px; }
-  #candidates { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }
-  .card { background: #fff; border: 1px solid #cfe1ff; border-radius: 10px;
-          padding: 10px 12px; width: 230px; font-size: 13px; }
-  .card h4 { font-size: 14px; margin-bottom: 6px; color: #1f6feb; }
-  .card p { margin: 2px 0; color: #52606d; }
-  .card button { margin-top: 7px; width: 100%; padding: 6px 0; border: none;
-                 border-radius: 8px; background: #1f6feb; color: #fff;
-                 font-size: 13px; cursor: pointer; }
-  .card button:hover { background: #1a5fd0; }
-  #progress { align-self: flex-start; font-size: 12px; color: #6b7785;
-              background: #eef2f7; border-radius: 10px; padding: 8px 12px;
-              max-width: 76%; }
-  #progress div { padding: 1px 0; }
-  #progress span.node { color: #1f6feb; font-weight: 600; margin-right: 6px; }
-  #result { align-self: center; background: #e6f4ea; border: 1px solid #b7dfc2;
-            border-radius: 10px; padding: 12px 18px; font-size: 14px; text-align: center; }
-  #result a { color: #1a7f37; font-weight: 600; }
-  #input-row { display: flex; gap: 8px; padding: 12px 20px; background: #fff;
-               border-top: 1px solid #e4e9ef; flex-shrink: 0; }
-  #input-row input { flex: 1; padding: 10px 14px; border: 1px solid #cbd2d9;
-                     border-radius: 10px; font-size: 14px; outline: none; }
-  #input-row input:focus { border-color: #1f6feb; }
-  #input-row button { padding: 10px 22px; border: none; border-radius: 10px;
-                      background: #1f6feb; color: #fff; font-size: 14px; cursor: pointer; }
-  #input-row button:disabled { background: #9db8e8; cursor: not-allowed; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink);
+    font-size: 14.5px; line-height: 1.6;
+    display: flex; flex-direction: column;
+  }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(13,148,136,.35); }
+    50%      { box-shadow: 0 0 0 7px rgba(13,148,136,0); }
+  }
+  @keyframes blink {
+    0%, 80%, 100% { opacity: .25; transform: translateY(0); }
+    40%           { opacity: 1;  transform: translateY(-3px); }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .55; }
+  }
+
+  /* ---- 顶栏 ---- */
+  .topbar {
+    position: sticky; top: 0; z-index: 10; flex-shrink: 0;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 3px rgba(0,0,0,.05);
+  }
+  .topbar-inner {
+    max-width: 860px; margin: 0 auto; padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand-title { font-size: 16px; font-weight: 700; color: var(--ink); }
+  .brand-sub { font-size: 12px; color: var(--muted); }
+  .conn { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .conn .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--ok); animation: breathe 2.4s ease-in-out infinite;
+  }
+  .conn.busy .dot { background: var(--accent); }
+  .conn.busy .dot { animation: breathe 1s ease-in-out infinite; }
+
+  /* ---- 对话区 ---- */
+  #main { flex: 1; overflow-y: auto; }
+  .shell {
+    max-width: 860px; margin: 0 auto;
+    padding: 18px 16px 8px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .row { display: flex; gap: 8px; align-items: flex-end; animation: slide-in .22s ease-out; }
+  .row.user { justify-content: flex-end; }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+    background: #ccfbf1; display: flex; align-items: center; justify-content: center;
+    font-size: 15px; box-shadow: 0 1px 2px rgba(0,0,0,.08);
+  }
+  .bubble {
+    max-width: 76%; padding: 10px 14px; font-size: 14.5px;
+    word-break: break-word; animation: slide-in .22s ease-out;
+  }
+  .bubble.user {
+    background: var(--primary); color: #fff;
+    border-radius: 16px 16px 4px 16px;
+  }
+  .bubble.assistant {
+    background: var(--card); color: var(--ink);
+    border-radius: 16px 16px 16px 4px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.04);
+    padding: 12px 15px;
+  }
+
+  /* ---- 通用白卡 ---- */
+  .card {
+    background: var(--card); border-radius: 14px; padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.04);
+    animation: slide-in .22s ease-out;
+  }
+
+  /* ---- 状态标签条 ---- */
+  .pill-groups { display: flex; flex-direction: column; gap: 8px; align-self: flex-start; max-width: 76%; }
+  .pill-cap { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill {
+    font-size: 12.5px; padding: 4px 11px; border-radius: 999px; white-space: nowrap;
+    animation: slide-in .22s ease-out;
+  }
+  .pill.ok { background: #dcfce7; color: #166534; }
+  .pill.miss { background: #fef3c7; color: #92400e; }
+
+  /* ---- 候选卡 ---- */
+  .cand-wrap { align-self: stretch; display: flex; flex-direction: column; gap: 10px; }
+  .cand-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;
+  }
+  .cand {
+    background: var(--card); border-radius: 14px; padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.04);
+    display: flex; flex-direction: column; gap: 6px;
+    transition: box-shadow .18s ease, transform .18s ease;
+    animation: slide-in .22s ease-out;
+  }
+  .cand:hover { box-shadow: 0 4px 10px rgba(0,0,0,.10), 0 10px 28px rgba(0,0,0,.08); transform: translateY(-2px); }
+  .cand .city { font-size: 17px; font-weight: 700; color: var(--ink); }
+  .cand .line { font-size: 13px; color: var(--ink); }
+  .cand .reason { font-size: 12.5px; color: var(--muted); }
+  .cand button {
+    margin-top: 8px; width: 100%; padding: 9px 0; border: none; cursor: pointer;
+    border-radius: 10px; background: var(--primary); color: #fff;
+    font-size: 13.5px; font-weight: 600; transition: background .15s ease;
+  }
+  .cand button:hover { background: var(--primary-dark); }
+
+  /* ---- 步骤时间线 ---- */
+  .tl-card { align-self: flex-start; width: 100%; max-width: 520px; }
+  .tl-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .tl-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+  .tl-count {
+    font-size: 12px; font-weight: 600; color: var(--primary);
+    background: #ccfbf1; border-radius: 999px; padding: 2px 10px;
+  }
+  .tl-list { display: flex; flex-direction: column; }
+  .tl-step { position: relative; display: flex; padding: 0 0 16px 0; }
+  .tl-step:last-child { padding-bottom: 2px; }
+  .tl-step::before {
+    content: ""; position: absolute; left: 8px; top: 20px; bottom: -2px;
+    width: 2px; background: var(--line);
+  }
+  .tl-step:last-child::before { display: none; }
+  .tl-dot {
+    position: absolute; left: 2px; top: 5px; z-index: 1;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--card); border: 2px solid var(--line);
+  }
+  .tl-step.active .tl-dot {
+    background: var(--primary); border-color: var(--primary);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .tl-step.done .tl-dot { background: var(--ok); border-color: var(--ok); }
+  .tl-step.done .tl-dot::after {
+    content: "✓"; position: absolute; inset: 0;
+    color: #fff; font-size: 9px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tl-body { padding-left: 28px; min-width: 0; }
+  .tl-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .tl-msg { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---- 结果摘要卡 ---- */
+  .result-card { align-self: stretch; max-width: 560px; padding: 0; overflow: hidden; }
+  .result-banner {
+    background: linear-gradient(90deg, #dcfce7, #d1fae5);
+    color: #166534; font-weight: 700; font-size: 14.5px;
+    padding: 11px 16px;
+  }
+  .result-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .result-title { font-size: 19px; font-weight: 700; color: var(--ink); }
+  .result-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;
+  }
+  .r-item {
+    background: var(--bg); border-radius: 10px; padding: 8px 11px;
+    font-size: 13px; color: var(--muted);
+  }
+  .r-item b { display: block; color: var(--ink); font-weight: 600; font-size: 13.5px; }
+  .r-note { font-size: 12.5px; color: var(--muted); }
+  .result-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn-primary {
+    flex: 1; min-width: 180px; text-align: center; text-decoration: none;
+    background: var(--accent); color: #fff; border: none; cursor: pointer;
+    padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    transition: filter .15s ease;
+  }
+  .btn-primary:hover { filter: brightness(.95); }
+  .btn-secondary {
+    flex: 1; min-width: 150px;
+    background: var(--card); color: var(--primary); cursor: pointer;
+    border: 1.5px solid var(--primary); padding: 10px 18px;
+    border-radius: 10px; font-size: 14px; font-weight: 600;
+    transition: background .15s ease;
+  }
+  .btn-secondary:hover { background: #f0fdfa; }
+
+  /* ---- 打字指示器 ---- */
+  .typing-dots { display: inline-flex; gap: 4px; align-items: center; margin-right: 8px; }
+  .typing-dots span {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--primary);
+    animation: blink 1.2s infinite;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: .15s; }
+  .typing-dots span:nth-child(3) { animation-delay: .3s; }
+  .typing-text { color: var(--muted); font-size: 13px; vertical-align: middle; }
+
+  /* ---- 错误卡 ---- */
+  .error-card {
+    align-self: center; max-width: 76%;
+    background: #fef2f2; color: #b91c1c;
+    border: 1px solid #fecaca; border-radius: 14px;
+    padding: 12px 16px; font-size: 13.5px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    animation: slide-in .22s ease-out;
+  }
+  .error-card .retry-hint { display: block; margin-top: 4px; font-size: 12.5px; color: #c2410c; }
+
+  /* ---- 确认开工 CTA ---- */
+  .cta-card { align-self: flex-start; }
+  .cta-card button {
+    background: var(--primary); color: #fff; border: none; cursor: pointer;
+    padding: 11px 26px; border-radius: 10px;
+    font-size: 14.5px; font-weight: 700;
+    box-shadow: 0 2px 8px rgba(13,148,136,.3);
+    transition: background .15s ease;
+  }
+  .cta-card button:hover { background: var(--primary-dark); }
+  .cta-card button:disabled { background: #99f6e4; cursor: not-allowed; box-shadow: none; }
+
+  /* ---- 输入区 ---- */
+  .inputbar {
+    flex-shrink: 0; position: sticky; bottom: 0;
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+  }
+  .inputbar-inner {
+    max-width: 860px; margin: 0 auto; padding: 12px 16px;
+    display: flex; gap: 10px;
+  }
+  #chat-input {
+    flex: 1; padding: 11px 16px; font-size: 14.5px; color: var(--ink);
+    background: var(--card); border: 1.5px solid var(--line); border-radius: 12px;
+    outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  #chat-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13,148,136,.15); }
+  #chat-input::placeholder { color: #94a3b8; }
+  #send-btn {
+    padding: 11px 22px; border: none; border-radius: 12px; cursor: pointer;
+    background: var(--primary); color: #fff; font-size: 14.5px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px;
+    transition: background .15s ease;
+  }
+  #send-btn:hover { background: var(--primary-dark); }
+  #send-btn:disabled { background: #99f6e4; color: #0f766e; cursor: not-allowed; }
+
+  /* ---- 移动端 ---- */
+  @media (max-width: 767px) {
+    .shell { padding: 14px 12px 6px; }
+    .bubble { max-width: 85%; }
+    .pill-groups { max-width: 85%; }
+    .error-card { max-width: 85%; }
+    .tl-card, .result-card { max-width: 100%; }
+    .inputbar-inner { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+    #send-btn { padding: 11px 16px; }
+  }
 </style>
 </head>
 <body>
-<header>旅行规划助手<small>M2a 测试页（对话 → 候选 → 规划 → 行程）</small></header>
-<div id="status-bar"></div>
-<div id="main"></div>
-<div id="input-row">
-  <input id="chat-input" type="text" placeholder="例如：12月26号从成都去北京玩两天，两个人"
-         onkeydown="if(event.key==='Enter')sendChat()">
-  <button id="send-btn" onclick="sendChat()">发送</button>
-</div>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-title">🧭 行程管家</span>
+      <span class="brand-sub">AI 旅行规划</span>
+    </div>
+    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">就绪</span></div>
+  </div>
+</header>
+<main id="main">
+  <div class="shell" id="shell"></div>
+</main>
+<footer class="inputbar">
+  <div class="inputbar-inner">
+    <input id="chat-input" type="text" autocomplete="off"
+           placeholder="例如：12月26号从成都去北京玩两天，两个人"
+           onkeydown="if(event.key==='Enter')sendChat()">
+    <button id="send-btn" onclick="sendChat()">✈ 发送</button>
+  </div>
+</footer>
 <script>
 let sessionId = null;
-const LABELS = { origin: "出发地", destination: "目的地", start_date: "出发日期",
-                 days: "行程天数", party: "出行人数" };
+let busy = false;
+let typingEl = null;
+let tl = null;  // 时间线状态 {card, countEl, list, groups:{node:{stepEl,msgEl}}}
+const NODE_NAMES = {
+  plan: "总体调度", n1: "需求理解", n2: "目的地推荐",
+  n3: "多源信息采集", n4: "智能行程编排", n5: "页面生成与质检",
+};
+const TIMELINE_TOTAL = 5;  // 规范管线 n1..n5（plan 为调度伞节点不计数）
+const FIELD_LABELS = { origin: "出发地", destination: "目的地", start_date: "出发日期",
+                       days: "行程天数", party: "出行人数" };
+const shell = document.getElementById("shell");
 const main = document.getElementById("main");
 const input = document.getElementById("chat-input");
 const sendBtn = document.getElementById("send-btn");
+const connEl = document.getElementById("conn");
+const connText = document.getElementById("conn-text");
+input.focus();
 
-function addMsg(role, text) {
+function scrollBottom() { main.scrollTop = main.scrollHeight; }
+
+function setConn(state) {
+  connEl.classList.toggle("busy", state === "busy");
+  connText.textContent = state === "busy" ? "规划中" : "就绪";
+}
+
+function setBusy(v) {
+  busy = v;
+  sendBtn.disabled = v;
+  sendBtn.textContent = v ? "规划中…" : "✈ 发送";
+  setConn(v ? "busy" : "idle");
+  if (v) showTyping(); else removeTyping();
+}
+
+function showTyping() {
+  if (typingEl) return;
+  const row = document.createElement("div");
+  row.className = "row";
+  const av = document.createElement("div");
+  av.className = "avatar"; av.textContent = "🧭";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble assistant";
+  const dots = document.createElement("span");
+  dots.className = "typing-dots";
+  dots.appendChild(document.createElement("span"));
+  dots.appendChild(document.createElement("span"));
+  dots.appendChild(document.createElement("span"));
+  const txt = document.createElement("span");
+  txt.className = "typing-text"; txt.textContent = "思考中…";
+  bubble.appendChild(dots); bubble.appendChild(txt);
+  row.appendChild(av); row.appendChild(bubble);
+  typingEl = row;
+  shell.appendChild(row);
+  scrollBottom();
+}
+
+function removeTyping() {
+  if (typingEl) { typingEl.remove(); typingEl = null; }
+}
+
+function addUserMsg(text) {
+  const row = document.createElement("div");
+  row.className = "row user";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble user";
+  bubble.textContent = text;
+  row.appendChild(bubble);
+  shell.appendChild(row);
+  scrollBottom();
+}
+
+function addAssistantMsg(text) {
+  const row = document.createElement("div");
+  row.className = "row";
+  const av = document.createElement("div");
+  av.className = "avatar"; av.textContent = "🧭";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble assistant";
+  bubble.textContent = text;
+  row.appendChild(av); row.appendChild(bubble);
+  shell.appendChild(row);
+  scrollBottom();
+}
+
+function renderError(message) {
+  removeTyping();
   const div = document.createElement("div");
-  div.className = "msg " + role;
-  div.textContent = text;
-  main.appendChild(div);
-  main.scrollTop = main.scrollHeight;
+  div.className = "error-card";
+  div.textContent = "出了点问题：" + (message || "未知错误");
+  const hint = document.createElement("span");
+  hint.className = "retry-hint";
+  hint.textContent = "请重试：重新发送消息，或点击「🚀 开始规划」再试一次";
+  div.appendChild(hint);
+  shell.appendChild(div);
+  scrollBottom();
+}
+
+function fmtMoney(v) {
+  return (typeof v === "number") ? "¥" + v.toLocaleString("zh-CN") : String(v);
 }
 
 function renderState(req, missing) {
-  const bar = document.getElementById("status-bar");
-  bar.innerHTML = "";
-  if (!missing.length) {
-    const t = document.createElement("span");
-    t.className = "tag ok";
-    t.textContent = "已识别：需求齐备";
-    bar.appendChild(t);
+  const wrap = document.createElement("div");
+  wrap.className = "card pill-groups";
+  const identified = [];
+  if (req) {
+    if (req.origin) identified.push(["🚗", "出发地 " + req.origin]);
+    if (req.destination) identified.push(["📍", "目的地 " + req.destination]);
+    if (req.start_date) identified.push(["📅", "日期 " + req.start_date]);
+    if (req.days) identified.push(["📆", req.days + " 天"]);
+    const party = [req.adults ? req.adults + " 大人" : "",
+                   req.children ? req.children + " 儿童" : "",
+                   req.elders ? req.elders + " 老人" : ""].filter(Boolean).join(" + ");
+    if (party) identified.push(["👥", party]);
+    if (req.budget) identified.push(["💰", typeof req.budget === "number"
+      ? "预算 ¥" + req.budget : "预算 " + req.budget]);
+    if (Array.isArray(req.preferences) && req.preferences.length)
+      identified.push(["⭐", req.preferences.join("、")]);
   }
-  for (const key of missing) {
-    const t = document.createElement("span");
-    t.className = "tag miss";
-    t.textContent = "缺失：" + (LABELS[key] || key);
-    bar.appendChild(t);
+  if (identified.length) {
+    const cap = document.createElement("div");
+    cap.className = "pill-cap"; cap.textContent = "已识别要素";
+    const pills = document.createElement("div");
+    pills.className = "pills";
+    for (const [icon, text] of identified) {
+      const p = document.createElement("span");
+      p.className = "pill ok"; p.textContent = icon + " " + text;
+      pills.appendChild(p);
+    }
+    wrap.appendChild(cap); wrap.appendChild(pills);
   }
+  if (missing && missing.length) {
+    const cap = document.createElement("div");
+    cap.className = "pill-cap"; cap.textContent = "还差这些信息";
+    const pills = document.createElement("div");
+    pills.className = "pills";
+    for (const key of missing) {
+      const p = document.createElement("span");
+      p.className = "pill miss";
+      p.textContent = "缺 " + (FIELD_LABELS[key] || key);
+      pills.appendChild(p);
+    }
+    wrap.appendChild(cap); wrap.appendChild(pills);
+  }
+  shell.appendChild(wrap);
+  scrollBottom();
 }
 
 function renderCandidates(candidates, reply) {
-  if (reply) addMsg("assistant", reply);
+  if (reply) addAssistantMsg(reply);
   const wrap = document.createElement("div");
-  wrap.id = "candidates";
-  for (const c of candidates) {
+  wrap.className = "cand-wrap";
+  const grid = document.createElement("div");
+  grid.className = "cand-grid";
+  for (const c of candidates || []) {
     const card = document.createElement("div");
-    card.className = "card";
-    const h = document.createElement("h4");
-    h.textContent = c.name;
-    const p1 = document.createElement("p");
-    p1.textContent = "交通：" + (c.transport_est || "待估");
-    const p2 = document.createElement("p");
-    p2.textContent = "天气：" + (c.weather_note || "暂无")
-      + (c.rain_days != null ? "，雨 " + c.rain_days + " 天" : "");
-    const p3 = document.createElement("p");
-    p3.textContent = c.fit_reason || "";
+    card.className = "cand";
+    const city = document.createElement("div");
+    city.className = "city"; city.textContent = c.name || "候选目的地";
+    const wLine = document.createElement("div");
+    wLine.className = "line";
+    let wIcon = "🌥️", wText = "天气未知";
+    if (c.rain_days === 0) { wIcon = "☀️"; wText = "晴"; }
+    else if (c.rain_days > 0) { wIcon = "🌧️"; wText = "雨 " + c.rain_days + " 天"; }
+    wLine.textContent = wIcon + " " + wText + (c.weather_note ? " · " + c.weather_note : "");
+    const tLine = document.createElement("div");
+    tLine.className = "line";
+    tLine.textContent = "🚄 " + (c.transport_est || "交通待估");
+    const reason = document.createElement("div");
+    reason.className = "reason";
+    reason.textContent = c.fit_reason || c.reason || "";
     const btn = document.createElement("button");
     btn.textContent = "选它，开始规划";
     btn.onclick = () => startPlan(c.name);
-    card.appendChild(h); card.appendChild(p1);
-    card.appendChild(p2); card.appendChild(p3); card.appendChild(btn);
-    wrap.appendChild(card);
+    card.appendChild(city); card.appendChild(wLine);
+    card.appendChild(tLine); card.appendChild(reason); card.appendChild(btn);
+    grid.appendChild(card);
   }
-  main.appendChild(wrap);
-  main.scrollTop = main.scrollHeight;
+  wrap.appendChild(grid);
+  shell.appendChild(wrap);
+  scrollBottom();
+}
+
+function ensureTimeline() {
+  if (tl) return tl;
+  const card = document.createElement("div");
+  card.className = "card tl-card";
+  const head = document.createElement("div");
+  head.className = "tl-head";
+  const title = document.createElement("span");
+  title.className = "tl-title"; title.textContent = "执行进度";
+  const count = document.createElement("span");
+  count.className = "tl-count"; count.textContent = "0/" + TIMELINE_TOTAL;
+  head.appendChild(title); head.appendChild(count);
+  const list = document.createElement("div");
+  list.className = "tl-list";
+  card.appendChild(head); card.appendChild(list);
+  shell.appendChild(card);
+  tl = { card, countEl: count, list, groups: {} };
+  scrollBottom();
+  return tl;
+}
+
+function updateTimelineCounter() {
+  if (!tl) return;
+  const n = Object.keys(tl.groups).filter(k => k !== "plan").length;
+  tl.countEl.textContent = Math.min(n, TIMELINE_TOTAL) + "/" + TIMELINE_TOTAL;
 }
 
 function addProgress(node, message) {
-  let box = document.getElementById("progress");
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "progress";
-    main.appendChild(box);
+  removeTyping();
+  const t = ensureTimeline();
+  let g = t.groups[node];
+  if (!g) {
+    const step = document.createElement("div");
+    step.className = "tl-step";
+    const dot = document.createElement("span");
+    dot.className = "tl-dot";
+    const body = document.createElement("div");
+    body.className = "tl-body";
+    const name = document.createElement("div");
+    name.className = "tl-name";
+    name.textContent = NODE_NAMES[node] || node;
+    const msg = document.createElement("div");
+    msg.className = "tl-msg";
+    body.appendChild(name); body.appendChild(msg);
+    step.appendChild(dot); step.appendChild(body);
+    t.list.appendChild(step);
+    g = { stepEl: step, msgEl: msg };
+    t.groups[node] = g;
   }
-  const line = document.createElement("div");
-  const nodeTag = document.createElement("span");
-  nodeTag.className = "node";
-  nodeTag.textContent = node;
-  line.appendChild(nodeTag);
-  line.appendChild(document.createTextNode(message));
-  box.appendChild(line);
-  main.scrollTop = main.scrollHeight;
+  g.msgEl.textContent = message;  // 同组旧消息折叠只留最新
+  // 当前步骤 = 本次更新的节点；其余全部落为完成态
+  for (const [key, grp] of Object.entries(t.groups)) {
+    grp.stepEl.classList.toggle("active", key === node);
+    grp.stepEl.classList.toggle("done", key !== node);
+  }
+  updateTimelineCounter();
+  scrollBottom();
 }
 
-function renderResult(planUrl, summary) {
-  const div = document.createElement("div");
-  div.id = "result";
-  const text = document.createElement("div");
-  text.textContent = summary;
-  const link = document.createElement("a");
-  link.href = planUrl;
-  link.target = "_blank";
-  link.textContent = "打开行程页面";
-  div.appendChild(text);
-  div.appendChild(link);
-  main.appendChild(div);
-  main.scrollTop = main.scrollHeight;
+function finishTimeline() {
+  if (!tl) return;
+  for (const grp of Object.values(tl.groups)) {
+    grp.stepEl.classList.remove("active");
+    grp.stepEl.classList.add("done");
+  }
+  tl.countEl.textContent = TIMELINE_TOTAL + "/" + TIMELINE_TOTAL;
+}
+
+function renderResult(planUrl, summary, detail) {
+  removeTyping();
+  finishTimeline();
+  const card = document.createElement("div");
+  card.className = "card result-card";
+  const banner = document.createElement("div");
+  banner.className = "result-banner";
+  banner.textContent = "✅ 行程规划完成";
+  const body = document.createElement("div");
+  body.className = "result-body";
+  const d = detail || {};
+  if (d.title) {
+    const title = document.createElement("div");
+    title.className = "result-title"; title.textContent = d.title;
+    body.appendChild(title);
+  }
+  const grid = document.createElement("div");
+  grid.className = "result-grid";
+  const items = [];
+  if (d.date_range) items.push(["📅 日期", d.date_range]);
+  if (d.days != null) items.push(["📆 行程", d.days + " 天"]);
+  if (d.travelers) items.push(["👥 出行", d.travelers]);
+  if (d.total != null) items.push(["💰 总预算", fmtMoney(d.total)]);
+  if (d.per_person != null) items.push(["👤 人均", fmtMoney(d.per_person)]);
+  if (d.weather_summary) items.push(["🌤️ 天气", d.weather_summary]);
+  for (const [label, value] of items) {
+    const it = document.createElement("div");
+    it.className = "r-item";
+    const cap = document.createElement("span"); cap.textContent = label;
+    const val = document.createElement("b"); val.textContent = value;
+    it.appendChild(cap); it.appendChild(val);
+    grid.appendChild(it);
+  }
+  if (grid.children.length) body.appendChild(grid);
+  if (d.budget_reliability_note) {
+    const note = document.createElement("div");
+    note.className = "r-note";
+    note.textContent = "ℹ️ " + d.budget_reliability_note;
+    body.appendChild(note);
+  }
+  if (!d.title && !grid.children.length) {
+    const fallback = document.createElement("div");
+    fallback.className = "r-note"; fallback.textContent = summary || "";
+    body.appendChild(fallback);
+  }
+  const actions = document.createElement("div");
+  actions.className = "result-actions";
+  const open = document.createElement("a");
+  open.className = "btn-primary";
+  open.href = planUrl; open.target = "_blank"; open.rel = "noopener";
+  open.textContent = "打开完整行程页 →";
+  const copy = document.createElement("button");
+  copy.className = "btn-secondary";
+  copy.textContent = "复制文字版链接";
+  copy.onclick = () => copyMdLink(planUrl);
+  actions.appendChild(open); actions.appendChild(copy);
+  body.appendChild(actions);
+  card.appendChild(banner); card.appendChild(body);
+  shell.appendChild(card);
+  scrollBottom();
+}
+
+function copyMdLink(planUrl) {
+  const abs = location.origin + planUrl.replace(/\/$/, "") + "/plan.md";
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(abs)
+      .then(() => window.alert("已复制文字版链接：\n" + abs))
+      .catch(() => window.prompt("请手动复制：", abs));
+  } else {
+    window.prompt("请手动复制：", abs);
+  }
+}
+
+function showPlanCta() {
+  // 要素齐（missing=[]）且未自动开工：显示确认按钮（方案 A），点击起规划
+  if (document.getElementById("plan-cta")) return;
+  const wrap = document.createElement("div");
+  wrap.id = "plan-cta";
+  wrap.className = "card cta-card";
+  const btn = document.createElement("button");
+  btn.textContent = "🚀 开始规划";
+  btn.onclick = () => { btn.disabled = true; startPlan(null); };
+  wrap.appendChild(btn);
+  shell.appendChild(wrap);
+  scrollBottom();
 }
 
 function onEvent(ev, data) {
   if (!ev) return;
-  if (ev === "message") addMsg(data.role, data.text);
+  removeTyping();
+  if (ev === "message") {
+    if (data.role === "user") addUserMsg(data.text);
+    else addAssistantMsg(data.text);
+  }
   else if (ev === "state") {
     sessionId = data.session_id;
     renderState(data.requirement, data.missing);
@@ -164,8 +648,8 @@ function onEvent(ev, data) {
   }
   else if (ev === "candidates") renderCandidates(data.candidates, data.reply);
   else if (ev === "progress") addProgress(data.node, data.message);
-  else if (ev === "result") renderResult(data.plan_url, data.summary);
-  else if (ev === "error") addMsg("error", "出错了：" + (data && data.message ? data.message : "未知错误"));
+  else if (ev === "result") renderResult(data.plan_url, data.summary, data.detail);
+  else if (ev === "error") renderError(data && data.message ? data.message : "未知错误");
 }
 
 function handleBlock(block) {
@@ -198,47 +682,34 @@ async function readSSE(resp) {
 }
 
 async function postStream(url, payload) {
-  sendBtn.disabled = true;
+  if (busy) return;
+  setBusy(true);
   try {
     const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (!resp.ok) { addMsg("error", "请求失败：HTTP " + resp.status); return; }
+    if (!resp.ok) { renderError("请求失败：HTTP " + resp.status); return; }
     await readSSE(resp);
   } catch (err) {
-    addMsg("error", "连接异常：" + err);
+    renderError("连接异常：" + err);
   } finally {
-    sendBtn.disabled = false;
+    setBusy(false);
   }
-}
-
-function showPlanCta() {
-  // 要素齐（missing=[]）且未自动开工：显示确认按钮（方案 A），样式复用候选卡
-  if (document.getElementById("plan-cta")) return;
-  const wrap = document.createElement("div");
-  wrap.id = "plan-cta";
-  wrap.className = "card";
-  wrap.style.alignSelf = "flex-start";
-  const btn = document.createElement("button");
-  btn.textContent = "🚀 开始规划";
-  btn.onclick = () => startPlan(null);
-  wrap.appendChild(btn);
-  main.appendChild(wrap);
-  main.scrollTop = main.scrollHeight;
 }
 
 function sendChat() {
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || busy) return;
   input.value = "";
-  addMsg("user", text);
+  addUserMsg(text);
   postStream("/api/chat", { session_id: sessionId, message: text });
 }
 
 function startPlan(choice) {
-  if (choice) addMsg("user", "选择目的地：" + choice);
+  if (busy) return;
+  if (choice) addUserMsg("选择目的地：" + choice);
   const payload = { session_id: sessionId };
   if (choice) payload.destination_choice = choice;
   postStream("/api/plan", payload);

@@ -96,7 +96,12 @@ def test_chat_auto_plan_bridges_progress_and_result(monkeypatch, tmp_path):
     def fake_run(req, kb, tools, llm, workdir, events):
         assert req.destination == "北京" and req.origin == "成都"
         events("n3", "开始采集")
-        return SimpleNamespace(trip_data={"title": "北京两日", "budget": {"total": 6000}})
+        return SimpleNamespace(trip_data={
+            "title": "北京两日", "dateRange": "2026-12-26 ~ 2026-12-27",
+            "days": [{"dayLabel": "D1"}, {"dayLabel": "D2"}],
+            "travelers": "2 大人", "budget": {"total": 6000, "perPerson": 3000},
+            "weather": {"summary": "晴 -5~3℃"},
+        })
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
     r = client.post("/api/chat", json={"message": "12月26号从成都去北京玩两天，两个人，开始吧"})
     events = _parse_sse(r.text)
@@ -105,8 +110,36 @@ def test_chat_auto_plan_bridges_progress_and_result(monkeypatch, tmp_path):
     result = next(data for ev, data in events if ev == "result")
     assert result["plan_url"].startswith("/t/plan-")
     assert "北京两日" in result["summary"] and "6000" in result["summary"]
+    # result 事件协议扩展：detail 对象（UI 摘要卡数据源），summary 保留向后兼容
+    detail = result["detail"]
+    assert detail["title"] == "北京两日"
+    assert detail["total"] == 6000
+    assert detail["days"] == 2  # len(trip_data.days)
+    assert detail["per_person"] == 3000
+    assert detail["date_range"] == "2026-12-26 ~ 2026-12-27"
+    assert detail["travelers"] == "2 大人"
+    assert detail["weather_summary"] == "晴 -5~3℃"
     sid = next(data["session_id"] for ev, data in events if ev == "state")
     assert app.state.store.get_plan_dir(sid) == result["plan_url"][3:]  # result 已落库
+
+def test_plan_result_detail_omits_missing_fields(monkeypatch, tmp_path):
+    """/api/plan result：detail 对 trip_data 各键 .get 兜底——缺字段省略不炸
+    （极简 fake trip_data 只有 title/budget.total）。"""
+    from types import SimpleNamespace
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    import trip_agent.pipeline as pipe_mod
+    def fake_run(req, kb, tools, llm, workdir, events):
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    client = TestClient(app)
+    r = client.post("/api/plan", json={"session_id": sid})
+    events = _parse_sse(r.text)
+    result = next(data for ev, data in events if ev == "result")
+    assert result["detail"]["title"] == "北京行"
+    assert result["detail"]["total"] == 6000
+    for absent in ("date_range", "days", "travelers", "per_person", "weather_summary"):
+        assert absent not in result["detail"]
 
 def test_chat_candidates_via_hard_gate(monkeypatch, tmp_path):
     """destination 缺失且 candidates_needed：服务层硬门触发 N2 → candidates 事件，不自动规划。"""
@@ -190,12 +223,17 @@ def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
                for ev, data in events)
 
 def test_index_has_plan_confirm_button():
-    """前端：state 事件 missing=[] 显示「🚀 开始规划」按钮，点击 POST /api/plan。"""
+    """前端：state 事件 missing=[] 显示「🚀 开始规划」按钮，点击 POST /api/plan；
+    UI 升级后新增：步骤时间线「执行进度」标题 + 结果摘要卡「打开完整行程页」CTA。"""
     html = (Path(__file__).resolve().parent.parent / "api" / "static"
             / "index.html").read_text(encoding="utf-8")
     assert "🚀 开始规划" in html
     assert "missing.length === 0" in html
     assert "/api/plan" in html
+    assert "执行进度" in html
+    assert "打开完整行程页" in html
+    assert "选它，开始规划" in html
+    assert "出了点问题" in html
 
 # ---- 确认词收紧（修复"行"/"ok"/"go" 子串误命中："行程改成5天"含"行"被误判确认） ----
 
