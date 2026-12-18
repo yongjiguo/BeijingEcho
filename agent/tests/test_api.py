@@ -14,17 +14,35 @@ def _parse_sse(text):
         if ev: events.append((ev, json.loads(data) if data else None))
     return events
 
+def test_session_id_whitelist_rejects_malicious(tmp_path):
+    """审查裁决修复1：session_id 白名单 ^[a-zA-Z0-9]{1,32}$，恶意 sid → 400
+    （防 workdir 路径注入：runs_dir / f"plan-{sid[:8]}" 可上跳目录）。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.post("/api/chat", json={"session_id": "../..", "message": "你好"}).status_code == 400
+    assert client.post("/api/plan", json={"session_id": "../.."}).status_code == 400
+    assert client.post("/api/chat", json={"session_id": "a"*33, "message": "hi"}).status_code == 400
+    assert client.post("/api/chat", json={"session_id": "会话/../", "message": "hi"}).status_code == 400
+
 def test_chat_full_flow_ready(monkeypatch, tmp_path):
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
     # N1 一次提取全要素（destination 明确，不触发 N2）
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    from types import SimpleNamespace
     def fake_llm_factory():
         llm = llm_mod.LLM(api_key="test")
         seq = iter(['{"reply": "齐了，开始规划？", "patch": {"origin":"成都","destination":"北京","start_date":"2026-12-26","days":2,"adults":2}, "destination_vague": false}'])
         llm._chat = lambda s,u,mt: next(seq)
         return llm
     monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    # 审查裁决修复2：is_ready 后自动规划走真实 run_pipeline，其 weather 工具
+    # 会真实外呼 wttr.in——注入天气假件恢复测试离线纯度（flyai/search/xhs
+    # 无 key/CLI 缺失本就降级不外呼）
+    import trip_agent.api as api_mod
+    stub_tools = SimpleNamespace(weather=SimpleNamespace(
+        get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
+    monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
     r = client.post("/api/chat", json={"message": "12月26号从成都去北京玩两天，两个人"})
     assert r.status_code == 200 and "text/event-stream" in r.headers["content-type"]
     events = _parse_sse(r.text)

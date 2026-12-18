@@ -69,3 +69,39 @@ cd agent && .venv/bin/python -m pytest
 ```
 
 全部测试离线（FakeLLM / FakeTools / fixtures），不产生任何真实外呼。
+
+## 6. M2a 对话服务（SSE 测试页）
+
+对话式规划闭环：N1 要素对话 → N2 目的地候选卡 → 点击候选 → N3/N4/N5 规划进度流 → 出行程链接。
+
+### 启动
+
+```bash
+source ~/.zshenv
+# 在仓库根目录（TravelTrips/）下执行——api.py 的 sessions/runs/kb 默认路径
+# 是相对仓库根的 agent/ 前缀，cwd 不对会把产物写到 agent/agent/ 下
+PYTHONPATH=agent agent/.venv/bin/uvicorn trip_agent.api:app --port 8000
+```
+
+- `--port` 可换（本机 8000 若被占用，如 `--port 8001`）
+- 启动后 `curl http://127.0.0.1:8000/` 应返回 200
+
+### 测试页
+
+浏览器打开 `http://127.0.0.1:8000/`：
+
+1. 输入需求（如「12月30号从成都出发，两口子去暖和的地方玩4天，预算8000」）发送
+2. N1 抽取要素并追问缺失项；说「暖和的地方」这类模糊意向会触发 N2 候选卡（3–5 个候选，含天气/交通/理由）
+3. 点击候选卡的「选它，开始规划」→ 页面实时滚动 n3/n4/n5 进度
+4. 完成后出现 result 区块，点「打开行程页面」查看 `/t/<plan-dir>` 的 plan.html
+5. 单次规划约 2–7 分钟（主要耗时在 M4 编排 LLM）
+
+### 会话与产物文件
+
+| 文件 | 说明 |
+|---|---|
+| `agent/sessions.sqlite` | 会话库（session_id、九要素状态、对话消息、plan_dir）；删掉即重置全部会话 |
+| `agent/runs/plan-<sid前8位>/` | 每次规划的产物目录：`plan.html` / `plan.md` / `tripData.json` / `sources/*.json` |
+| `agent/kb.sqlite` | 知识库（N3 采集前置事实，见 §3 导入） |
+
+SSE 事件 6 种：`message` / `state` / `candidates` / `progress` / `result` / `error`（data 均为单行 JSON）。接口安全：session_id 白名单 `^[a-zA-Z0-9]{1,32}$`，`/t/<dir>` 目录名白名单 `^[a-zA-Z0-9-]+$`。

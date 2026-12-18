@@ -51,6 +51,9 @@ from trip_agent.session_store import SessionStore
 from trip_agent.tools import Tools
 
 _DIR_NAME_RE = re.compile(r"^[a-zA-Z0-9-]+$")
+# session_id 白名单（Task 5 审查裁决）：workdir = runs_dir / f"plan-{sid[:8]}"
+# 恶意 sid（如 "../.."）可路径注入上跳写 runs 父目录，故 chat/plan 入口强校验
+_SESSION_ID_RE = re.compile(r"^[a-zA-Z0-9]{1,32}$")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "api" / "static"
 PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
 PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
@@ -172,6 +175,8 @@ def create_app(db_path: Path, runs_dir: Path,
 
     @application.post("/api/chat")
     def api_chat(body: ChatBody):
+        if body.session_id and not _SESSION_ID_RE.match(body.session_id):
+            raise HTTPException(status_code=400, detail="非法 session_id")
         store = SessionStore(db_path)  # 每请求新建实例
         sid = body.session_id if body.session_id else store.create_session()
         state = store.get_state(sid)
@@ -202,6 +207,8 @@ def create_app(db_path: Path, runs_dir: Path,
 
     @application.post("/api/plan")
     def api_plan(body: PlanBody):
+        if not _SESSION_ID_RE.match(body.session_id):
+            raise HTTPException(status_code=400, detail="非法 session_id")
         store = SessionStore(db_path)  # 每请求新建实例
         state = store.get_state(body.session_id)
         if body.destination_choice:
