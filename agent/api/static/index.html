@@ -204,6 +204,28 @@
   }
   .btn-secondary:hover { background: #f0fdfa; }
 
+  /* ---- 行程预览 iframe 卡（对话流内嵌行程页） ---- */
+  .preview-card { align-self: stretch; max-width: 560px; padding: 0; overflow: hidden; }
+  .preview-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 14px; background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .preview-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .preview-open { font-size: 12.5px; font-weight: 600; color: var(--primary); text-decoration: none; }
+  .preview-open:hover { text-decoration: underline; }
+  .preview-body {
+    position: relative;
+    background: linear-gradient(110deg, #f1f5f9 8%, #e2e8f0 18%, #f1f5f9 33%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  .preview-loading {
+    position: absolute; inset: 0; z-index: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 13px;
+  }
+
   /* ---- 打字指示器 ---- */
   .typing-dots { display: inline-flex; gap: 4px; align-items: center; margin-right: 8px; }
   .typing-dots span {
@@ -269,7 +291,7 @@
     .bubble { max-width: 85%; }
     .pill-groups { max-width: 85%; }
     .error-card { max-width: 85%; }
-    .tl-card, .result-card { max-width: 100%; }
+    .tl-card, .result-card, .preview-card { max-width: 100%; }
     .inputbar-inner { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
     #send-btn { padding: 11px 16px; }
   }
@@ -606,7 +628,37 @@ function renderResult(planUrl, summary, detail) {
   body.appendChild(actions);
   card.appendChild(banner); card.appendChild(body);
   shell.appendChild(card);
+  renderPreviewCard(planUrl);
   scrollBottom();
+}
+
+function renderPreviewCard(planUrl) {
+  // 结果摘要卡之后内嵌行程预览 iframe：对话流内直接看行程页（同源加载无跨域），
+  // loading 占位骨架在 iframe onload 后隐藏；标题栏保留「新窗口打开」跳转入口。
+  const card = document.createElement("div");
+  card.className = "card preview-card";
+  const head = document.createElement("div");
+  head.className = "preview-head";
+  const title = document.createElement("span");
+  title.className = "preview-title"; title.textContent = "📋 行程预览";
+  const open = document.createElement("a");
+  open.className = "preview-open";
+  open.href = planUrl; open.target = "_blank"; open.rel = "noopener";
+  open.textContent = "⧉ 新窗口打开";
+  head.appendChild(title); head.appendChild(open);
+  const body = document.createElement("div");
+  body.className = "preview-body";
+  const loading = document.createElement("div");
+  loading.className = "preview-loading"; loading.textContent = "预览加载中…";
+  const frame = document.createElement("iframe");
+  frame.src = planUrl;
+  frame.title = "行程预览";
+  frame.loading = "lazy";
+  frame.setAttribute("style", "width:100%;height:600px;border:0;border-radius:0 0 14px 14px;background:#fff;position:relative;z-index:1;display:block");
+  frame.onload = () => { loading.style.display = "none"; };
+  body.appendChild(loading); body.appendChild(frame);
+  card.appendChild(head); card.appendChild(body);
+  shell.appendChild(card);
 }
 
 async function copyMdContent(planUrl) {

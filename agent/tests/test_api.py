@@ -229,7 +229,8 @@ def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
 
 def test_index_has_plan_confirm_button():
     """前端：state 事件 missing=[] 显示「🚀 开始规划」按钮，点击 POST /api/plan；
-    UI 升级后新增：步骤时间线「执行进度」标题 + 结果摘要卡「打开完整行程页」CTA。"""
+    UI 升级后新增：步骤时间线「执行进度」标题 + 结果摘要卡「打开完整行程页」CTA；
+    结果摘要卡后内嵌「行程预览」iframe 卡（对话流内直接看行程页，loading 占位）。"""
     html = (Path(__file__).resolve().parent.parent / "api" / "static"
             / "index.html").read_text(encoding="utf-8")
     assert "🚀 开始规划" in html
@@ -239,6 +240,10 @@ def test_index_has_plan_confirm_button():
     assert "打开完整行程页" in html
     assert "选它，开始规划" in html
     assert "出了点问题" in html
+    # 内嵌行程预览 iframe：DOM 方式创建 iframe + 预览卡标题文案 + loading 占位
+    assert 'createElement("iframe")' in html
+    assert "行程预览" in html
+    assert "预览加载中" in html
 
 # ---- 确认词收紧（修复"行"/"ok"/"go" 子串误命中："行程改成5天"含"行"被误判确认） ----
 
