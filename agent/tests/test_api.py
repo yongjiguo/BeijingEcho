@@ -661,8 +661,10 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
             if "开始规划" in line:
                 break
         assert entered.wait(timeout=5)        # worker 确已进入首个 LLM 调用
+        # 断开前先持有 token 引用：Task 3 起流结束的 finally 会 pop
+        # active_tokens[sid]（回收观测点防无界增长），故不可在 close 后再取。
+        token = app.state.active_tokens[sid]
     # 退出流上下文 = 客户端断开 → 生成器 finally → token.cancel()
-    token = app.state.active_tokens[sid]
     gate.set()                                 # 放行首个 LLM 调用
     deadline = time.time() + 3
     while not token.cancelled and time.time() < deadline:
@@ -671,3 +673,89 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
     assert token.cancelled is True
     assert calls["n"] == 1                     # 仅首个 N4 调用；英文翻译未执行
     assert calls["n"] < 2                      # 严格少于完整跑完的次数
+
+
+# ---- M2b Task 3：同会话规划互斥（真并发 → 仅一个进管线，其余立即被拒） ----
+
+def test_plan_concurrent_same_session_rejected(monkeypatch, tmp_path):
+    """同一 sid 并发的两个 /api/plan：用阻塞栅栏（worker 进入管线后停在 Event）
+    确保两请求真的重叠——恰好一个进管线（progress/result），另一个只收一条 error
+    （message 含"已有规划"），且被拒请求 HTTP 仍 200 + SSE（不破坏前端流解析）。
+
+    "真并发"手段：TestClient 不在 `with` 上下文时每次请求各自起一个 blocking
+    portal / 事件循环（starlette/testclient.py:486-491），故在两个线程里各发一次
+    请求即为真并发；再用 threading.Event 卡住先到的 worker，制造稳定的重叠窗口。
+    """
+    import threading
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+
+    entered = threading.Event()   # 请求 A 的 worker 已进管线（此时 A 已持锁）
+    release = threading.Event()   # 放行 A 的 worker 收尾
+
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        entered.set()
+        assert release.wait(timeout=5)   # 停住，打开请求重叠窗口
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)   # 不用 with：每次请求独立 portal → 跨线程真并发
+
+    first = {}
+
+    def run_first():
+        first["resp"] = client.post("/api/plan", json={"session_id": sid})
+
+    t = threading.Thread(target=run_first)
+    t.start()
+    try:
+        assert entered.wait(timeout=5)          # A 进管线并持锁：重叠窗口已打开
+        second = client.post("/api/plan", json={"session_id": sid})   # 主线程发 B
+        # B 立即被拒：HTTP 200 + 单条 error，无 progress/result（不启动 worker）
+        assert second.status_code == 200
+        ev_b = _parse_sse(second.text)
+        assert [ev for ev, _ in ev_b] == ["error"]
+        assert "已有规划" in ev_b[0][1]["message"]
+    finally:
+        release.set()                            # 无论如何放行 A，避免线程悬挂
+    t.join(timeout=5)
+    assert not t.is_alive()
+    # A 侧正常进管线并收尾：progress + result，无 error
+    ev_a = _parse_sse(first["resp"].text)
+    kinds_a = [ev for ev, _ in ev_a]
+    assert "progress" in kinds_a and "result" in kinds_a and "error" not in kinds_a
+
+
+def test_plan_lock_released_after_finish(monkeypatch, tmp_path):
+    """第一次规划跑完后锁被释放：同 sid 再次 /api/plan 能正常进管线（progress+result）；
+    且流结束后 active_tokens 中该 sid 已回收（Task 2 审查 P3-2）。"""
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+
+    calls = {"n": 0}
+
+    def fake_run(req, kb, tools, llm, workdir, events):
+        calls["n"] += 1
+        events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)
+
+    r1 = client.post("/api/plan", json={"session_id": sid})
+    k1 = [ev for ev, _ in _parse_sse(r1.text)]
+    assert "progress" in k1 and "result" in k1
+    assert sid not in app.state.active_tokens          # token 已回收（P3-2 修复）
+
+    r2 = client.post("/api/plan", json={"session_id": sid})
+    k2 = [ev for ev, _ in _parse_sse(r2.text)]
+    assert "progress" in k2 and "result" in k2         # 锁已释放 → 再次进管线
+    assert calls["n"] == 2

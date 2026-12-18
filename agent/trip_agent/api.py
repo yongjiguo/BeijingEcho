@@ -55,6 +55,7 @@ import queue
 import re
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import date
@@ -99,6 +100,31 @@ HISTORY_LIMIT = 6  # N1 滚动窗口（chat.HISTORY_MAX_TURNS 同口径）
 _CONFIRM_WORDS = ("开始", "开始吧", "规划吧", "好的", "确认", "没问题", "就这么定")
 
 _SSE_HEADERS = {"Cache-Control": "no-cache"}
+
+# 同会话规划互斥（Task 3）：同一 session_id 并发触发规划（/api/plan 或 chat 确认
+# 路径）时只允许一个进入管线，其余立即收到 error 事件——消除"两个 worker 并发写
+# 同一个 plan-{sid[:8]} 目录"的竞态。进程内锁（本地单进程部署足够）；GUARD 保护
+# dict 的取/建；条目本身很小且**不删除**，避免"释放后删除 / 新请求重建"竞态。
+PLAN_BUSY_MESSAGE = "该会话已有规划正在进行中，请稍候"
+_PLAN_LOCKS: dict[str, threading.Lock] = {}
+_PLAN_LOCKS_GUARD = threading.Lock()
+
+
+def _acquire_plan_lock(sid: str) -> bool:
+    """非阻塞取得该 sid 的规划锁；已有规划在跑则返回 False（不阻塞、不排队）。"""
+    with _PLAN_LOCKS_GUARD:
+        lock = _PLAN_LOCKS.get(sid)
+        if lock is None:
+            lock = threading.Lock()
+            _PLAN_LOCKS[sid] = lock
+    return lock.acquire(blocking=False)
+
+
+def _release_plan_lock(sid: str) -> None:
+    """释放该 sid 的规划锁（条目保留：删除会与并发的取/建有竞态）。"""
+    lock = _PLAN_LOCKS.get(sid)
+    if lock is not None:
+        lock.release()
 
 
 def _is_confirm(text: str) -> bool:
@@ -240,7 +266,15 @@ def create_app(db_path: Path, runs_dir: Path,
         llm 在 submit 前构造（仅读环境变量无 IO，线程共享安全）、由 worker 闭包
         使用；生成器在 result/error（q.put 即 worker 已收尾，写入可见）读一次
         llm.total_usage 附到事件——本次规划的 LLM 总消耗。
+
+        同会话互斥（Task 3）：入口先抢 sid 级规划锁；抢不到说明该会话已有规划在跑
+        → 返回只 yield 一条 error 事件的生成器（HTTP 仍 200，不启动 worker、不建
+        executor），避免并发写同一 plan-{sid[:8]} 目录。
         """
+        if not _acquire_plan_lock(sid):
+            def _rejected():
+                yield _sse("error", {"message": PLAN_BUSY_MESSAGE})
+            return _rejected()
         q: queue.Queue = queue.Queue()
         workdir = runs_dir / f"plan-{sid[:8]}"
         executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
@@ -313,6 +347,11 @@ def create_app(db_path: Path, runs_dir: Path,
                 # 令仍在后台跑的 worker 在下一个检查点提前退出，不再烧 token。
                 token.cancel()
                 executor.shutdown(wait=False)
+                # 回收观测点（Task 2 审查 P3-2）：长跑服务里 sid→token 会无界增长，
+                # 流结束（完成/异常/取消/断开四路径）即移除。
+                application.state.active_tokens.pop(sid, None)
+                # 释放同会话规划锁（四路径同上）：放下一个规划请求进管线。
+                _release_plan_lock(sid)
 
         return _gen()
 
