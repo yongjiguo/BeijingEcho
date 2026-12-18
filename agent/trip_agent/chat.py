@@ -53,12 +53,17 @@ HISTORY_MAX_TURNS = 6
 WEEKDAY_CN = ["一", "二", "三", "四", "五", "六", "日"]
 
 # 偏好/否定信号词（对话中自动沉淀为偏好规则，brief「否定/偏好信号」）：
-# 多字词优先，避免"别"误命中"特别/告别"、"不"误命中"不错"等中性词。
+# 多字词优先，避免"别"误命中"特别/告别"、"不"误命中"不错"等中性词；
+# "不能吃/不太能吃"等覆盖"我不能吃辣""不太能吃辣"的饮食忌口表达。
 _INSIGHT_SIGNALS = (
     "不吃", "不喝", "不要", "不喜欢", "不推荐", "别推荐",
+    "不能吃", "不能喝", "不太能吃", "不太能喝",
     "避免", "忌口", "忌吃", "禁止", "讨厌", "过敏", "偏好", "喜欢",
 )
 _INSIGHT_CLAUSE_SPLIT = re.compile(r"[，,。.；;！!？?\n]")
+# 正反问句式（A 不 A：要不要／喜不喜欢／去不去）是询问而非偏好表达，
+# 单靠子串会误命中"不要""喜欢"，故整句跳过不沉淀。
+_INSIGHT_ANOTA = re.compile(r"([\u4e00-\u9fff])不\1")
 
 
 @dataclass
@@ -77,6 +82,7 @@ def _extract_insight_patch(user_message: str, dest: str | None = None) -> list[d
     """从用户话语抽取偏好/否定规则：命中信号词的分句沉淀为 {"text", "dest"}。
 
     仅依赖用户话语（不依赖 LLM），故解析失败/外呼失败路径同样可沉淀。
+    正反问（"要不要""喜不喜欢"）是询问句，整句跳过，避免把中性/疑问表达误当偏好。
     """
     text = (user_message or "").strip()
     if not text:
@@ -84,7 +90,9 @@ def _extract_insight_patch(user_message: str, dest: str | None = None) -> list[d
     patches: list[dict] = []
     for clause in _INSIGHT_CLAUSE_SPLIT.split(text):
         clause = clause.strip()
-        if clause and any(sig in clause for sig in _INSIGHT_SIGNALS):
+        if not clause or _INSIGHT_ANOTA.search(clause):
+            continue
+        if any(sig in clause for sig in _INSIGHT_SIGNALS):
             patches.append({"text": clause, "dest": dest or ""})
     return patches
 

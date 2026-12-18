@@ -104,3 +104,40 @@ def test_chat_insight_patch_survives_llm_error():
     state = RequirementState()
     r = chat_turn(state, [], "不要安排辣的餐厅", llm)
     assert r.insight_patch and any("辣" in item["text"] for item in r.insight_patch)
+
+# ---- 修复轮：收紧抽取，消除疑问/中性句误命中，并补召回忌口表达 ----
+
+def test_chat_choice_question_not_extracted():
+    """「你要不要去长城？」是正反问（要不要），属询问而非偏好，不得沉淀。"""
+    llm = LLM_with(['{"reply": "好", "patch": {}, "destination_vague": false}'])
+    state = RequirementState(destination="北京")
+    r = chat_turn(state, [], "你要不要去长城？", llm)
+    assert r.insight_patch == []
+
+def test_chat_choice_sentence_without_qmark_not_extracted():
+    """「要不要安排一天购物」无问号但仍是正反问，不得沉淀。"""
+    llm = LLM_with(['{"reply": "好", "patch": {}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "要不要安排一天购物", llm)
+    assert r.insight_patch == []
+
+def test_chat_anota_like_phrase_not_extracted():
+    """「我们喜不喜欢海边都行」含"喜不喜欢"正反问，是中性态度，不得沉淀。"""
+    llm = LLM_with(['{"reply": "好", "patch": {}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "我们喜不喜欢海边都行", llm)
+    assert r.insight_patch == []
+
+def test_chat_recalls_cannot_eat_spicy():
+    """补召回：「我不能吃辣」应命中为忌口偏好（不能吃）。"""
+    llm = LLM_with(['{"reply": "好", "patch": {}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "我不能吃辣", llm)
+    assert r.insight_patch and any("辣" in item["text"] for item in r.insight_patch)
+
+def test_chat_recalls_not_too_good_at_spicy():
+    """补召回：「不太能吃辣」应命中为忌口偏好（不太能吃）。"""
+    llm = LLM_with(['{"reply": "好", "patch": {}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "不太能吃辣", llm)
+    assert r.insight_patch and any("辣" in item["text"] for item in r.insight_patch)
