@@ -75,3 +75,32 @@ def test_vague_string_false_does_not_trigger():  # Task 5 携带裁决修复 #2�
     state = RequirementState()
     r = chat_turn(state, [], "从成都出发", llm)
     assert r.candidates_needed is False  # bool("false") 曾误判 True
+
+# ---- M2b-1：对话中抽取偏好/否定规则沉淀为 insight_patch ----
+
+def test_chat_extracts_insight_patch():
+    """用户否定偏好（"我不吃辣，别推荐川菜"）→ insight_patch 非空，
+    text 含关键词"辣"，元素形状含 text + dest。"""
+    llm = LLM_with(['{"reply": "好的，记下了", "patch": {}, "destination_vague": false}'])
+    state = RequirementState(destination="三亚")
+    r = chat_turn(state, [], "我不吃辣，别推荐川菜", llm)
+    assert r.insight_patch                       # 非空
+    assert any("辣" in item["text"] for item in r.insight_patch)
+    assert all({"text", "dest"} <= set(item) for item in r.insight_patch)
+
+def test_chat_no_insight_patch_for_neutral_message():
+    """中性叙述（无否定/偏好信号）→ insight_patch 为空列表。"""
+    llm = LLM_with(['{"reply": "好的", "patch": {}, "destination_vague": false}'])
+    state = RequirementState()
+    r = chat_turn(state, [], "我想去北京玩三天", llm)
+    assert r.insight_patch == []
+
+def test_chat_insight_patch_survives_llm_error():
+    """LLM 失败兜底路径同样回填 insight_patch（规则源自用户话语，不依赖 LLM）。"""
+    llm = LLM(api_key="test")
+    def fake_chat(system, user, mt):
+        raise LLMError("HTTP 429: quota exceeded")
+    llm._chat = fake_chat
+    state = RequirementState()
+    r = chat_turn(state, [], "不要安排辣的餐厅", llm)
+    assert r.insight_patch and any("辣" in item["text"] for item in r.insight_patch)

@@ -18,7 +18,8 @@ LLMError / LLMParseError 兜底：按错误类型返回如实文案（LLMError �
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from datetime import date
 
 from .llm import LLM, LLMError, LLMParseError
@@ -51,15 +52,41 @@ CHAT_MAX_TOKENS = 8000
 HISTORY_MAX_TURNS = 6
 WEEKDAY_CN = ["一", "二", "三", "四", "五", "六", "日"]
 
+# 偏好/否定信号词（对话中自动沉淀为偏好规则，brief「否定/偏好信号」）：
+# 多字词优先，避免"别"误命中"特别/告别"、"不"误命中"不错"等中性词。
+_INSIGHT_SIGNALS = (
+    "不吃", "不喝", "不要", "不喜欢", "不推荐", "别推荐",
+    "避免", "忌口", "忌吃", "禁止", "讨厌", "过敏", "偏好", "喜欢",
+)
+_INSIGHT_CLAUSE_SPLIT = re.compile(r"[，,。.；;！!？?\n]")
+
 
 @dataclass
 class ChatTurnResult:
     """一轮 N1 对话产物（Task 5 服务层消费）：reply 展示、patch 待服务层应用、
-    candidates_needed 触发 N2 候选推荐。"""
+    candidates_needed 触发 N2 候选推荐；insight_patch 为本轮从用户话语抽取的
+    偏好/否定规则（元素 {"text", "dest"}，可为空列表），服务层据此写入 KB。"""
 
     reply: str
     patch: dict
     candidates_needed: bool
+    insight_patch: list[dict] = field(default_factory=list)
+
+
+def _extract_insight_patch(user_message: str, dest: str | None = None) -> list[dict]:
+    """从用户话语抽取偏好/否定规则：命中信号词的分句沉淀为 {"text", "dest"}。
+
+    仅依赖用户话语（不依赖 LLM），故解析失败/外呼失败路径同样可沉淀。
+    """
+    text = (user_message or "").strip()
+    if not text:
+        return []
+    patches: list[dict] = []
+    for clause in _INSIGHT_CLAUSE_SPLIT.split(text):
+        clause = clause.strip()
+        if clause and any(sig in clause for sig in _INSIGHT_SIGNALS):
+            patches.append({"text": clause, "dest": dest or ""})
+    return patches
 
 
 def build_user_prompt(state: RequirementState, history: list[dict],
@@ -93,10 +120,13 @@ def chat_turn(state: RequirementState, history: list[dict],
     （按错误类型兜底为如实文案 + 空 patch）。
     """
     prompt = build_user_prompt(state, history, user_message)
+    insight_patch = _extract_insight_patch(user_message, state.destination)
     try:
         data = llm.complete_json(N1_SYSTEM, prompt, max_tokens=CHAT_MAX_TOKENS)
         if not isinstance(data, dict):
-            return ChatTurnResult(reply=PARSE_FAIL_REPLY, patch={}, candidates_needed=False)
+            return ChatTurnResult(reply=PARSE_FAIL_REPLY, patch={},
+                                  candidates_needed=False,
+                                  insight_patch=insight_patch)
         patch = data.get("patch")
         return ChatTurnResult(
             reply=str(data.get("reply") or ""),
@@ -105,11 +135,15 @@ def chat_turn(state: RequirementState, history: list[dict],
                 "destination" in state.missing_core()
                 and data.get("destination_vague") is True
             ),
+            insight_patch=insight_patch,
         )
     except LLMError as e:
         reason = str(e)[:120]
         reply = (f"AI 服务调用失败：{reason}。"
                  "常见原因是 token 额度用尽或网络异常，请检查 MiniMax 额度后重试。")
-        return ChatTurnResult(reply=reply, patch={}, candidates_needed=False)
+        return ChatTurnResult(reply=reply, patch={}, candidates_needed=False,
+                              insight_patch=insight_patch)
     except LLMParseError:
-        return ChatTurnResult(reply=PARSE_FAIL_REPLY, patch={}, candidates_needed=False)
+        return ChatTurnResult(reply=PARSE_FAIL_REPLY, patch={},
+                              candidates_needed=False,
+                              insight_patch=insight_patch)

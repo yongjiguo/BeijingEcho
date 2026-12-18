@@ -164,3 +164,39 @@ def test_cli_missing_req_file_exits_1(tmp_path, capsys):
     rc = main(["--req", str(tmp_path / "nope.json"), "--out", str(tmp_path / "out")])
     assert rc == 1
     assert capsys.readouterr().err.strip()
+
+# ---- M2b-1：pipeline 查询偏好规则（rules_for(req.destination)）并注入 build_itinerary ----
+
+def test_pipeline_passes_insights(tmp_path):
+    """run_pipeline 查询 kb.rules_for(req.destination)（FakeKB 记录入参），
+    返回值经 build_itinerary 进入 LLM user prompt。"""
+    class FakeKB(KB):
+        def __init__(self, db_path):
+            super().__init__(db_path)
+            self.rules_calls: list = []
+
+        def rules_for(self, dest):
+            self.rules_calls.append(dest)
+            return super().rules_for(dest)
+
+    kb = FakeKB(tmp_path / "kb.sqlite")
+    llm = LLM(api_key="test")
+    _counting_llm(llm)
+    run_pipeline(REQ, kb, FT(), llm, tmp_path, lambda n, m: None)
+    assert kb.rules_calls == [REQ.destination]     # 入参即 req.destination（北京）
+
+
+def test_pipeline_injects_kb_rules_into_prompt(tmp_path):
+    """KB 内预置全局规则 → run_pipeline 把它渲染进 N4 编排的 user prompt。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    kb.put_insight("全局", "全家不吃辣", source="manual", tags=["diet"])
+    seen: list[str] = []
+    llm = LLM(api_key="test")
+
+    def _chat(s, u, m):
+        seen.append(u)
+        return FIXTURE.read_text(encoding="utf-8")
+
+    llm._chat = _chat
+    run_pipeline(REQ, kb, FT(), llm, tmp_path, lambda n, m: None)
+    assert any("全家不吃辣（来源：全局）" in u for u in seen)

@@ -299,6 +299,15 @@ def create_app(db_path: Path, runs_dir: Path,
                                   chat_mod._default_llm())
         state.apply_patch(turn.patch)
         store.save_state(sid, state)
+        # 偏好规则沉淀（M2b-1）：对话中抽取的偏好/否定信号写入 KB（source=dialog，
+        # dest 取已应用的 state.destination，缺省「全局」；text 为空跳过）
+        if turn.insight_patch:
+            kb = _default_kb(kb_path)
+            dest = state.destination or "全局"
+            for item in turn.insight_patch:
+                text = (item.get("text") or "").strip()
+                if text:
+                    kb.put_insight(dest, text, source="dialog", tags=[])
         store.add_message(sid, "user", body.message)
         store.add_message(sid, "assistant", turn.reply)
 

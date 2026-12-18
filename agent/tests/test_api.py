@@ -582,3 +582,38 @@ def test_index_has_kb_settings_panel():
     assert "/api/kb/import" in html
     assert "从 tour-operator 导入精选层" in html
     assert "源自 tour-operator 档案" in html  # curated 行禁用提示
+
+# ---- M2b-1：对话中的偏好规则沉淀（POST /api/chat → KB source="dialog"）+ 前端目的地输入 ----
+
+def test_api_persists_insight_patch(monkeypatch, tmp_path):
+    """走 /api/chat 后：用户话语含否定偏好 → KB 新增 source="dialog" 规则，
+    dest 取 state.destination（本条 patch 已填北京）。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        seq = iter(['{"reply": "好的，记下了", "patch": {"destination": "北京"}, '
+                    '"destination_vague": false}'])
+        llm._chat = lambda s, u, mt: next(seq)
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    r = client.post("/api/chat", json={"message": "我不吃辣，别推荐川菜"})
+    assert r.status_code == 200
+    from trip_agent.kb import KB
+    kb = KB(tmp_path / "kb.sqlite")
+    rows = kb.list_insights(dest="北京")
+    assert rows and rows[0]["source"] == "dialog"
+    assert any("辣" in row["text"] for row in rows)
+
+
+def test_index_insight_panel_has_dest_input():
+    """偏好规则面板新增「目的地」输入（留空 = 全局）；addInsight 读取该输入，
+    不再硬编码 dest:"全局"（POST /api/kb/insights 契约不变）。"""
+    html = (Path(__file__).resolve().parent.parent / "api" / "static"
+            / "index.html").read_text(encoding="utf-8")
+    assert 'id="kb-insight-dest"' in html
+    assert "kb-insight-dest" in html          # addInsight 读取该输入
+    assert 'dest: "全局"' not in html          # 硬编码已移除（留空由后端兜底为全局）
+    assert "/api/kb/insights" in html          # 契约端点不变

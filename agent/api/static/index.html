@@ -502,6 +502,8 @@
     <div class="kb-form">
       <input id="kb-insight-text" type="text"
              placeholder="一句话偏好，如：全家不吃辣，餐厅避开川菜">
+      <input id="kb-insight-dest" type="text"
+             placeholder="目的地（留空 = 全局），如：三亚">
       <div class="kb-form-row">
         <input id="kb-insight-tags" type="text" placeholder="标签（逗号分隔），如：diet,restaurant">
         <button class="kb-add-btn" id="kb-insight-add" onclick="addInsight()">添加</button>
@@ -1253,9 +1255,12 @@ async function loadKbInsights() {
 
 async function addInsight() {
   const textEl = document.getElementById("kb-insight-text");
+  const destEl = document.getElementById("kb-insight-dest");
   const tagsEl = document.getElementById("kb-insight-tags");
   const text = textEl.value.trim();
   if (!text) { kbShowError("请先输入偏好内容"); return; }
+  // 目的地留空则由后端兜底为「全局」（POST 契约 dest 可选）
+  const dest = destEl.value.trim();
   // 中英文逗号均可分隔标签
   const tags = tagsEl.value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
   const btn = document.getElementById("kb-insight-add");
@@ -1263,11 +1268,11 @@ async function addInsight() {
   const data = await kbFetch("/api/kb/insights", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dest: "全局", text, tags }),
+    body: JSON.stringify({ dest, text, tags }),
   });
   btn.disabled = false;
   if (!data) return;
-  textEl.value = ""; tagsEl.value = "";
+  textEl.value = ""; destEl.value = ""; tagsEl.value = "";
   loadKbInsights();
 }
 

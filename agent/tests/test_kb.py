@@ -111,3 +111,35 @@ def test_delete_insight_and_empty_results(tmp_path):
     assert kb.list_insights() == []
     assert kb.search_insights("北京", "网红酒店", limit=5) == []  # FTS 行已清理
     assert kb.delete_insight(99999) is False  # 不存在 → False
+
+# ---- M2b-1：偏好规则全量注入 rules_for（全局 + 目的地合并，不用 FTS） ----
+
+def test_kb_rules_for_merges_global_and_dest(tmp_path):
+    """rules_for：全局规则在前 + 目的地规则；dest=None/空 → 只返回全局规则。
+    元素形状同 list_insights（含 id/dest/text/…）。"""
+    kb = make_kb(tmp_path)
+    kb.put_insight("全局", "全家不吃辣", source="manual", tags=["diet"])
+    kb.put_insight("全局", "每天不超过 2 个景点", source="manual", tags=[])
+    kb.put_insight("三亚", "避开正午暴晒", source="manual", tags=[])
+    rules = kb.rules_for("三亚")
+    assert len(rules) == 3
+    assert [r["dest"] for r in rules[:2]] == ["全局", "全局"]  # 全局在前
+    assert rules[2]["dest"] == "三亚"
+    assert {"id", "dest", "text", "source", "tags", "created_at"} <= set(rules[0])
+    only_global = kb.rules_for(None)
+    assert len(only_global) == 2
+    assert all(r["dest"] == "全局" for r in only_global)
+    assert kb.rules_for("") == only_global          # 空串视同全局
+    assert kb.rules_for("不存在目的地的规则") == only_global  # 无目的地规则仍返回全局
+
+def test_kb_rules_for_dedup_by_id_and_limit(tmp_path):
+    """按 id 去重（dest="全局" 时全局/目的地查询命中同一批行不重复）+ 上限 50 条。"""
+    kb = make_kb(tmp_path)
+    kb.put_insight("全局", "不吃辣", source="manual", tags=[])
+    assert len(kb.rules_for("全局")) == 1            # 去重：全局规则不因 dest=全局 重复
+    for i in range(55):
+        kb.put_insight("全局", f"规则{i}", source="manual", tags=[])
+    rules = kb.rules_for(None)
+    assert len(rules) == 50                          # 上限 50
+    ids = [r["id"] for r in rules]
+    assert len(ids) == len(set(ids))                 # 无重复 id

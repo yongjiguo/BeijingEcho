@@ -126,10 +126,24 @@ TRANSLATE_SYSTEM = """你是专业旅游行程翻译器。把中文 tripData JSO
 - 只输出英文 tripData JSON，不要输出任何解释"""
 
 
-def _base_user_prompt(req: TripRequest, digest: DigestCard) -> str:
+def _render_insights(insights: list[dict] | None) -> str:
+    """偏好规则段落：非空规则渲染「【旅行偏好规则】」块，空列表整段省略（不留空标题）。"""
+    if not insights:
+        return ""
+    lines = ["【旅行偏好规则】"]
+    for rule in insights:
+        lines.append(f"- {rule.get('text', '')}（来源：{rule.get('dest', '')}）")
+    return "\n".join(lines)
+
+
+def _base_user_prompt(req: TripRequest, digest: DigestCard,
+                      insights: list[dict] | None = None) -> str:
+    rules = _render_insights(insights)
+    rules_block = f"\n\n{rules}" if rules else ""
     return (
         f"{render_digest_text(digest)}\n\n"
-        f"【用户行程请求】{json.dumps(asdict(req), ensure_ascii=False)}\n\n"
+        f"【用户行程请求】{json.dumps(asdict(req), ensure_ascii=False)}"
+        f"{rules_block}\n\n"
         "请综合以上研究精选卡与用户请求编排行程：只输出一个 JSON 对象，即完整 tripData。"
         "精选卡各节已标注可靠度（实查/实查(缓存)/参考/估算）。"
         "预算中价格标注规则按此执行：实查不加标记、参考价后加~、估算加≈。"
@@ -271,9 +285,14 @@ def _canonicalize_budget(data: dict) -> None:
 
 
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
-                    max_retries: int = 2) -> dict:
-    """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。"""
-    base_prompt = _base_user_prompt(req, digest)
+                    max_retries: int = 2, *,
+                    insights: list[dict] | None = None) -> dict:
+    """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。
+
+    insights（可选）：KB.rules_for 合并的偏好规则（全局在前），非空时注入 user prompt；
+    缺省 None 时 prompt 与旧版完全一致（既有调用方零改动）。
+    """
+    base_prompt = _base_user_prompt(req, digest, insights)
     max_attempts = 1 + max_retries
     issues: list[Issue] = []
     retry_note = ""

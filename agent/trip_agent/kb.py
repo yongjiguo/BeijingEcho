@@ -239,6 +239,24 @@ class KB:
             for rid, d, t, s, tg, ca in rows
         ]
 
+    def rules_for(self, dest: str | None) -> list[dict]:
+        """偏好规则注入用：全局规则在前 + 目的地规则，按 id 去重，上限 50 条。
+
+        不使用 FTS——偏好规则是少量全量注入，需关键词反而漏召回（brief 指定）。
+        dest 为 None/空 → 只返回全局规则。元素形状同 list_insights。
+        """
+        global_rules = self.list_insights(dest="全局", limit=50)
+        if not dest:
+            return global_rules[:50]
+        merged: list[dict] = []
+        seen: set[int] = set()
+        for rule in global_rules + self.list_insights(dest=dest, limit=50):
+            if rule["id"] in seen:
+                continue
+            seen.add(rule["id"])
+            merged.append(rule)
+        return merged[:50]
+
     def delete_insight(self, insight_id: int) -> bool:
         """删除单条 insight（管理面板用）：连同 FTS 索引行一并清理，
         命中返回 True，不存在返回 False。"""

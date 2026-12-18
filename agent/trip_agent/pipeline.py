@@ -66,7 +66,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
 
     events("n4", "精选与编排开始")
     digest = distill(bundle, req)
-    trip_data = build_itinerary(req, digest, llm)
+    insights = kb.rules_for(req.destination)  # 偏好规则：全局 + 目的地（M2b-1）
+    trip_data = build_itinerary(req, digest, llm, insights=insights)
     issues = validate_trip(trip_data)  # 防御终检：build_itinerary 返回前已验证，理论为空
     if issues:
         raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")

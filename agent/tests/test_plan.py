@@ -316,3 +316,44 @@ def test_translate_gives_up_raises_translate_error():
     with pytest.raises(TranslateError) as exc_info:
         translate_tripdata(zh, llm)
     assert exc_info.value.issues                   # 异常携带 issues
+
+# ---- M2b-1：偏好规则注入 prompt（insights 可选参数，None 时行为与旧版完全一致） ----
+
+_INSIGHTS = [
+    {"id": 1, "dest": "全局", "text": "全家不吃辣",
+     "source": "manual", "tags": [], "created_at": ""},
+    {"id": 2, "dest": "三亚", "text": "避开正午暴晒",
+     "source": "manual", "tags": [], "created_at": ""},
+]
+
+
+def test_base_prompt_injects_insights():
+    """insights 非空 → 规则文本与来源入 final user prompt；[]/None → 整段（含标题）省略。"""
+    from trip_agent.plan import _base_user_prompt
+    prompt = _base_user_prompt(REQ, DIGEST, _INSIGHTS)
+    assert "旅行偏好规则" in prompt
+    assert "全家不吃辣（来源：全局）" in prompt
+    assert "避开正午暴晒（来源：三亚）" in prompt
+    for empty in ([], None):
+        p = _base_user_prompt(REQ, DIGEST, empty)
+        assert "旅行偏好规则" not in p          # 空列表/None → 不留下空标题
+
+
+def test_build_itinerary_injects_insights_into_user_prompt(monkeypatch):
+    """build_itinerary 把 insights 透传进 LLM 的 user prompt（编排首轮即含规则段）。"""
+    seen: list[str] = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, mt: (seen.append(u), FIXTURE.read_text(encoding="utf-8"))[1]
+    data = build_itinerary(REQ, DIGEST, llm, insights=_INSIGHTS)
+    assert validate_trip(data) == []
+    assert "全家不吃辣（来源：全局）" in seen[0]
+    assert "避开正午暴晒（来源：三亚）" in seen[0]
+
+
+def test_build_itinerary_insights_none_unchanged(monkeypatch):
+    """insights 缺省（None）时 prompt 不含偏好规则段——旧调用方零改动。"""
+    seen: list[str] = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, mt: (seen.append(u), FIXTURE.read_text(encoding="utf-8"))[1]
+    build_itinerary(REQ, DIGEST, llm)
+    assert "旅行偏好规则" not in seen[0]
