@@ -22,6 +22,13 @@
   text/markdown; charset=utf-8——「复制文字版」与英文文字版数据源）
 - GET / → agent/api/static/index.html 测试页（Cache-Control: no-cache 防
   浏览器缓存旧版前端）
+- /api/kb 路由组（知识库设置面板，M2a 设置抽屉数据源）：
+  GET /api/kb/overview → {counts:{curated,fact,insight,pricing},sample_dests}；
+  GET/PUT /api/kb/facts + DELETE /api/kb/facts/{dest}/{category}/{key}
+  （curated 层 403 拒绝编辑/删除——档案只能改源头重新导入）；
+  GET/POST /api/kb/insights + DELETE /api/kb/insights/{id}；
+  POST /api/kb/import → subprocess 跑 trip_agent.kb import-tour-operator
+  （超时 60s，幂等 UPSERT）。每请求懒新建 KB 实例（连接不跨线程共享）。
 
 SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
 九字段,missing,session_id} / candidates {candidates 五键,reply} /
@@ -45,8 +52,11 @@ from __future__ import annotations
 import json
 import queue
 import re
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -55,7 +65,7 @@ from pydantic import BaseModel
 
 from trip_agent import chat as chat_mod
 from trip_agent import pipeline
-from trip_agent.kb import KB
+from trip_agent.kb import KB, LAYER_CURATED, LAYER_FACT
 from trip_agent.recommend import recommend_destinations
 from trip_agent.requirement import RequirementState
 from trip_agent.session_store import SessionStore
@@ -107,6 +117,36 @@ class PlanBody(BaseModel):
 
     session_id: str
     destination_choice: str | None = None
+
+
+class FactPutBody(BaseModel):
+    """PUT /api/kb/facts 请求体（编辑既有 fact 或新增采集层 fact）。"""
+
+    dest: str
+    category: str
+    key: str
+    payload: dict
+    ttl_days: int | None = None
+    verified_at: str | None = None
+
+
+class InsightPostBody(BaseModel):
+    """POST /api/kb/insights 请求体（偏好规则手动录入）。"""
+
+    dest: str | None = None
+    text: str
+    tags: list[str] = []
+
+
+class KbImportBody(BaseModel):
+    """POST /api/kb/import 请求体（tour-operator 精选层导入）。"""
+
+    source_path: str
+
+
+# curated 层为 tour-operator 档案导入的只读数据：改/删一律 403（改源头重新导入）
+CURATED_FORBIDDEN_MESSAGE = "curated 层源自 tour-operator 档案，请修改源头后重新导入"
+KB_IMPORT_TIMEOUT = 60.0  # subprocess 导入上限（27 条 JSON 本地导入远小于此）
 
 
 def _sse(event: str, payload: dict) -> str:
@@ -330,6 +370,113 @@ def create_app(db_path: Path, runs_dir: Path,
         # 服务端确认等待文案（新）与旧前端（无按钮）错位 → "没看见开始按钮"
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html",
                             headers={"Cache-Control": "no-cache"})
+
+    # ---- /api/kb 路由组（知识库设置面板）：每请求懒新建 KB 实例（连接不跨线程共享） ----
+
+    def _find_fact_row(kb: KB, dest: str, category: str, key: str) -> dict | None:
+        """按三元组定位 facts 行（list_facts 结果中匹配 key）；不存在返回 None。"""
+        for row in kb.list_facts(dest=dest, category=category, limit=5000):
+            if row["key"] == key:
+                return row
+        return None
+
+    @application.get("/api/kb/overview")
+    def api_kb_overview():
+        """四层计数（SQL COUNT）+ facts 去重目的地前 10（抽屉概览 tab 数据源）。"""
+        kb = _default_kb(kb_path)
+        counts = {
+            "curated": kb.conn.execute(
+                "SELECT COUNT(*) FROM facts WHERE layer=?", (LAYER_CURATED,)).fetchone()[0],
+            "fact": kb.conn.execute(
+                "SELECT COUNT(*) FROM facts WHERE layer=?", (LAYER_FACT,)).fetchone()[0],
+            "insight": kb.conn.execute(
+                "SELECT COUNT(*) FROM insights").fetchone()[0],
+            "pricing": kb.conn.execute(
+                "SELECT COUNT(*) FROM pricing").fetchone()[0],
+        }
+        sample_dests = [r[0] for r in kb.conn.execute(
+            "SELECT DISTINCT dest FROM facts ORDER BY dest LIMIT 10").fetchall()]
+        return {"counts": counts, "sample_dests": sample_dests}
+
+    @application.get("/api/kb/facts")
+    def api_kb_list_facts(dest: str | None = None, category: str | None = None,
+                          layer: str | None = None, limit: int = 500):
+        kb = _default_kb(kb_path)
+        return kb.list_facts(dest=dest, category=category, layer=layer, limit=limit)
+
+    @application.put("/api/kb/facts")
+    def api_kb_put_fact(body: FactPutBody):
+        """编辑 fact：payload 校验（dict + 可 JSON 序列化）；curated 层 403 拒绝；
+        读原行保留 layer（原行不存在视为新增采集层 fact）后 UPSERT。"""
+        try:
+            json.dumps(body.payload, ensure_ascii=False)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="payload 必须可 JSON 序列化")
+        kb = _default_kb(kb_path)
+        row = _find_fact_row(kb, body.dest, body.category, body.key)
+        if row is not None and row["layer"] == LAYER_CURATED:
+            raise HTTPException(status_code=403, detail=CURATED_FORBIDDEN_MESSAGE)
+        layer = row["layer"] if row is not None else LAYER_FACT
+        verified_at = body.verified_at or date.today().isoformat()
+        kb.put_fact(body.dest, body.category, body.key, body.payload,
+                    layer=layer, verified_at=verified_at, ttl_days=body.ttl_days)
+        return {"ok": True, "layer": layer}
+
+    @application.delete("/api/kb/facts/{dest}/{category}/{key}")
+    def api_kb_delete_fact(dest: str, category: str, key: str):
+        kb = _default_kb(kb_path)
+        row = _find_fact_row(kb, dest, category, key)
+        if row is not None and row["layer"] == LAYER_CURATED:
+            raise HTTPException(status_code=403, detail=CURATED_FORBIDDEN_MESSAGE)
+        if not kb.delete_fact(dest, category, key):
+            raise HTTPException(status_code=404, detail="该事实不存在")
+        return {"ok": True}
+
+    @application.get("/api/kb/insights")
+    def api_kb_list_insights(dest: str | None = None, limit: int = 500):
+        kb = _default_kb(kb_path)
+        return kb.list_insights(dest=dest, limit=limit)
+
+    @application.post("/api/kb/insights")
+    def api_kb_post_insight(body: InsightPostBody):
+        if not (body.text or "").strip():
+            raise HTTPException(status_code=400, detail="text 不能为空")
+        dest = (body.dest or "").strip() or "全局"
+        kb = _default_kb(kb_path)
+        kb.put_insight(dest, body.text.strip(), source="manual", tags=body.tags)
+        return {"ok": True}
+
+    @application.delete("/api/kb/insights/{insight_id}")
+    def api_kb_delete_insight(insight_id: int):
+        kb = _default_kb(kb_path)
+        if not kb.delete_insight(insight_id):
+            raise HTTPException(status_code=404, detail="该偏好规则不存在")
+        return {"ok": True}
+
+    @application.post("/api/kb/import")
+    def api_kb_import(body: KbImportBody):
+        """tour-operator 精选层导入：subprocess 跑 `python -m trip_agent.kb
+        import-tour-operator`（幂等 UPSERT），cwd=AGENT_DIR 保证包可导入。"""
+        source = Path(body.source_path)
+        if not body.source_path.strip():
+            raise HTTPException(status_code=400, detail="source_path 不能为空")
+        if not source.is_dir():
+            raise HTTPException(status_code=400,
+                                detail=f"路径不存在或不是目录：{body.source_path}")
+        cmd = [sys.executable, "-m", "trip_agent.kb", "import-tour-operator",
+               "--source", str(source), "--db", str(kb_path)]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=KB_IMPORT_TIMEOUT, cwd=AGENT_DIR)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=500,
+                                detail=f"导入超时（{KB_IMPORT_TIMEOUT:.0f}s），请稍后重试")
+        if proc.returncode != 0:
+            raise HTTPException(status_code=500,
+                                detail="导入失败：" + (proc.stderr or proc.stdout)[-400:])
+        match = re.search(r"imported (\d+) records", proc.stdout)
+        return {"ok": True, "output": proc.stdout.strip()[-400:],
+                "imported": int(match.group(1)) if match else None}
 
     return application
 

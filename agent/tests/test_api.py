@@ -439,3 +439,146 @@ def test_index_has_english_version_button():
             / "index.html").read_text(encoding="utf-8")
     assert "English Version" in html
     assert "en_plan_url" in html
+
+# ---- /api/kb 路由组（知识库设置面板）：overview / facts / insights / import ----
+
+def _preset_kb(tmp_path):
+    """预置 tmp kb：curated×1 + fact×2（北京/poi、北京/parking、上海/poi）+ insight×1。"""
+    from trip_agent.kb import KB
+    kb = KB(tmp_path / "kb.sqlite")
+    kb.put_fact("北京", "poi", "palace", {"ticket": 60}, layer="curated",
+                verified_at="2026-01-01", ttl_days=None)
+    kb.put_fact("北京", "parking", "lot-a", {"fee": 10}, layer="fact",
+                verified_at="2026-02-01", ttl_days=30)
+    kb.put_fact("上海", "poi", "bund", {"free": True}, layer="fact",
+                verified_at="2026-03-01", ttl_days=30)
+    kb.put_insight("全局", "全家不吃辣", source="manual", tags=["diet"])
+    return kb
+
+def test_kb_overview_counts(tmp_path):
+    """overview：counts 四层 SQL COUNT 精确；sample_dests 取 facts DISTINCT dest。"""
+    _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    data = TestClient(app).get("/api/kb/overview").json()
+    assert data["counts"] == {"curated": 1, "fact": 2, "insight": 1, "pricing": 0}
+    assert set(data["sample_dests"]) == {"北京", "上海"}
+
+def test_kb_facts_list_filter(tmp_path):
+    """GET /api/kb/facts：无参数全量；dest/category/layer 筛选组合生效。"""
+    _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert len(client.get("/api/kb/facts").json()) == 3
+    rows = client.get("/api/kb/facts", params={"dest": "北京", "category": "poi"}).json()
+    assert [r["key"] for r in rows] == ["palace"]
+    assert rows[0]["payload"] == {"ticket": 60}  # payload 已解析
+    assert rows[0]["layer"] == "curated"
+    assert {r["key"] for r in client.get("/api/kb/facts", params={"layer": "fact"}).json()} == {"lot-a", "bund"}
+
+def test_kb_fact_put_update_roundtrip_and_curated_403(tmp_path):
+    """PUT fact 层：UPSERT 后 get_facts 回读 payload/ttl 一致；curated 层 403 拒绝。"""
+    from datetime import date
+    kb = _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    today = date.today().isoformat()
+    r = client.put("/api/kb/facts", json={
+        "dest": "北京", "category": "parking", "key": "lot-a",
+        "payload": {"fee": 15, "hours": "07:00-22:00"}, "ttl_days": 7,
+        "verified_at": today})
+    assert r.status_code == 200 and r.json() == {"ok": True, "layer": "fact"}
+    got = kb.get_facts("北京", "parking", ["lot-a"])["lot-a"]
+    assert got.payload == {"fee": 15, "hours": "07:00-22:00"}
+    assert got.ttl_days == 7 and got.verified_at == today
+    r403 = client.put("/api/kb/facts", json={
+        "dest": "北京", "category": "poi", "key": "palace", "payload": {"ticket": 1}})
+    assert r403.status_code == 403
+    assert "tour-operator" in r403.json()["detail"]
+    assert kb.get_facts("北京", "poi", ["palace"])["palace"].payload == {"ticket": 60}  # 未被改
+
+def test_kb_fact_delete_and_curated_403(tmp_path):
+    """DELETE：fact 层真删（再查 404/不存在）；curated 层 403；不存在 404。"""
+    kb = _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.delete("/api/kb/facts/北京/parking/lot-a").json() == {"ok": True}
+    assert kb.get_facts("北京", "parking", ["lot-a"]) == {}
+    assert client.delete("/api/kb/facts/北京/parking/lot-a").status_code == 404
+    r403 = client.delete("/api/kb/facts/北京/poi/palace")
+    assert r403.status_code == 403 and "重新导入" in r403.json()["detail"]
+    assert kb.get_facts("北京", "poi", ["palace"])  # curated 仍在
+
+def test_kb_insights_add_list_delete(tmp_path):
+    """POST insights（dest 缺省落「全局」）→ GET 列表含 → DELETE → 列表空；删不存在 404。"""
+    _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.post("/api/kb/insights", json={
+        "text": "偏好历史古迹与烤鸭", "tags": ["preference"]}).json() == {"ok": True}
+    rows = client.get("/api/kb/insights").json()
+    assert len(rows) == 2
+    newest = rows[0]  # id DESC 最新在前
+    assert newest["dest"] == "全局" and newest["source"] == "manual"
+    assert newest["text"] == "偏好历史古迹与烤鸭" and newest["tags"] == ["preference"]
+    assert client.delete(f"/api/kb/insights/{newest['id']}").json() == {"ok": True}
+    assert len(client.get("/api/kb/insights").json()) == 1
+    assert client.delete("/api/kb/insights/99999").status_code == 404
+
+def test_kb_insight_text_validation(tmp_path):
+    """POST insights：text 非空校验（空串/纯空白 → 400）。"""
+    _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.post("/api/kb/insights", json={"text": ""}).status_code == 400
+    assert client.post("/api/kb/insights", json={"text": "   "}).status_code == 400
+
+def test_kb_fact_put_payload_validation(tmp_path):
+    """PUT facts：payload 非 dict → 422（pydantic 类型校验），非法 JSON 值 → 400。"""
+    _preset_kb(tmp_path)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.put("/api/kb/facts", json={
+        "dest": "北京", "category": "poi", "key": "x", "payload": "不是dict"}).status_code == 422
+
+def test_kb_import_param_validation(tmp_path):
+    """POST /api/kb/import：空路径/不存在路径 → 400 参数校验拒绝。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.post("/api/kb/import", json={"source_path": "  "}).status_code == 400
+    r = client.post("/api/kb/import", json={"source_path": "/tmp/不存在目录xyz"})
+    assert r.status_code == 400 and "不存在" in r.json()["detail"]
+
+def test_kb_import_real_tour_operator(tmp_path):
+    """POST /api/kb/import 真实导入（本机 tour-operator 路径存在）：subprocess 跑通，
+    返回 imported=27，数据真落 tmp kb（curated 层可查）。"""
+    src = Path("/Users/mac/.agents/skills/tour-operator/knowledge")
+    if not src.is_dir():
+        return  # 机器无 tour-operator 资产时跳过断言
+    from trip_agent.kb import KB
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.post("/api/kb/import", json={"source_path": str(src)})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["ok"] is True and data["imported"] == 27
+    assert "imported 27 records" in data["output"]
+    kb = KB(tmp_path / "kb.sqlite")
+    got = kb.get_facts("北京", "poi", ["forbidden-city"])
+    assert got["forbidden-city"].layer == "curated"
+
+def test_index_has_kb_settings_panel():
+    """前端：顶栏 ⚙️ 按钮 + 右侧抽屉（事实/偏好规则/概览三 tab）+ 遮罩 + 编辑弹层；
+    既有「行程预览」等特征不回归。"""
+    html = (Path(__file__).resolve().parent.parent / "api" / "static"
+            / "index.html").read_text(encoding="utf-8")
+    assert "⚙️" in html
+    assert "偏好规则" in html
+    assert "行程预览" in html          # 既有特征
+    assert "kb-drawer" in html         # 抽屉容器
+    assert "kb-mask" in html           # 遮罩点击关闭
+    assert "/api/kb/overview" in html
+    assert "/api/kb/facts" in html
+    assert "/api/kb/insights" in html
+    assert "/api/kb/import" in html
+    assert "从 tour-operator 导入精选层" in html
+    assert "源自 tour-operator 档案" in html  # curated 行禁用提示

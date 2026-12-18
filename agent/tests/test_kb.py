@@ -47,3 +47,67 @@ def test_import_tour_operator(tmp_path):
     facts = kb.get_facts("北京", "poi", ["forbidden-city"])
     assert facts["forbidden-city"].layer == "curated"
     assert facts["forbidden-city"].payload["ticket"]["items"][0]["offSeason"] == 40
+
+# ---- 管理面板（M2a 设置抽屉）：list_facts / delete_fact / list_insights / delete_insight ----
+
+def test_list_facts_filter_combos(tmp_path):
+    """list_facts 筛选组合：单条件/组合条件命中正确，payload JSON 已解析，
+    同 verified_at 段内按 verified_at DESC 排序。"""
+    kb = make_kb(tmp_path)
+    kb.put_fact("北京", "poi", "a", {"x": 1}, layer="curated",
+                verified_at="2026-01-01", ttl_days=None)
+    kb.put_fact("北京", "poi", "b", {"x": 2}, layer="fact",
+                verified_at="2026-03-01", ttl_days=30)
+    kb.put_fact("北京", "parking", "c", {"fee": 10}, layer="fact",
+                verified_at="2026-03-01", ttl_days=7)
+    kb.put_fact("上海", "poi", "d", {"x": 3}, layer="fact",
+                verified_at="2026-02-01", ttl_days=30)
+    # 无筛选：全部 4 条，verified_at DESC（03-01 段在前）
+    all_rows = kb.list_facts()
+    assert len(all_rows) == 4
+    assert [r["verified_at"] for r in all_rows] == ["2026-03-01", "2026-03-01", "2026-02-01", "2026-01-01"]
+    assert all_rows[0]["payload"] == {"x": 2}  # payload 已从 JSON 解析为 dict
+    # dest 单条件
+    assert {r["key"] for r in kb.list_facts(dest="上海")} == {"d"}
+    # dest+category 组合
+    assert {r["key"] for r in kb.list_facts(dest="北京", category="poi")} == {"a", "b"}
+    # dest+category+layer 三条件
+    rows = kb.list_facts(dest="北京", category="poi", layer="curated")
+    assert [r["key"] for r in rows] == ["a"]
+    assert rows[0]["ttl_days"] is None
+    # layer 单条件
+    assert {r["key"] for r in kb.list_facts(layer="fact")} == {"b", "c", "d"}
+
+def test_delete_fact_true_delete(tmp_path):
+    """delete_fact 真删：命中 True 且 get_facts 取不到；再删同一行 False。"""
+    kb = make_kb(tmp_path)
+    kb.put_fact("北京", "poi", "a", {"x": 1}, layer="fact",
+                verified_at="2026-01-01", ttl_days=None)
+    assert kb.delete_fact("北京", "poi", "a") is True
+    assert kb.get_facts("北京", "poi", ["a"]) == {}
+    assert kb.list_facts(dest="北京") == []
+    assert kb.delete_fact("北京", "poi", "a") is False  # 不存在 → False
+
+def test_list_insights_order_and_dest_filter(tmp_path):
+    """list_insights：id DESC 排序（最新在前）、tags JSON 解析、dest 筛选、limit 生效。"""
+    kb = make_kb(tmp_path)
+    kb.put_insight("北京", "故宫要提前预约", source="manual", tags=["poi"])
+    kb.put_insight("全局", "全家不吃辣", source="manual", tags=["diet", "restaurant"])
+    kb.put_insight("北京", "长城早去避堵", source="xhs", tags=[])
+    rows = kb.list_insights()
+    assert [r["id"] for r in rows] == sorted([r["id"] for r in rows], reverse=True)
+    assert rows[0]["text"] == "长城早去避堵"  # id DESC 最新在前
+    assert rows[1]["tags"] == ["diet", "restaurant"]  # tags 已解析
+    assert {r["dest"] for r in kb.list_insights(dest="全局")} == {"全局"}
+    assert len(kb.list_insights(limit=2)) == 2
+
+def test_delete_insight_and_empty_results(tmp_path):
+    """delete_insight 真删（含 FTS 同步清理）；空库 list 返回空列表；删不存在 False。"""
+    kb = make_kb(tmp_path)
+    assert kb.list_facts() == [] and kb.list_insights() == []  # 空库空结果
+    kb.put_insight("北京", "带娃慎选网红酒店", source="xhs", tags=["hotel"])
+    rid = kb.list_insights()[0]["id"]
+    assert kb.delete_insight(rid) is True
+    assert kb.list_insights() == []
+    assert kb.search_insights("北京", "网红酒店", limit=5) == []  # FTS 行已清理
+    assert kb.delete_insight(99999) is False  # 不存在 → False

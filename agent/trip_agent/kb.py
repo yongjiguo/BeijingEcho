@@ -131,6 +131,43 @@ class KB:
             ).fetchall()
         return [r[0] for r in rows]
 
+    def list_facts(self, dest: str | None = None, category: str | None = None,
+                   layer: str | None = None, limit: int = 500) -> list[dict]:
+        """列出 facts 表记录（管理面板用）：可选 dest/category/layer 筛选，
+        payload JSON 解析为 dict，按 verified_at DESC 排序。"""
+        sql = ("SELECT dest, category, key, payload, layer, verified_at, ttl_days"
+               " FROM facts")
+        conds: list[str] = []
+        params: list[object] = []
+        if dest is not None:
+            conds.append("dest=?")
+            params.append(dest)
+        if category is not None:
+            conds.append("category=?")
+            params.append(category)
+        if layer is not None:
+            conds.append("layer=?")
+            params.append(layer)
+        if conds:
+            sql += " WHERE " + " AND ".join(conds)
+        sql += " ORDER BY verified_at DESC LIMIT ?"
+        params.append(limit)
+        rows = self.conn.execute(sql, params).fetchall()
+        return [
+            {"dest": d, "category": c, "key": k, "payload": json.loads(p),
+             "layer": lay, "verified_at": va, "ttl_days": ttl}
+            for d, c, k, p, lay, va, ttl in rows
+        ]
+
+    def delete_fact(self, dest: str, category: str, key: str) -> bool:
+        """删除单条 fact（管理面板用）：真删，命中返回 True，不存在返回 False。"""
+        cur = self.conn.execute(
+            "DELETE FROM facts WHERE dest=? AND category=? AND key=?",
+            (dest, category, key),
+        )
+        self.conn.commit()
+        return cur.rowcount > 0
+
     def get_facts(self, dest: str, category: str, keys: list[str]) -> dict[str, Fact]:
         self.expired_keys = set()
         out: dict[str, Fact] = {}
@@ -181,6 +218,34 @@ class KB:
              "tags": json.loads(tg) if tg else [], "created_at": ca}
             for rid, d, t, s, tg, ca in rows
         ]
+
+    def list_insights(self, dest: str | None = None,
+                      limit: int = 500) -> list[dict]:
+        """列出 insights 表记录（管理面板用）：可选 dest 筛选，按 id DESC 排序。"""
+        if dest is None:
+            rows = self.conn.execute(
+                "SELECT id, dest, text, source, tags, created_at"
+                " FROM insights ORDER BY id DESC LIMIT ?", (limit,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT id, dest, text, source, tags, created_at"
+                " FROM insights WHERE dest=? ORDER BY id DESC LIMIT ?",
+                (dest, limit),
+            ).fetchall()
+        return [
+            {"id": rid, "dest": d, "text": t, "source": s,
+             "tags": json.loads(tg) if tg else [], "created_at": ca}
+            for rid, d, t, s, tg, ca in rows
+        ]
+
+    def delete_insight(self, insight_id: int) -> bool:
+        """删除单条 insight（管理面板用）：连同 FTS 索引行一并清理，
+        命中返回 True，不存在返回 False。"""
+        cur = self.conn.execute("DELETE FROM insights WHERE id=?", (insight_id,))
+        self.conn.execute("DELETE FROM insights_fts WHERE rowid=?", (insight_id,))
+        self.conn.commit()
+        return cur.rowcount > 0
 
     def put_pricing(self, dest: str, kind: str, key: str,
                     payload: dict, captured_at: str) -> None:

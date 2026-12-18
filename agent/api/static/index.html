@@ -285,6 +285,148 @@
   #send-btn:hover { background: var(--primary-dark); }
   #send-btn:disabled { background: #99f6e4; color: #0f766e; cursor: not-allowed; }
 
+  /* ---- 知识库设置抽屉（⚙️ → 右侧滑出） ---- */
+  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .kb-gear {
+    background: none; border: none; cursor: pointer; font-size: 18px;
+    padding: 4px 7px; border-radius: 8px; line-height: 1;
+    transition: background .15s ease;
+  }
+  .kb-gear:hover { background: #f1f5f9; }
+  .kb-mask {
+    position: fixed; inset: 0; z-index: 90; background: rgba(15,23,42,.4);
+    opacity: 0; pointer-events: none; transition: opacity .22s ease;
+  }
+  .kb-mask.open { opacity: 1; pointer-events: auto; }
+  .kb-drawer {
+    position: fixed; top: 0; right: 0; z-index: 100;
+    width: 480px; max-width: 100vw; height: 100%;
+    background: var(--card); box-shadow: -8px 0 32px rgba(0,0,0,.18);
+    transform: translateX(100%); transition: transform .24s ease;
+    display: flex; flex-direction: column;
+  }
+  .kb-drawer.open { transform: translateX(0); }
+  .kb-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--line); flex-shrink: 0;
+  }
+  .kb-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .kb-close {
+    background: none; border: none; cursor: pointer; font-size: 15px;
+    color: var(--muted); padding: 4px 8px; border-radius: 8px; line-height: 1;
+    transition: background .15s ease;
+  }
+  .kb-close:hover { background: #f1f5f9; color: var(--ink); }
+  .kb-error {
+    display: none; margin: 10px 18px 0; padding: 9px 12px; border-radius: 10px;
+    background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;
+    font-size: 12.5px; word-break: break-all;
+  }
+  .kb-error.show { display: block; }
+  .kb-tabs { display: flex; gap: 6px; padding: 12px 18px 0; flex-shrink: 0; }
+  .kb-tab {
+    flex: 1; padding: 8px 0; border: none; cursor: pointer; border-radius: 10px;
+    background: var(--bg); color: var(--muted); font-size: 13.5px; font-weight: 600;
+    transition: background .15s ease, color .15s ease;
+  }
+  .kb-tab.active { background: var(--primary); color: #fff; }
+  .kb-pane { flex: 1; overflow-y: auto; padding: 14px 18px 20px; }
+  .kb-pane.hidden { display: none; }
+  .kb-filters { display: flex; gap: 8px; margin-bottom: 12px; }
+  .kb-filters select {
+    flex: 1; min-width: 0; padding: 7px 6px; font-size: 12.5px; color: var(--ink);
+    border: 1.5px solid var(--line); border-radius: 9px; background: var(--card);
+    outline: none;
+  }
+  .kb-filters select:focus { border-color: var(--primary); }
+  .kb-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .kb-table th {
+    text-align: left; color: var(--muted); font-weight: 600;
+    padding: 6px 4px; border-bottom: 1.5px solid var(--line); white-space: nowrap;
+  }
+  .kb-table td { padding: 7px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .kb-key { font-weight: 600; color: var(--ink); word-break: break-all; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .badge.curated { background: #e2e8f0; color: #475569; }
+  .badge.fact { background: #dbeafe; color: #1d4ed8; }
+  .kb-op { display: flex; gap: 5px; }
+  .kb-op button, .kb-mini-btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--primary);
+    font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 8px;
+    cursor: pointer; transition: background .15s ease; white-space: nowrap;
+  }
+  .kb-op button:hover:not(:disabled), .kb-mini-btn:hover { background: #f0fdfa; }
+  .kb-op button:disabled { color: #94a3b8; cursor: not-allowed; opacity: .6; }
+  .kb-del { color: #dc2626 !important; }
+  .kb-del:hover:not(:disabled) { background: #fef2f2 !important; }
+  .kb-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 24px 0; }
+  .kb-edit-mask {
+    position: fixed; inset: 0; z-index: 110; background: rgba(15,23,42,.45);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .kb-edit-mask.open { display: flex; }
+  .kb-edit-card {
+    width: 420px; max-width: 100%; background: var(--card); border-radius: 14px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.2); padding: 16px 18px;
+    animation: slide-in .2s ease-out; max-height: 86vh; overflow-y: auto;
+  }
+  .kb-edit-title { font-size: 14px; font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+  .kb-edit-card textarea {
+    width: 100%; height: 180px; font-family: ui-monospace, Menlo, monospace; font-size: 12px;
+    padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 10px;
+    outline: none; resize: vertical; color: var(--ink); line-height: 1.5;
+  }
+  .kb-edit-card textarea:focus { border-color: var(--primary); }
+  .kb-edit-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .kb-edit-row input {
+    width: 90px; padding: 6px 9px; border: 1.5px solid var(--line); border-radius: 9px;
+    font-size: 12.5px; outline: none; color: var(--ink);
+  }
+  .kb-edit-actions { display: flex; gap: 10px; margin-top: 14px; }
+  .kb-edit-actions button {
+    flex: 1; padding: 9px 0; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; border: none;
+  }
+  .kb-save { background: var(--primary); color: #fff; }
+  .kb-save:hover { background: var(--primary-dark); }
+  .kb-save:disabled { background: #99f6e4; cursor: not-allowed; }
+  .kb-cancel { background: var(--bg); color: var(--muted); }
+  .kb-form {
+    display: flex; flex-direction: column; gap: 8px; background: var(--bg);
+    border-radius: 12px; padding: 12px; margin-bottom: 14px;
+  }
+  .kb-form input, .kb-import-box input {
+    padding: 8px 11px; border: 1.5px solid var(--line); border-radius: 9px;
+    font-size: 13px; outline: none; background: var(--card); color: var(--ink);
+  }
+  .kb-form input:focus, .kb-import-box input:focus { border-color: var(--primary); }
+  .kb-form-row { display: flex; gap: 8px; }
+  .kb-form-row input { flex: 1; min-width: 0; }
+  .kb-add-btn {
+    padding: 8px 16px; border: none; border-radius: 9px; cursor: pointer;
+    background: var(--primary); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  .kb-add-btn:hover { background: var(--primary-dark); }
+  .kb-add-btn:disabled { background: #99f6e4; cursor: not-allowed; }
+  .kb-ins-card { background: var(--bg); border-radius: 12px; padding: 11px 13px; margin-bottom: 10px; }
+  .kb-ins-text { font-size: 13.5px; color: var(--ink); word-break: break-word; }
+  .kb-ins-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+  .kb-tag { font-size: 11.5px; background: #ccfbf1; color: #0f766e; padding: 2px 9px; border-radius: 999px; }
+  .kb-time { font-size: 11.5px; color: var(--muted); margin-left: auto; }
+  .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat-card { background: var(--bg); border-radius: 12px; padding: 12px 14px; }
+  .stat-num { font-size: 22px; font-weight: 700; color: var(--primary); }
+  .stat-label { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .kb-section-title { font-size: 13px; font-weight: 700; color: var(--ink); margin: 16px 0 8px; }
+  .kb-dests { display: flex; flex-wrap: wrap; gap: 6px; }
+  .kb-dest-pill { font-size: 12.5px; background: var(--bg); color: var(--ink); padding: 4px 12px; border-radius: 999px; }
+  .kb-import-box { background: var(--bg); border-radius: 12px; padding: 12px; margin-top: 6px; }
+  .kb-import-box input { width: 100%; }
+  .kb-import-box .kb-form-row { margin-top: 8px; }
+  .kb-import-result { font-size: 12.5px; margin-top: 8px; word-break: break-all; white-space: pre-wrap; min-height: 1em; }
+  .kb-import-result.ok { color: var(--ok); }
+  .kb-import-result.err { color: #b91c1c; }
+
   /* ---- 移动端 ---- */
   @media (max-width: 767px) {
     .shell { padding: 14px 12px 6px; }
@@ -304,7 +446,10 @@
       <span class="brand-title">🧭 行程管家</span>
       <span class="brand-sub">AI 旅行规划</span>
     </div>
-    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">就绪</span></div>
+    <div class="topbar-right">
+      <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">就绪</span></div>
+      <button class="kb-gear" id="kb-btn" onclick="openKb()" title="知识库设置">⚙️</button>
+    </div>
   </div>
 </header>
 <main id="main">
@@ -318,6 +463,86 @@
     <button id="send-btn" onclick="sendChat()">✈ 发送</button>
   </div>
 </footer>
+<div class="kb-mask" id="kb-mask" onclick="closeKb()"></div>
+<aside class="kb-drawer" id="kb-drawer" aria-label="知识库设置">
+  <div class="kb-head">
+    <span class="kb-title">⚙️ 知识库设置</span>
+    <button class="kb-close" onclick="closeKb()" title="关闭">✕</button>
+  </div>
+  <div class="kb-error" id="kb-error"></div>
+  <div class="kb-tabs">
+    <button class="kb-tab active" id="kb-tab-facts" onclick="switchKbTab('facts')">事实</button>
+    <button class="kb-tab" id="kb-tab-insights" onclick="switchKbTab('insights')">偏好规则</button>
+    <button class="kb-tab" id="kb-tab-overview" onclick="switchKbTab('overview')">概览</button>
+  </div>
+  <div class="kb-pane" id="kb-pane-facts">
+    <div class="kb-filters">
+      <select id="kb-filter-dest" onchange="loadKbFacts()"><option value="">全部目的地</option></select>
+      <select id="kb-filter-cat" onchange="loadKbFacts()">
+        <option value="">全部类别</option>
+        <option value="poi">poi 景点</option>
+        <option value="parking">parking 停车</option>
+        <option value="restaurant">restaurant 餐厅</option>
+      </select>
+      <select id="kb-filter-layer" onchange="loadKbFacts()">
+        <option value="">全部层级</option>
+        <option value="curated">curated 档案</option>
+        <option value="fact">fact 采集</option>
+      </select>
+    </div>
+    <table class="kb-table">
+      <thead>
+        <tr><th>类别</th><th>键</th><th>层级</th><th>核实日期</th><th>TTL</th><th>操作</th></tr>
+      </thead>
+      <tbody id="kb-facts-tbody"></tbody>
+    </table>
+    <div class="kb-empty" id="kb-facts-empty" style="display:none">暂无事实数据</div>
+  </div>
+  <div class="kb-pane hidden" id="kb-pane-insights">
+    <div class="kb-form">
+      <input id="kb-insight-text" type="text"
+             placeholder="一句话偏好，如：全家不吃辣，餐厅避开川菜">
+      <div class="kb-form-row">
+        <input id="kb-insight-tags" type="text" placeholder="标签（逗号分隔），如：diet,restaurant">
+        <button class="kb-add-btn" id="kb-insight-add" onclick="addInsight()">添加</button>
+      </div>
+    </div>
+    <div id="kb-insights-list"></div>
+  </div>
+  <div class="kb-pane hidden" id="kb-pane-overview">
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-num" id="kb-stat-curated">-</div><div class="stat-label">curated 档案</div></div>
+      <div class="stat-card"><div class="stat-num" id="kb-stat-fact">-</div><div class="stat-label">fact 采集</div></div>
+      <div class="stat-card"><div class="stat-num" id="kb-stat-insight">-</div><div class="stat-label">insight 偏好</div></div>
+      <div class="stat-card"><div class="stat-num" id="kb-stat-pricing">-</div><div class="stat-label">pricing 报价</div></div>
+    </div>
+    <div class="kb-section-title">覆盖目的地</div>
+    <div class="kb-dests" id="kb-dests"></div>
+    <div class="kb-section-title">从 tour-operator 导入精选层</div>
+    <div class="kb-import-box">
+      <input id="kb-import-path" type="text"
+             value="/Users/mac/.agents/skills/tour-operator/knowledge">
+      <div class="kb-form-row">
+        <button class="kb-add-btn" id="kb-import-btn" onclick="runKbImport()">导入精选层</button>
+      </div>
+      <div class="kb-import-result" id="kb-import-result"></div>
+    </div>
+  </div>
+</aside>
+<div class="kb-edit-mask" id="kb-edit-mask">
+  <div class="kb-edit-card">
+    <div class="kb-edit-title" id="kb-edit-title">编辑事实</div>
+    <textarea id="kb-edit-payload" spellcheck="false"></textarea>
+    <div class="kb-edit-row">
+      <span>TTL（天，留空 = 不过期）：</span>
+      <input id="kb-edit-ttl" type="number" min="0">
+    </div>
+    <div class="kb-edit-actions">
+      <button class="kb-cancel" onclick="closeKbEdit()">取消</button>
+      <button class="kb-save" id="kb-edit-save" onclick="saveKbEdit()">保存</button>
+    </div>
+  </div>
+</div>
 <script>
 let sessionId = null;
 let busy = false;
@@ -781,6 +1006,297 @@ function startPlan(choice) {
   const payload = { session_id: sessionId };
   if (choice) payload.destination_choice = choice;
   postStream("/api/plan", payload);
+}
+
+// ---- 知识库设置抽屉（⚙️）：事实编辑 / 偏好规则 / 概览统计 ----
+let kbEditing = null;  // 编辑弹层当前行 {dest, category, key}
+let kbErrorTimer = null;
+
+function kbShowError(msg) {
+  const el = document.getElementById("kb-error");
+  el.textContent = msg || "请求失败";
+  el.classList.add("show");
+  clearTimeout(kbErrorTimer);
+  kbErrorTimer = setTimeout(() => el.classList.remove("show"), 6000);
+}
+
+async function kbFetch(url, opts) {
+  // 统一 fetch 封装：失败在抽屉顶部红条提示（含 FastAPI detail），成功返回 JSON
+  let resp;
+  try {
+    resp = await fetch(url, opts);
+  } catch (err) {
+    kbShowError("网络异常：" + err);
+    return null;
+  }
+  if (!resp.ok) {
+    let detail = "请求失败：HTTP " + resp.status;
+    try {
+      const body = await resp.json();
+      if (body && body.detail) detail = body.detail;
+    } catch (err) { /* 非 JSON 错误体，保留 HTTP 状态提示 */ }
+    kbShowError(detail);
+    return null;
+  }
+  try { return await resp.json(); } catch (err) { return null; }
+}
+
+function openKb() {
+  document.getElementById("kb-mask").classList.add("open");
+  document.getElementById("kb-drawer").classList.add("open");
+  loadKbOverview();
+  loadKbFacts();
+  loadKbInsights();
+}
+
+function closeKb() {
+  document.getElementById("kb-mask").classList.remove("open");
+  document.getElementById("kb-drawer").classList.remove("open");
+}
+
+function switchKbTab(tab) {
+  for (const name of ["facts", "insights", "overview"]) {
+    document.getElementById("kb-tab-" + name).classList.toggle("active", name === tab);
+    document.getElementById("kb-pane-" + name).classList.toggle("hidden", name !== tab);
+  }
+  if (tab === "overview") loadKbOverview();
+  if (tab === "facts") loadKbFacts();
+  if (tab === "insights") loadKbInsights();
+}
+
+async function loadKbOverview() {
+  const data = await kbFetch("/api/kb/overview");
+  if (!data) return;
+  const counts = data.counts || {};
+  document.getElementById("kb-stat-curated").textContent = counts.curated ?? "-";
+  document.getElementById("kb-stat-fact").textContent = counts.fact ?? "-";
+  document.getElementById("kb-stat-insight").textContent = counts.insight ?? "-";
+  document.getElementById("kb-stat-pricing").textContent = counts.pricing ?? "-";
+  const destsEl = document.getElementById("kb-dests");
+  destsEl.innerHTML = "";
+  for (const d of data.sample_dests || []) {
+    const pill = document.createElement("span");
+    pill.className = "kb-dest-pill";
+    pill.textContent = d;
+    destsEl.appendChild(pill);
+  }
+  if (!(data.sample_dests || []).length) {
+    destsEl.innerHTML = '<span class="kb-empty" style="padding:6px 0">暂无目的地</span>';
+  }
+  // 同步事实筛选下拉（保留当前选择）
+  const sel = document.getElementById("kb-filter-dest");
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">全部目的地</option>';
+  for (const d of data.sample_dests || []) {
+    const opt = document.createElement("option");
+    opt.value = d; opt.textContent = d;
+    sel.appendChild(opt);
+  }
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : "";
+}
+
+function kbLayerBadge(layer) {
+  const span = document.createElement("span");
+  span.className = "badge " + layer;
+  span.textContent = layer === "curated" ? "档案" : "采集";
+  return span;
+}
+
+async function loadKbFacts() {
+  const params = new URLSearchParams();
+  const dest = document.getElementById("kb-filter-dest").value;
+  const cat = document.getElementById("kb-filter-cat").value;
+  const layer = document.getElementById("kb-filter-layer").value;
+  if (dest) params.set("dest", dest);
+  if (cat) params.set("category", cat);
+  if (layer) params.set("layer", layer);
+  const qs = params.toString();
+  const rows = await kbFetch("/api/kb/facts" + (qs ? "?" + qs : ""));
+  if (!rows) return;
+  const tbody = document.getElementById("kb-facts-tbody");
+  tbody.innerHTML = "";
+  document.getElementById("kb-facts-empty").style.display = rows.length ? "none" : "block";
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    const tdCat = document.createElement("td");
+    tdCat.textContent = r.category;
+    const tdKey = document.createElement("td");
+    tdKey.className = "kb-key";
+    tdKey.textContent = r.key;
+    tdKey.title = JSON.stringify(r.payload);
+    const tdLayer = document.createElement("td");
+    tdLayer.appendChild(kbLayerBadge(r.layer));
+    const tdVerified = document.createElement("td");
+    tdVerified.textContent = (r.verified_at || "").slice(0, 10);
+    const tdTtl = document.createElement("td");
+    tdTtl.textContent = r.ttl_days == null ? "永久" : r.ttl_days + " 天";
+    const tdOp = document.createElement("td");
+    const op = document.createElement("div");
+    op.className = "kb-op";
+    const editBtn = document.createElement("button");
+    editBtn.textContent = "编辑";
+    const delBtn = document.createElement("button");
+    delBtn.textContent = "删除";
+    delBtn.className = "kb-del";
+    if (r.layer === "curated") {
+      // curated 档案只读：按钮禁用 + title 提示改源头
+      const tip = "源自 tour-operator 档案，请改源头后重新导入";
+      editBtn.disabled = true; delBtn.disabled = true;
+      editBtn.title = tip; delBtn.title = tip;
+    } else {
+      editBtn.onclick = () => openKbEdit(r);
+      delBtn.onclick = () => deleteKbFact(r);
+    }
+    op.appendChild(editBtn); op.appendChild(delBtn);
+    tdOp.appendChild(op);
+    tr.append(tdCat, tdKey, tdLayer, tdVerified, tdTtl, tdOp);
+    tbody.appendChild(tr);
+  }
+}
+
+function openKbEdit(row) {
+  kbEditing = { dest: row.dest, category: row.category, key: row.key };
+  document.getElementById("kb-edit-title").textContent =
+    "编辑事实：" + row.category + " / " + row.key;
+  document.getElementById("kb-edit-payload").value = JSON.stringify(row.payload, null, 2);
+  document.getElementById("kb-edit-ttl").value = row.ttl_days == null ? "" : row.ttl_days;
+  document.getElementById("kb-edit-mask").classList.add("open");
+}
+
+function closeKbEdit() {
+  document.getElementById("kb-edit-mask").classList.remove("open");
+  kbEditing = null;
+}
+
+async function saveKbEdit() {
+  if (!kbEditing) return;
+  let payload;
+  try {
+    payload = JSON.parse(document.getElementById("kb-edit-payload").value);
+  } catch (err) {
+    kbShowError("payload 不是合法 JSON：" + err.message);
+    return;
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    kbShowError("payload 必须是 JSON 对象（dict）");
+    return;
+  }
+  const ttlRaw = document.getElementById("kb-edit-ttl").value.trim();
+  const btn = document.getElementById("kb-edit-save");
+  btn.disabled = true;
+  const data = await kbFetch("/api/kb/facts", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dest: kbEditing.dest, category: kbEditing.category, key: kbEditing.key,
+      payload,
+      ttl_days: ttlRaw === "" ? null : Number(ttlRaw),
+    }),
+  });
+  btn.disabled = false;
+  if (!data) return;
+  closeKbEdit();
+  loadKbFacts();
+}
+
+async function deleteKbFact(row) {
+  if (!window.confirm("确定删除「" + row.key + "」这条事实吗？删除后不可恢复。")) return;
+  const url = "/api/kb/facts/" + encodeURIComponent(row.dest) + "/" +
+    encodeURIComponent(row.category) + "/" + encodeURIComponent(row.key);
+  const data = await kbFetch(url, { method: "DELETE" });
+  if (!data) return;
+  loadKbFacts();
+}
+
+async function loadKbInsights() {
+  const rows = await kbFetch("/api/kb/insights");
+  if (!rows) return;
+  const list = document.getElementById("kb-insights-list");
+  list.innerHTML = "";
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "kb-empty";
+    empty.textContent = "暂无偏好规则，添加一条试试";
+    list.appendChild(empty);
+    return;
+  }
+  for (const r of rows) {
+    const card = document.createElement("div");
+    card.className = "kb-ins-card";
+    const text = document.createElement("div");
+    text.className = "kb-ins-text";
+    text.textContent = r.text;
+    const meta = document.createElement("div");
+    meta.className = "kb-ins-meta";
+    const destTag = document.createElement("span");
+    destTag.className = "kb-tag";
+    destTag.textContent = r.dest;
+    meta.appendChild(destTag);
+    for (const t of r.tags || []) {
+      const tag = document.createElement("span");
+      tag.className = "kb-tag";
+      tag.textContent = t;
+      meta.appendChild(tag);
+    }
+    const time = document.createElement("span");
+    time.className = "kb-time";
+    time.textContent = (r.created_at || "").replace("T", " ");
+    const del = document.createElement("button");
+    del.className = "kb-mini-btn kb-del";
+    del.textContent = "删除";
+    del.onclick = () => deleteKbInsight(r.id);
+    meta.appendChild(time); meta.appendChild(del);
+    card.appendChild(text); card.appendChild(meta);
+    list.appendChild(card);
+  }
+}
+
+async function addInsight() {
+  const textEl = document.getElementById("kb-insight-text");
+  const tagsEl = document.getElementById("kb-insight-tags");
+  const text = textEl.value.trim();
+  if (!text) { kbShowError("请先输入偏好内容"); return; }
+  // 中英文逗号均可分隔标签
+  const tags = tagsEl.value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  const btn = document.getElementById("kb-insight-add");
+  btn.disabled = true;
+  const data = await kbFetch("/api/kb/insights", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dest: "全局", text, tags }),
+  });
+  btn.disabled = false;
+  if (!data) return;
+  textEl.value = ""; tagsEl.value = "";
+  loadKbInsights();
+}
+
+async function deleteKbInsight(id) {
+  if (!window.confirm("确定删除这条偏好规则吗？")) return;
+  const data = await kbFetch("/api/kb/insights/" + id, { method: "DELETE" });
+  if (!data) return;
+  loadKbInsights();
+}
+
+async function runKbImport() {
+  const pathEl = document.getElementById("kb-import-path");
+  const btn = document.getElementById("kb-import-btn");
+  const resultEl = document.getElementById("kb-import-result");
+  const sourcePath = pathEl.value.trim();
+  if (!sourcePath) { kbShowError("请输入 tour-operator knowledge 路径"); return; }
+  btn.disabled = true;
+  resultEl.className = "kb-import-result";
+  resultEl.textContent = "导入中…";
+  const data = await kbFetch("/api/kb/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source_path: sourcePath }),
+  });
+  btn.disabled = false;
+  if (!data) { resultEl.textContent = ""; return; }
+  resultEl.className = "kb-import-result ok";
+  resultEl.textContent = "✅ 导入成功：" + (data.output || "");
+  loadKbOverview();
 }
 </script>
 </body>
