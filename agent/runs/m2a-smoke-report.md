@@ -77,3 +77,51 @@ plan|开始规划 → n3|开始采集 → n3|POI 事实就绪（0 条）→ n3|�
 2. **相对路径陷阱**：`api.py` 模块级 `app = create_app(Path("agent/sessions.sqlite"), Path("agent/runs"))` 为相对路径，随启动 cwd 漂移——从 `agent/` 目录启动时产物落 `agent/agent/runs/`、会话库落 `agent/agent/sessions.sqlite`（本次冒烟即此形态；12-17 的 `agent/agent/kb.sqlite` 为此前遗留同因）。README 已按实测写明正确启动姿势（仓库根目录 + PYTHONPATH=agent）。
 3. **端口**：任务书指定 8000，本机 8000 被无关常驻进程（lanhu_mcp_server，已运行 89 天）占用，冒烟改 8001，README 补充 `--port` 可换端口说明。
 4. N2 交通/价格为 LLM 常识估算并如实标注 ≈（flyai 未装、搜索无 key，与 spec 降级链一致）。
+
+---
+
+# Flash 防线齐备重试验证（2026-12-18 晚，M2a 接口冒烟）
+
+**结论：BLOCKED（外部额度阻塞）——防线代码层已就绪（三道 schema 门 weather/budget 五分类/hotels.name + hotels 字段机械兜底 + budget 第六分类 canonicalize + normalize 前置，152 passed 全绿），但真实冒烟 2/2 次均死于 MiniMax Token Plan 用量上限 429（错误码 2056）：N1 抽取即被供应商拒绝，Flash 的 schema 风险点（weather/budget/hotels 形态）零采样机会，产物零产出、全程零 LLM 消耗。R4 的回退理由（schema 偏移）既未被推翻也未被复现——防线齐备假设未获真实验证，Flash 转正判定悬置，已按契约回退 M4。**
+
+## F1. 代码改动（TDD 双向，净效果零 diff）
+
+- 切换：`test_llm.py` model 断言改 `"MiniMax-M3.1-Flash"` → RED（`1 failed, 16 passed`，`assert 'MiniMax-M4' == 'MiniMax-M3.1-Flash'`）→ `llm.py DEFAULT_MODEL` 切换 → 全量回归 **152 passed 全绿**（a2d1cfd 基线一致）。
+- 回退：反向 TDD 同路径（RED 1 failed → `DEFAULT_MODEL` 回 `"MiniMax-M4"` → **152 passed 全绿**）。`git diff` 确认 llm.py/test_llm.py 相对 HEAD **零差异**（完全回退）——本次 commit 仅含本报告章节。
+
+## F2. 冒烟记录（2/2 用尽，全程零 LLM 消耗）
+
+前置：`agent/runs/` 清理至仅剩 m2a-smoke-report.md → 服务重启（8001，Flash 常量生效）→ `GET / 200`。
+
+| # | 时刻 | 请求 | 结果 |
+|---|---|---|---|
+| 冒烟 1 | 23:24:47 | POST /api/chat「12月30号从成都去北京玩3天，两个人」（新会话 `013d84545311`） | **429**：message 事件如实透出「AI 服务调用失败：MiniMax HTTP 429…已达到 Token Plan 用量上限…」（Report #3 如实文案生效）；state 五要素全空（N1 未产出 patch）；SSE 正常收尾无悬挂 |
+| 冒烟 2（重跑 1/1） | 23:24:59 | 同消息（新会话 `261127a0a250`） | **429 同款零差异** |
+| 额度探测（先例同 R6.1，429 拒绝零计费） | 23:25 | 直发 `max_tokens=200` 最小请求（Flash） | **仍 429**，完整全文见下 |
+
+429 全文（探测原样；chat SSE 内因 chat.py `[:120]` 截断无 (2056)/request_id 尾巴，Report #3 已知行为）：
+
+```
+MiniMax HTTP 429: {"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)","http_code":"429"},"request_id":"0774835f01074522051b93fc1daa6a1d"}
+```
+
+## F3. usage 记录（Report #5 新功能首次实战 = 全 0 特殊首秀）
+
+三次请求（冒烟×2 + 探测×1）均 429 被拒：供应商拒绝无成功响应 → 无 usage 数字，`last_usage/total_usage` 保持全 0，`[llm] usage:` stderr 行零出现（与 Report #5 Concern #4「429 路径无 usage 可打印」语义一致）。**usage 非 0 数字的真实首秀仍未达成（需额度恢复后重测）。**
+
+## F4. 与 M4 run16 对比（Flash 侧无数据，baseline 留档）
+
+| 维度 | M4 run16（beijing-2d 管线，10:34） | Flash 本次（接口冒烟） |
+|---|---|---|
+| 耗时 | ≈255-260s 全管线（N3→N4→N5） | N1 即拒（<1s 失败收尾） |
+| usage tokens | ≈11-13k completion（单编排请求） | **0**（429 拒绝零消耗） |
+| verify | passed=True（15 次冒烟以来首次） | 未触达 |
+| 产物质量 | DOM 5/5、预算 ¥6,000 三数自洽、tickets 交叉一致 | 无产物 |
+| schema 门触发/重试 | 零触发零重试 | 未触达（N1 之前已死） |
+| 速度参照（历史） | run10 134s / run11 378s / run16 255-260s | R4.2 实测 17-27s 全管线（17× 优势，本次未复测） |
+
+## F5. 归档建议（M2b）
+
+1. **Flash 转正判定悬置**：本次 BLOCKED 纯属外部额度，非模型/schema/代码问题；两轮冒烟连 N1 都未到达，schema 门/hotels 兜底/canonicalize/normalize 四道防线全部零触发（覆盖域内有效性维持 run15/16 的实测结论）。
+2. **M2b schema 强约束（prompt 内嵌 JSON Schema + few-shot）落地后再启用 Flash**（维持任务书预设路径）：M4 在 temperature=1.0 下 schema 同样抖动（R5.6 两次两形态、R7 杂音键），schema 强约束对两模型同等受益；届时 Flash 的 17× 速度优势（R4.2 实测）值得以同款接口冒烟（≤2 次）重新评估。
+3. **恢复条件唯一**：MiniMax Token Plan 额度（升级套餐/购买积分/等待刷新）——额度恢复后重跑本冒烟流程即可完成「防线齐备后 Flash」的判定闭环。
