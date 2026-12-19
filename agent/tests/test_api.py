@@ -347,6 +347,7 @@ def test_index_no_cache_header(tmp_path):
 def test_index_falls_back_to_legacy_when_dist_absent(monkeypatch, tmp_path):
     """dist 不存在 → / 回退旧测试页（agent/api/static/index.html），200 且为旧页标记。"""
     import trip_agent.api as api_mod
+    monkeypatch.delenv("TRIP_AGENT_UI", raising=False)  # 默认未开开关 → 旧页
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", tmp_path / "no-such-dist")
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
@@ -362,12 +363,31 @@ def test_index_serves_react_dist_when_present(monkeypatch, tmp_path):
     (dist / "index.html").write_text(
         '<!DOCTYPE html><html><body><div id="root"></div></body></html>',
         encoding="utf-8")
+    monkeypatch.setenv("TRIP_AGENT_UI", "react")  # 显式开开关才用新页
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
     r = client.get("/")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     assert 'id="root"' in r.text
+
+
+def test_index_keeps_legacy_when_dist_present_but_flag_off(monkeypatch, tmp_path):
+    """迁移期保护：dist 已构建但未设 TRIP_AGENT_UI=react → 仍返回旧页
+    （防"构建产物一出现就把不完整的新页亮给正在使用的用户"）。"""
+    import trip_agent.api as api_mod
+    monkeypatch.delenv("TRIP_AGENT_UI", raising=False)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text(
+        '<!DOCTYPE html><html><body><div id="root"></div></body></html>',
+        encoding="utf-8")
+    monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'id="shell"' in r.text and 'id="root"' not in r.text
 
 def test_assets_mounted_when_dist_present(monkeypatch, tmp_path):
     """dist/assets 存在 → 挂载 /assets；不存在 → 不挂载也不抛异常（404）。"""

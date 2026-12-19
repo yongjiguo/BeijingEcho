@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 import inspect
+import os
 import queue
 import re
 import subprocess
@@ -464,11 +465,15 @@ def create_app(db_path: Path, runs_dir: Path,
 
     @application.get("/")
     def serve_index():
-        # React 前端挂载（M2b Task 8）：dist/index.html 存在 → 返回新页；否则
-        # 回退旧页（agent/api/static/index.html）——未构建时行为与当前完全一致，
-        # 零破坏、可回退。no-cache 强制浏览器每次校验版本（防旧页/旧前端缓存错位）。
+        # React 前端挂载（M2b Task 8）：**默认仍走旧页**（agent/api/static/index.html），
+        # 仅当显式设置环境变量 TRIP_AGENT_UI=react **且** dist/index.html 存在时才返回
+        # 新页——迁移期"旧页可切换"：未构建、未开启开关时行为与迁移前完全一致，零破坏、
+        # 可回退（否则构建产物一出现就会把不完整的新页亮给正在使用的用户）。
+        # no-cache 强制浏览器每次校验版本（防旧页/旧前端缓存错位）。
         react_index = WEB_DIST_DIR / "index.html"
-        target = react_index if react_index.is_file() else STATIC_DIR / "index.html"
+        use_react = (os.environ.get("TRIP_AGENT_UI", "").strip().lower() == "react"
+                     and react_index.is_file())
+        target = react_index if use_react else STATIC_DIR / "index.html"
         return FileResponse(target, media_type="text/html",
                             headers={"Cache-Control": "no-cache"})
 
