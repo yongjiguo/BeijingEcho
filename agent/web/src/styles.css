@@ -227,6 +227,16 @@ body {
 .preview-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
 .preview-open { font-size: 12.5px; font-weight: 600; color: var(--primary); text-decoration: none; }
 .preview-open:hover { text-decoration: underline; }
+/* Task 10：预览卡「中文 / English」页内切换钮 */
+.preview-lang { display: inline-flex; gap: 4px; }
+.lang-btn {
+  border: 1.5px solid var(--primary); background: var(--card); color: var(--primary);
+  padding: 3px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; transition: background .15s ease;
+}
+.lang-btn:hover:not(:disabled) { background: #f0fdfa; }
+.lang-btn.active { background: var(--primary); color: #fff; }
+.lang-btn:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--muted); }
 .preview-body {
   position: relative;
   background: linear-gradient(110deg, #f1f5f9 8%, #e2e8f0 18%, #f1f5f9 33%);

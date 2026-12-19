@@ -82,14 +82,20 @@ export function useChat() {
         upsertTimeline(data ? data.node : "", data ? data.message : "");
       } else if (ev === "result") {
         finishTimeline();
+        const detail = data ? data.detail : null;
         appendBlocks(
           {
             type: "result",
             planUrl: data ? data.plan_url : "",
             summary: data ? data.summary : "",
-            detail: data ? data.detail : null,
+            detail,
           },
-          { type: "preview", planUrl: data ? data.plan_url : "" }
+          {
+            type: "preview",
+            planUrl: data ? data.plan_url : "",
+            // 英文产物链接（无则 null）：预览卡据此启用/禁用「English」切换钮
+            enUrl: detail ? detail.en_plan_url || null : null,
+          }
         );
       } else if (ev === "error") {
         appendBlocks({

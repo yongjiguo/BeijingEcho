@@ -65,7 +65,7 @@ async function copySummary(text, setCopied) {
   window.prompt("请手动复制摘要（全选）：", text);
 }
 
-export default function ResultCard({ planUrl, summary, detail }) {
+export default function ResultCard({ planUrl, summary, detail, onShowEnglish }) {
   const [copied, setCopied] = useState(false);
   const d = detail || {};
   // hl=true 的字段（出发日期 / 人均）加高亮样式，确保清晰可辨。
@@ -113,9 +113,12 @@ export default function ResultCard({ planUrl, summary, detail }) {
             {copied ? "已复制 ✓" : "复制摘要"}
           </button>
           {d.en_plan_url && (
-            <a className="btn-secondary" href={d.en_plan_url} target="_blank" rel="noopener">
+            <button
+              className="btn-secondary"
+              onClick={() => onShowEnglish && onShowEnglish()}
+            >
               English Version
-            </a>
+            </button>
           )}
         </div>
         {usageText && <div className="usage-note">{usageText}</div>}
