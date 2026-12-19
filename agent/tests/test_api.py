@@ -342,6 +342,51 @@ def test_index_no_cache_header(tmp_path):
     assert r.status_code == 200
     assert r.headers.get("cache-control") == "no-cache"
 
+# ---- M2b Task 8：React 前端挂载 + 回退（零破坏可回退） ----
+
+def test_index_falls_back_to_legacy_when_dist_absent(monkeypatch, tmp_path):
+    """dist 不存在 → / 回退旧测试页（agent/api/static/index.html），200 且为旧页标记。"""
+    import trip_agent.api as api_mod
+    monkeypatch.setattr(api_mod, "WEB_DIST_DIR", tmp_path / "no-such-dist")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert 'id="shell"' in r.text  # 旧页锚点（React 新页用 id="root"）
+
+def test_index_serves_react_dist_when_present(monkeypatch, tmp_path):
+    """构造临时 dist（含 index.html）→ / 返回新页，200 且为新页标记。"""
+    import trip_agent.api as api_mod
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text(
+        '<!DOCTYPE html><html><body><div id="root"></div></body></html>',
+        encoding="utf-8")
+    monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert 'id="root"' in r.text
+
+def test_assets_mounted_when_dist_present(monkeypatch, tmp_path):
+    """dist/assets 存在 → 挂载 /assets；不存在 → 不挂载也不抛异常（404）。"""
+    import trip_agent.api as api_mod
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "assets" / "app.js").write_text("console.log(1);", encoding="utf-8")
+    monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.get("/assets/app.js").status_code == 200
+
+    # 不存在 dist/assets → create_app 不得抛异常，/assets 未挂载（404）
+    import trip_agent.api as api_mod2
+    monkeypatch.setattr(api_mod2, "WEB_DIST_DIR", tmp_path / "empty-dist")
+    app2 = create_app(db_path=tmp_path/"s2.sqlite", runs_dir=tmp_path/"runs2", kb_path=tmp_path/"kb2.sqlite")
+    client2 = TestClient(app2)
+    assert client2.get("/assets/app.js").status_code == 404
+
 def test_module_app_paths_absolute():
     """用户反馈2修复：模块级 app 的 runs/db/kb 路径基于 __file__ 绝对化，
     任意 cwd（含 README 的 cd agent && uvicorn）启动 /t/* 均可达。"""

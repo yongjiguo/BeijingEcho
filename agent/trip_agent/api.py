@@ -20,8 +20,9 @@
 - GET /t/{dir_name}/{filename} → 同目录产物文件（英文版共生成 M2a 重构：
   filename 精确白名单 plan.html/plan.md/plan-en.html/plan-en.md；.md 出
   text/markdown; charset=utf-8——「复制文字版」与英文文字版数据源）
-- GET / → agent/api/static/index.html 测试页（Cache-Control: no-cache 防
-  浏览器缓存旧版前端）
+- GET / → React 构建产物 agent/web/dist/index.html（存在时）；否则回退
+  agent/api/static/index.html 旧测试页（Cache-Control: no-cache 防浏览器
+  缓存旧版前端）。/assets 静态挂载指向 dist/assets（仅目录存在时挂载）。
 - /api/kb 路由组（知识库设置面板，M2a 设置抽屉数据源）：
   GET /api/kb/overview → {counts:{curated,fact,insight,pricing},sample_dests}；
   GET/PUT /api/kb/facts + DELETE /api/kb/facts/{dest}/{category}/{key}
@@ -63,6 +64,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from trip_agent import chat as chat_mod
@@ -86,6 +88,9 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "api" / "static"
 # Path("agent/runs") 相对 cwd，README 指引 `cd agent && uvicorn` 启动时解析为
 # agent/agent/runs（不存在）→ /t/* 全 404"打不开"；绝对化后任意 cwd 均可达
 AGENT_DIR = Path(__file__).resolve().parent.parent
+# React 前端（agent/web）构建产物目录：/ 路由与 /assets 静态挂载的数据源。
+# 模块级常量便于测试 monkeypatch（构造临时 dist 验证新页分支）。
+WEB_DIST_DIR = AGENT_DIR / "web" / "dist"
 PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
 PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
 READY_MESSAGE = "要素齐了，开始为你规划"
@@ -459,11 +464,20 @@ def create_app(db_path: Path, runs_dir: Path,
 
     @application.get("/")
     def serve_index():
-        # 缺陷修复（用户反馈1）：no-cache 强制浏览器每次校验版本——旧版无
-        # Cache-Control，浏览器启发式缓存旧 index.html（无 showPlanCta 逻辑），
-        # 服务端确认等待文案（新）与旧前端（无按钮）错位 → "没看见开始按钮"
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html",
+        # React 前端挂载（M2b Task 8）：dist/index.html 存在 → 返回新页；否则
+        # 回退旧页（agent/api/static/index.html）——未构建时行为与当前完全一致，
+        # 零破坏、可回退。no-cache 强制浏览器每次校验版本（防旧页/旧前端缓存错位）。
+        react_index = WEB_DIST_DIR / "index.html"
+        target = react_index if react_index.is_file() else STATIC_DIR / "index.html"
+        return FileResponse(target, media_type="text/html",
                             headers={"Cache-Control": "no-cache"})
+
+    # React 构建产物静态资源挂载（js/css 由 dist/index.html 以 /assets/... 引用）；
+    # 仅在目录存在时挂载，未构建（无 dist/assets）不得抛异常。
+    _assets_dir = WEB_DIST_DIR / "assets"
+    if _assets_dir.is_dir():
+        application.mount("/assets", StaticFiles(directory=str(_assets_dir)),
+                          name="assets")
 
     # ---- /api/kb 路由组（知识库设置面板）：每请求懒新建 KB 实例（连接不跨线程共享） ----
 
