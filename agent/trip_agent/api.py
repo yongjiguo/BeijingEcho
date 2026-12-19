@@ -394,7 +394,10 @@ def create_app(db_path: Path, runs_dir: Path,
         # dest 取已应用的 state.destination，缺省「全局」；text 为空跳过）
         if turn.insight_patch:
             kb = _default_kb(kb_path)
-            dest = state.destination or "全局"
+            # Task 9 审查补漏：dest 同样需 strip——LLM 抽取的目的地可能带前后空白
+            # （如 " 北京 "），否则与面板通道（已 strip）写入的同一规则 dest 不等，
+            # 导致 put_insight 的 (dest, text) 去重失效、重复行混入 rules_for 上限
+            dest = (state.destination or "").strip() or "全局"
             for item in turn.insight_patch:
                 text = (item.get("text") or "").strip()
                 if text:

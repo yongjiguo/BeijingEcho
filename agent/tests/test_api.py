@@ -691,6 +691,36 @@ def test_chat_insight_dedup_across_turns(monkeypatch, tmp_path):
     assert [r["text"] for r in rows] == ["全家不吃辣"]
 
 
+def test_chat_insight_dest_is_stripped(monkeypatch, tmp_path):
+    """Task 9 审查补漏：对话通道写入的 dest 必须 strip。
+
+    LLM 抽取的目的地可能带前后空白（如 " 北京 "）；面板通道（api_kb_post_insight）
+    会 strip，若对话通道不 strip，同一规则经两通道写入时 dest 不等 → 去重失效。
+    """
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: ('{"reply": "记下了", '
+                                      '"patch": {"destination": " 北京 "}, '
+                                      '"destination_vague": false}')
+        return llm
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    assert client.post("/api/chat", json={"message": "不吃辣"}).status_code == 200
+    rows = client.get("/api/kb/insights", params={"dest": "北京"}).json()
+    assert [r["text"] for r in rows] == ["不吃辣"]  # dest 已归一（非 " 北京 "）
+
+    # 面板通道写入同一规则（dest 已 strip）→ 不产生重复行
+    assert client.post("/api/kb/insights",
+                       json={"dest": "北京", "text": "不吃辣"}).status_code == 200
+    rows2 = client.get("/api/kb/insights", params={"dest": "北京"}).json()
+    assert [r["text"] for r in rows2] == ["不吃辣"]
+
+
 def test_index_insight_panel_has_dest_input():
     """偏好规则面板新增「目的地」输入（留空 = 全局）；addInsight 读取该输入，
     不再硬编码 dest:"全局"（POST /api/kb/insights 契约不变）。"""
