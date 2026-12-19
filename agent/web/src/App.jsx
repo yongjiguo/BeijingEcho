@@ -34,14 +34,14 @@ function renderBlock(b, i, onPick, onStartPlan) {
     case "cta":
       return <PlanCta key={i} onStart={onStartPlan} />;
     case "error":
-      return <ErrorCard key={i} message={b.message} />;
+      return <ErrorCard key={i} message={b.message} usage={b.usage} />;
     default:
       return null;
   }
 }
 
 export default function App() {
-  const { blocks, busy, typing, send, startPlan } = useChat();
+  const { blocks, planning, chatting, typing, send, startPlan } = useChat();
   const [kbOpen, setKbOpen] = useState(false);
   const mainRef = useRef(null);
 
@@ -53,14 +53,14 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TopBar busy={busy} onOpenKb={() => setKbOpen(true)} />
+      <TopBar busy={planning || chatting} onOpenKb={() => setKbOpen(true)} />
       <main className="app-main" id="main" ref={mainRef}>
         <div className="shell" id="shell">
           {blocks.map((b, i) => renderBlock(b, i, startPlan, () => startPlan(null)))}
           {typing && <TypingIndicator />}
         </div>
       </main>
-      <Composer onSend={send} busy={busy} />
+      <Composer onSend={send} busy={chatting} planning={planning} />
       <KbDrawer open={kbOpen} onClose={() => setKbOpen(false)} />
     </div>
   );

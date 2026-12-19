@@ -195,7 +195,12 @@ body {
   font-size: 13px; color: var(--muted);
 }
 .r-item b { display: block; color: var(--ink); font-weight: 600; font-size: 13.5px; }
+/* Step 3：出发日期 / 人均 强化（左侧主色条 + 高亮底色），确保清晰可辨 */
+.r-item.hl { background: #f0fdfa; border-left: 3px solid var(--primary); }
+.r-item.hl b { color: var(--primary-dark); }
 .r-note { font-size: 12.5px; color: var(--muted); }
+/* usage 低调单行（结果卡底部 / 错误卡内） */
+.usage-note { display: block; font-size: 12px; color: var(--muted); }
 .result-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .btn-primary {
   flex: 1; min-width: 180px; text-align: center; text-decoration: none;
@@ -272,6 +277,11 @@ body {
   flex-shrink: 0; position: sticky; bottom: 0;
   background: var(--bg);
   border-top: 1px solid var(--line);
+}
+/* Step 3：规划进行中提示（输入区上方，告知仍可继续补充需求） */
+.plan-hint {
+  max-width: 860px; margin: 0 auto; padding: 8px 16px 0;
+  font-size: 12.5px; color: var(--warn);
 }
 .inputbar-inner {
   max-width: 860px; margin: 0 auto; padding: 12px 16px;

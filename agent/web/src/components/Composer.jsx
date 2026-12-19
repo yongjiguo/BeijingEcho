@@ -1,8 +1,10 @@
 // 输入栏：单行输入 + 发送按钮。锚定旧页 index.html 458-465 / #chat-input / #send-btn
-// 与 sendChat（997-1003）：Enter 发送；busy 期间禁用发送（Step 2 保持与旧页一致）。
+// 与 sendChat（997-1003）：Enter 发送。
+// Step 3：规划进行中（planning）输入框与发送按钮保持可用（走 /api/chat，不打断规划），
+// 仅 chat 流自身进行中（busy）时才禁用；planning 时在输入区上方给出明确提示。
 import { useState } from "react";
 
-export default function Composer({ onSend, busy }) {
+export default function Composer({ onSend, busy, planning }) {
   const [text, setText] = useState("");
 
   const submit = () => {
@@ -14,6 +16,7 @@ export default function Composer({ onSend, busy }) {
 
   return (
     <footer className="inputbar">
+      {planning && <div className="plan-hint">⏳ 正在生成行程，你可以继续补充需求</div>}
       <div className="inputbar-inner">
         <input
           id="chat-input"
@@ -28,7 +31,7 @@ export default function Composer({ onSend, busy }) {
           }}
         />
         <button id="send-btn" disabled={busy} onClick={submit}>
-          {busy ? "规划中…" : "✈ 发送"}
+          {busy ? "发送中…" : "✈ 发送"}
         </button>
       </div>
     </footer>
