@@ -68,18 +68,19 @@ export function useChat() {
           requirement: data ? data.requirement : null,
           missing,
         });
-        // 要素齐（missing=[]）→ 紧跟本轮消息追加「开始规划」CTA。
-        // 用户反馈：服务层文案写「点击下方按钮」，按钮就必须出现在其下方——旧实现
-        // 「仅显示一次」（ctaShownRef）会让第 2 轮起的确认文案下方没有按钮；且 CTA
-        // 停在首次位置（常落在文案上方）。故改为：每次等待确认都在下方紧跟一个按钮。
+        // 要素齐（missing=[]）→ 本轮消息下方显示「开始规划」CTA。用户反馈：服务层
+        // 文案写「点击下方按钮」，按钮就必须在其下方，且**全程只保留最新一个**（不累积）。
+        // 故先移除已有 cta 再在末尾追加一个——CTA 始终紧跟最新确认文案。
         if (missing.length === 0) {
-          appendBlocks({ type: "cta" });
+          setBlocks((prev) => [...prev.filter((b) => b.type !== "cta"), { type: "cta" }]);
         }
       } else if (ev === "candidates") {
         const reply = data && data.reply;
         if (reply) appendBlocks({ type: "message", role: "assistant", text: reply });
         appendBlocks({ type: "candidates", candidates: (data && data.candidates) || [] });
       } else if (ev === "progress") {
+        // 规划已开工 → 移除「开始规划」CTA（不再需要，且避免旧按钮残留）。
+        setBlocks((prev) => prev.filter((b) => b.type !== "cta"));
         upsertTimeline(data ? data.node : "", data ? data.message : "");
       } else if (ev === "result") {
         finishTimeline();
