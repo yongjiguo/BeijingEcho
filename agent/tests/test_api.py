@@ -171,6 +171,8 @@ def test_chat_candidates_via_hard_gate(monkeypatch, tmp_path):
     events = _parse_sse(r.text)
     kinds = [ev for ev, _ in events]
     assert "candidates" in kinds and "result" not in kinds
+    # Task 12 回归：candidates 分支顺序未变 —— message → state → candidates
+    assert kinds[:3] == ["message", "state", "candidates"]
     cand = next(data for ev, data in events if ev == "candidates")
     assert cand["candidates"][0]["name"] == "三亚"
     assert cand["candidates"][0]["rain_days"] is not None
@@ -198,6 +200,8 @@ def test_chat_ready_with_confirm_word_starts_plan(monkeypatch, tmp_path):
     events = _parse_sse(r.text)
     kinds = [ev for ev, _ in events]
     assert "progress" in kinds and "result" in kinds
+    # Task 12 回归：确认开工分支顺序未变 —— message(回复) → state → message(READY) → progress…
+    assert kinds[:3] == ["message", "state", "message"]
     assert any(ev == "message" and "要素齐了" in data["text"] for ev, data in events)
 
 def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
@@ -226,6 +230,36 @@ def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
     assert state_data["missing"] == []
     assert any(ev == "message" and ("舒适档" in data["text"] or "开始" in data["text"])
                for ev, data in events)
+
+def test_chat_confirm_wait_event_order(monkeypatch, tmp_path):
+    """Task 12：等待确认分支事件顺序为 message(LLM 回复) → message(CONFIRM_WAIT_MESSAGE)
+    → state——确认文案先于 state 发出，前端据 state missing=[] 追加的 CTA 便落在确认
+    文案**下方**（文案写「点击下方按钮」，按钮就必须在其下方）。"""
+    from trip_agent import api as api_mod
+    from trip_agent.requirement import RequirementState
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = app.state.store.create_session()
+    app.state.store.save_state(sid, RequirementState(
+        origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        seq = iter(['{"reply": "好的，天数改为 5 天", "patch": {"days": 5}, "destination_vague": false}'])
+        llm._chat = lambda s,u,mt: next(seq)
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    def fake_run(req, kb, tools, llm, workdir, events):
+        raise AssertionError("非确认词不应起规划")
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    events = _parse_sse(client.post("/api/chat", json={
+        "session_id": sid, "message": "等等，改成5天"}).text)
+    kinds = [ev for ev, _ in events]
+    # 顺序锁定：LLM 回复 → 确认等待文案 → state（CTA 据 state 追加，落在文案下方）
+    assert kinds[:3] == ["message", "message", "state"]
+    assert events[1][1]["text"] == api_mod.CONFIRM_WAIT_MESSAGE
+    assert events[2][1]["missing"] == []
+    assert "progress" not in kinds and "candidates" not in kinds
 
 def test_confirm_wait_message_states_no_auto_start():
     """Task 10：CONFIRM_WAIT_MESSAGE 显式写明暂停语义「不会自动开始」，

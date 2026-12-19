@@ -407,24 +407,33 @@ def create_app(db_path: Path, runs_dir: Path,
         store.add_message(sid, "user", body.message)
         store.add_message(sid, "assistant", turn.reply)
 
+        # 分支判定前置：等待确认分支的 CONFIRM_WAIT_MESSAGE 需在 state 事件**之前**
+        # 发出，使最终顺序为 message(回复) → message(确认文案) → state(要素卡+CTA)，
+        # CTA 据 state 追加后落在确认文案**下方**（Task 12：文案说"点击下方按钮"，
+        # 按钮就必须在其下方）。candidates / 确认开工分支保持各自原顺序不变。
+        candidates_branch = ("destination" in state.missing_core()
+                             and turn.candidates_needed)
+        confirm_branch = state.is_ready() and _is_confirm(body.message)
+        waiting_confirm = (state.is_ready() and not confirm_branch
+                           and not candidates_branch)
+
         def _gen():
             yield _sse("message", {"role": "assistant", "text": turn.reply})
+            if waiting_confirm:
+                # 要素齐但未确认 → 确认等待文案先于 state 发出（方案 A：不自动开工）
+                yield _sse("message", {"role": "assistant",
+                                       "text": CONFIRM_WAIT_MESSAGE})
             yield _state_event(state, sid)
             # N2 硬门：以状态机 destination 缺失为准，不只依赖 candidates_needed
-            if "destination" in state.missing_core() and turn.candidates_needed:
+            if candidates_branch:
                 card = recommend_destinations(state, chat_mod._default_llm(),
                                               _default_tools())
                 yield _sse("candidates",
                            {"candidates": card.candidates, "reply": card.reply})
-            elif state.is_ready() and _is_confirm(body.message):
+            elif confirm_branch:
                 # 用户显式确认 → 起规划（同 /api/plan 桥接）
                 yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})
                 yield from _plan_events(sid, state)
-            elif state.is_ready():
-                # 方案 A：要素齐但未确认 → 不自动开工，等确认（前端据 state
-                # missing=[] 显示「开始规划」按钮）
-                yield _sse("message", {"role": "assistant",
-                                       "text": CONFIRM_WAIT_MESSAGE})
 
         return StreamingResponse(_gen(), media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
