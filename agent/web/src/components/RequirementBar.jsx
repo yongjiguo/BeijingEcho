@@ -1,6 +1,5 @@
-// 要素标签条：已识别要素（青绿 tag）+ 还差这些信息（橙色 tag）。
-// 取值口径对齐既有 index.html renderState（收入九要素，出发地可选不列缺失）。
-
+// 要素标签条：已识别要素（青绿 pill）+ 还差这些信息（橙色 pill）。
+// 取值口径逐项对齐旧页 index.html renderState（650-695）与 FIELD_LABELS（558-559）。
 const FIELD_LABELS = {
   origin: "出发地",
   destination: "目的地",
@@ -24,7 +23,8 @@ function identifyChips(req) {
     .filter(Boolean)
     .join(" + ");
   if (party) chips.push(["👥", party]);
-  if (req.budget) chips.push(["💰", "预算 " + req.budget]);
+  if (req.budget)
+    chips.push(["💰", typeof req.budget === "number" ? "预算 ¥" + req.budget : "预算 " + req.budget]);
   if (Array.isArray(req.preferences) && req.preferences.length) {
     chips.push(["⭐", req.preferences.join("、")]);
   }
@@ -34,20 +34,16 @@ function identifyChips(req) {
 export default function RequirementBar({ requirement, missing }) {
   const identified = identifyChips(requirement);
   const missList = Array.isArray(missing) ? missing : [];
-  if (!identified.length && !missList.length) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+    <div className="card pill-groups">
       {identified.length > 0 && (
         <>
-          <div className="mb-1.5 text-xs text-slate-500">已识别要素</div>
-          <div className="mb-2 flex flex-wrap gap-1.5">
+          <div className="pill-cap">已识别要素</div>
+          <div className="pills">
             {identified.map(([icon, text], i) => (
-              <span
-                key={i}
-                className="rounded-full bg-teal-50 px-2.5 py-1 text-xs text-teal-700"
-              >
-                {icon} {text}
+              <span key={i} className="pill ok">
+                {icon + " " + text}
               </span>
             ))}
           </div>
@@ -55,14 +51,11 @@ export default function RequirementBar({ requirement, missing }) {
       )}
       {missList.length > 0 && (
         <>
-          <div className="mb-1.5 text-xs text-slate-500">还差这些信息</div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="pill-cap">还差这些信息</div>
+          <div className="pills">
             {missList.map((key) => (
-              <span
-                key={key}
-                className="rounded-full bg-amber-50 px-2.5 py-1 text-xs text-amber-700"
-              >
-                缺 {FIELD_LABELS[key] || key}
+              <span key={key} className="pill miss">
+                {"缺 " + (FIELD_LABELS[key] || key)}
               </span>
             ))}
           </div>
