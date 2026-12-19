@@ -22,7 +22,6 @@ export function useChat() {
   const sessionIdRef = useRef(null);
   const planBusyRef = useRef(false); // planning 流互斥
   const chatBusyRef = useRef(false); // chat 流互斥
-  const ctaShownRef = useRef(false);
 
   const appendBlocks = useCallback((...items) => {
     setBlocks((prev) => [...prev, ...items]);
@@ -69,9 +68,11 @@ export function useChat() {
           requirement: data ? data.requirement : null,
           missing,
         });
-        // 要素齐（missing=[]）且未自动开工 → 显示「开始规划」CTA（同旧 showPlanCta，仅一次）
-        if (missing.length === 0 && !ctaShownRef.current) {
-          ctaShownRef.current = true;
+        // 要素齐（missing=[]）→ 紧跟本轮消息追加「开始规划」CTA。
+        // 用户反馈：服务层文案写「点击下方按钮」，按钮就必须出现在其下方——旧实现
+        // 「仅显示一次」（ctaShownRef）会让第 2 轮起的确认文案下方没有按钮；且 CTA
+        // 停在首次位置（常落在文案上方）。故改为：每次等待确认都在下方紧跟一个按钮。
+        if (missing.length === 0) {
           appendBlocks({ type: "cta" });
         }
       } else if (ev === "candidates") {
