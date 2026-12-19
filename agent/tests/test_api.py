@@ -227,6 +227,14 @@ def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
     assert any(ev == "message" and ("舒适档" in data["text"] or "开始" in data["text"])
                for ev, data in events)
 
+def test_confirm_wait_message_states_no_auto_start():
+    """Task 10：CONFIRM_WAIT_MESSAGE 显式写明暂停语义「不会自动开始」，
+    并保留「预算未填按舒适档」说明（两条信息口径一致，不再自相矛盾）。"""
+    from trip_agent import api as api_mod
+    assert "不会自动开始" in api_mod.CONFIRM_WAIT_MESSAGE
+    assert "舒适档" in api_mod.CONFIRM_WAIT_MESSAGE
+    assert "开始" in api_mod.CONFIRM_WAIT_MESSAGE
+
 def test_index_has_plan_confirm_button():
     """前端：state 事件 missing=[] 显示「🚀 开始规划」按钮，点击 POST /api/plan；
     UI 升级后新增：步骤时间线「执行进度」标题 + 结果摘要卡「打开完整行程页」CTA；

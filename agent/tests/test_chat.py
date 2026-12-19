@@ -141,3 +141,18 @@ def test_chat_recalls_not_too_good_at_spicy():
     state = RequirementState()
     r = chat_turn(state, [], "不太能吃辣", llm)
     assert r.insight_patch and any("辣" in item["text"] for item in r.insight_patch)
+
+# ---- Task 10：提问即暂停协议（N1_SYSTEM 预算是可选项 + 核心要素齐后停追问） ----
+
+def test_n1_system_budget_optional_and_stop_asking_when_core_ready():
+    """N1_SYSTEM 明确「预算是可选项、不主动追问」，且「核心要素已齐时不再追问可选项」。"""
+    from trip_agent.chat import N1_SYSTEM
+    assert "预算（可选" in N1_SYSTEM                    # 预算标注为可选
+    assert "不要再追问预算" in N1_SYSTEM                 # 核心要素齐后停止追问可选项
+    assert "核心要素" in N1_SYSTEM                      # 以核心要素作为停追问判据
+    # 既有约定不得破坏：出发地可选、相对日期锚点、patch 键清单、destination_vague
+    assert "出发地非必问项" in N1_SYSTEM
+    assert "今天：" in N1_SYSTEM
+    assert "destination_vague" in N1_SYSTEM
+    assert "origin/destination/start_date" in N1_SYSTEM
+

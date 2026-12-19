@@ -95,8 +95,10 @@ WEB_DIST_DIR = AGENT_DIR / "web" / "dist"
 PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
 PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
 READY_MESSAGE = "要素齐了，开始为你规划"
-# 方案 A（用户验收反馈）：要素齐但未确认时的等待文案（须含"预算未填按舒适档"说明）
-CONFIRM_WAIT_MESSAGE = ("核心要素齐了，随时可以开始规划～预算没填的话我会按舒适档安排。"
+# 方案 A（用户验收反馈）：要素齐但未确认时的等待文案（须显式写明暂停语义
+# "不会自动开始"，并保留"预算未填按舒适档"说明）
+CONFIRM_WAIT_MESSAGE = ("核心要素齐了，我在等你确认，不会自动开始——"
+                        "预算没填的话我会按舒适档安排。"
                         "点击下方按钮或回复「开始」即可。")
 HISTORY_LIMIT = 6  # N1 滚动窗口（chat.HISTORY_MAX_TURNS 同口径）
 
