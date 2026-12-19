@@ -189,6 +189,17 @@ class KB:
         return out
 
     def put_insight(self, dest: str, text: str, source: str, tags: list[str]) -> None:
+        """写入偏好规则；同一 (dest, text) 已存在则**不新增**（保留既有行，不覆盖 source/tags）。
+
+        去重口径：dest 与 text 精确相等（大小写敏感、不额外 strip 前后空白——
+        两条写入通道（对话抽取 / 面板录入）都已在调用前 strip，故此处保持原样
+        比较即可，避免对存储文本做隐式改写）。仅在真正新增时才写 FTS 行，
+        保证 insights 表与 insights_fts 虚表行数一致（无孤儿 FTS 行）。
+        """
+        if self.conn.execute(
+            "SELECT 1 FROM insights WHERE dest=? AND text=? LIMIT 1", (dest, text)
+        ).fetchone():
+            return
         cur = self.conn.execute(
             "INSERT INTO insights(dest, text, source, tags, created_at) VALUES(?,?,?,?,?)",
             (dest, text, source, json.dumps(tags, ensure_ascii=False),

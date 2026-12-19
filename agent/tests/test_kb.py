@@ -143,3 +143,35 @@ def test_kb_rules_for_dedup_by_id_and_limit(tmp_path):
     assert len(rules) == 50                          # 上限 50
     ids = [r["id"] for r in rules]
     assert len(ids) == len(set(ids))                 # 无重复 id
+
+# ---- Task 9：偏好规则写入去重（同一 (dest, text) 不重复新增，保留既有行） ----
+
+def test_put_insight_dedupes_same_dest_and_text(tmp_path):
+    """同一 (dest, text) 连续写 2 次 → 只保留 1 条；source/tags 不覆盖既有行。"""
+    kb = make_kb(tmp_path)
+    kb.put_insight("北京", "故宫要提前预约", source="dialog", tags=[])
+    kb.put_insight("北京", "故宫要提前预约", source="manual", tags=["poi"])
+    rows = kb.list_insights(dest="北京")
+    assert len(rows) == 1
+    assert rows[0]["source"] == "dialog" and rows[0]["tags"] == []  # 保留原行
+    assert len(kb.rules_for("北京")) == 1
+
+def test_put_insight_dedup_keeps_fts_consistent(tmp_path):
+    """去重后 insights 表与 insights_fts 虚表行数一致（无孤儿 FTS 行），检索不重复。"""
+    kb = make_kb(tmp_path)
+    kb.put_insight("北京", "长城早去避堵", source="xhs", tags=[])
+    kb.put_insight("北京", "长城早去避堵", source="xhs", tags=[])
+    n_insights = kb.conn.execute("SELECT COUNT(*) FROM insights").fetchone()[0]
+    n_fts = kb.conn.execute("SELECT COUNT(*) FROM insights_fts").fetchone()[0]
+    assert n_insights == n_fts == 1
+    hits = kb.search_insights("北京", "长城 避堵", limit=5)
+    assert len(hits) == 1
+
+def test_put_insight_keeps_distinct_texts(tmp_path):
+    """同 dest 不同 text、同 text 不同 dest → 均正常保留（仅 (dest,text) 全同才去重）。"""
+    kb = make_kb(tmp_path)
+    kb.put_insight("北京", "故宫要提前预约", source="manual", tags=[])
+    kb.put_insight("北京", "长城早去避堵", source="manual", tags=[])
+    kb.put_insight("上海", "故宫要提前预约", source="manual", tags=[])
+    assert len(kb.list_insights(dest="北京")) == 2
+    assert len(kb.list_insights(dest="上海")) == 1

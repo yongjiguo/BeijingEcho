@@ -42,7 +42,8 @@ def test_weather_summary_one_line():
     weather = [{"condition": "晴", "high": 3, "low": -5},
                {"condition": "多云", "high": 5, "low": -2}]
     card = distill(bundle_full(weather=weather), REQ)
-    assert card.weather_summary == "D1 晴 -5~3℃；D2 多云 -2~5℃"
+    # 编号与页面 dayLabel 同基准（D0 起，到达日为 D0）
+    assert card.weather_summary == "D0 晴 -5~3℃；D1 多云 -2~5℃"
 
 def test_weather_summary_empty_fallback():
     card = distill(bundle_full(), REQ)
@@ -152,8 +153,8 @@ def test_digest_has_weather_daily():
                {"condition": "多云", "high": 5, "low": -2}]
     card = distill(bundle_full(weather=weather), REQ)
     assert card.weather_daily == [
-        {"day": 1, "condition": "晴", "high": 3, "low": -5},
-        {"day": 2, "condition": "多云", "high": 5, "low": -2},
+        {"day": 0, "condition": "晴", "high": 3, "low": -5},
+        {"day": 1, "condition": "多云", "high": 5, "low": -2},
     ]
     # 数值沿用采集侧原始整数，禁止字符串化
     assert all(isinstance(d["high"], int) and isinstance(d["low"], int)
@@ -171,6 +172,6 @@ def test_missing_daily_temps_omit_none():
     text = render_digest_text(card)
     assert "None" not in text
     assert "None" not in card.weather_summary
-    assert "D1 晴 3/-5℃" in text          # 完整日仍照常输出温度数值
-    assert "D2 多云" in text               # 缺失日保留 condition，不输出温度
-    assert "D3 小雨" in text
+    assert "D0 晴 3/-5℃" in text          # 完整日仍照常输出温度数值（D0 起编号）
+    assert "D1 多云" in text               # 缺失日保留 condition，不输出温度
+    assert "D2 小雨" in text

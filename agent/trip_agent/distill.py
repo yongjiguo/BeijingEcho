@@ -1,7 +1,8 @@
 """trip_agent.distill — 研究数据压缩：ResearchBundle → DigestCard 精选卡。
 
 把 N3 采集产物压缩为结构化精选卡（Task 7 prompt 组装消费）：
-- weather_summary：一行逐日摘要（"D1 晴 -5~3℃；D2 …"），空数据兜底"暂无天气数据"
+- weather_summary：一行逐日摘要（"D0 晴 -5~3℃；D1 …"，日编号与页面 dayLabel 同基准 D0 起），
+  空数据兜底"暂无天气数据"
 - flight_options：前 3 条 {flightNo, depTime, adultPrice}
 - hotel_cards：按 score 降序 top 8（同分按 price 升序），投影 {name, price, score}
 - poi_cards：bundle.pois + bundle.poi_facts 合并投影 {name, ticket, hours}
@@ -47,7 +48,8 @@ class DigestCard:
     """N4 精选卡（Task 7 prompt 组装消费）。reliability 逐维度可靠度标注随卡透传。
 
     weather_daily：逐日数值温度 [{"day", "condition", "high", "low"}]——数值随卡透传，
-    供 prompt 逐日温度行与渲染侧 normalize 回填消费。
+    供 prompt 逐日温度行与渲染侧 normalize 回填消费。day 从 0 起（到达日 day=0），
+    与页面 days[].dayLabel 同基准。
     """
 
     weather_summary: str
@@ -71,8 +73,9 @@ def _num(v) -> bool:
 
 
 def _weather_summary(weather: list[dict]) -> str:
+    # 日编号与页面 days[].dayLabel 同基准（D0 起，到达日为 D0），避免按编号映射温度错位一天
     parts = []
-    for i, day in enumerate(weather, 1):
+    for i, day in enumerate(weather):
         if not isinstance(day, dict):
             continue
         cond = str(day.get("condition") or "")
@@ -84,9 +87,13 @@ def _weather_summary(weather: list[dict]) -> str:
 
 
 def _weather_daily(weather: list[dict]) -> list[dict]:
-    """逐日温度结构化：[{"day": i, "condition", "high", "low"}]（沿用采集侧原始数值，不字符串化）。"""
+    """逐日温度结构化：[{"day": i, "condition", "high", "low"}]（沿用采集侧原始数值，不字符串化）。
+
+    day 从 0 起（到达日 day=0），与页面 days[].dayLabel（D0 起）同基准；数值与日期
+    的对应关系不变（第 1 天仍为 weather[0] 的温度）。
+    """
     out: list[dict] = []
-    for i, day in enumerate(weather, 1):
+    for i, day in enumerate(weather):
         if not isinstance(day, dict):
             continue
         out.append({"day": i, "condition": str(day.get("condition") or ""),
@@ -95,7 +102,9 @@ def _weather_daily(weather: list[dict]) -> list[dict]:
 
 
 def _daily_temp(d: dict) -> str:
-    """单日温度片段：high/low 均为数值 → 'D1 晴 3/-5℃'；任一缺失 → 仅 'D1 晴'（绝不出 None）。"""
+    """单日温度片段：high/low 均为数值 → 'D0 晴 3/-5℃'；任一缺失 → 仅 'D0 晴'（绝不出 None）。
+
+    编号取 d["day"]（D0 起，与页面 dayLabel 同基准）。"""
     cond = str(d.get("condition") or "")
     if _num(d.get("high")) and _num(d.get("low")):
         return " ".join(x for x in (f"D{d.get('day')}", cond,

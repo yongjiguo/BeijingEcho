@@ -673,6 +673,24 @@ def test_api_persists_insight_patch(monkeypatch, tmp_path):
     assert any("辣" in row["text"] for row in rows)
 
 
+def test_chat_insight_dedup_across_turns(monkeypatch, tmp_path):
+    """Task 9 端到端：连续两轮对话产生同一条偏好 → KB 中只有 1 条（写入去重）。
+    dest 缺省（state.destination 为空）落「全局」。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: '{"reply": "记下了", "patch": {}, "destination_vague": false}'
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    for _ in range(2):
+        assert client.post("/api/chat", json={"message": "全家不吃辣"}).status_code == 200
+    rows = client.get("/api/kb/insights", params={"dest": "全局"}).json()
+    assert [r["text"] for r in rows] == ["全家不吃辣"]
+
+
 def test_index_insight_panel_has_dest_input():
     """偏好规则面板新增「目的地」输入（留空 = 全局）；addInsight 读取该输入，
     不再硬编码 dest:"全局"（POST /api/kb/insights 契约不变）。"""

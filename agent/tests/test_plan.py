@@ -402,6 +402,41 @@ def test_orchestration_prompt_contains_daily_temps():
     assert "high" in ORCHESTRATION_SYSTEM and "low" in ORCHESTRATION_SYSTEM
 
 
+# ---- Task 9：逐日温度编号与页面 dayLabel（D0 起）对齐 ----
+
+def _weather_bundle():
+    from trip_agent.collect import ResearchBundle
+    weather = [{"condition": "晴", "high": 3, "low": -5},
+               {"condition": "多云", "high": 5, "low": -2}]
+    return ResearchBundle(flights=[], hotels=[], pois=[], poi_facts={},
+                          xhs_notes=[], weather=weather, reliability={})
+
+
+def test_daily_temp_numbering_matches_daylabel_base():
+    """prompt 逐日温度行编号须与页面 days[].dayLabel（D0 起）同基准，
+    避免「按编号映射温度」导致整程温度错位一天；温度与日期对应关系不变。"""
+    from trip_agent.plan import _base_user_prompt
+    from trip_agent.distill import distill
+    card = distill(_weather_bundle(), REQ)
+    prompt = _base_user_prompt(REQ, card)
+    # 第 1 天 = dayLabel D0 → 温度行编号同基准；D0 仍是首日 3/-5℃，D1 仍是次日 5/-2℃
+    assert "逐日温度：D0 晴 3/-5℃；D1 多云 5/-2℃" in prompt
+
+
+def test_build_itinerary_prompt_daily_temp_numbering_matches_daylabel():
+    """build_itinerary 实发 LLM 的 prompt：逐日温度编号与 weather_daily 基准（D0 起）一致。"""
+    from trip_agent.distill import distill
+    card = distill(_weather_bundle(), REQ)
+    assert [d["day"] for d in card.weather_daily] == [0, 1]  # D0 起
+    seen: list[str] = []
+    fake = FakeLLM([FIXTURE.read_text(encoding="utf-8")])
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, mt: (seen.append(u), fake.next())[1]
+    build_itinerary(REQ, card, llm)
+    assert "逐日温度：D0 晴 3/-5℃；D1 多云 5/-2℃" in seen[0]  # 编号与 dayLabel 同基准
+    assert "D2" not in seen[0].split("逐日温度：", 1)[1].split("\n", 1)[0]  # 无越界编号
+
+
 # ---- M2b Task 7：ORCHESTRATION_SYSTEM 内嵌「输出结构（严格遵守）」段（schema 强约束） ----
 
 def test_orchestration_system_embeds_output_schema_section():
