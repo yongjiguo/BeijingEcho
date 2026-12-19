@@ -105,3 +105,29 @@ PYTHONPATH=agent agent/.venv/bin/uvicorn trip_agent.api:app --port 8000
 | `agent/kb.sqlite` | 知识库（N3 采集前置事实，见 §3 导入） |
 
 SSE 事件 6 种：`message` / `state` / `candidates` / `progress` / `result` / `error`（data 均为单行 JSON）。接口安全：session_id 白名单 `^[a-zA-Z0-9]{1,32}$`，`/t/<dir>` 目录名白名单 `^[a-zA-Z0-9-]+$`。
+
+## 7. React 正式前端（M2b-2，可选启用）
+
+新前端在 `agent/web/`（Vite + React 18 + Tailwind），功能与 §6 旧测试页对等，并多三项能力：
+规划进行中仍可继续对话（补充需求）、结果卡展示本次 token 消耗、「复制摘要」按钮。
+
+**默认仍走旧测试页**（`agent/api/static/index.html`）：仅当显式设置环境变量 `TRIP_AGENT_UI=react`
+**且** 已构建产物时才启用新前端——保证迁移期零破坏、可随时回退。
+
+### 启用步骤（**顺序不能反**）
+
+```bash
+# 1) 先构建（首次需 npm install）
+cd agent/web && npm install && npm run build && cd ../..
+
+# 2) 再启动服务（带上开关）
+PYTHONPATH=agent TRIP_AGENT_UI=react agent/.venv/bin/uvicorn trip_agent.api:app --port 8000
+```
+
+⚠️ **必须先构建、再启动**：`/assets` 静态挂载是在**服务启动时**判定的。若启动之后才构建，
+`/` 会返回新页但 `/assets/*` 全部 404，页面白屏（重启服务即可解决）。
+
+### 回退到旧页
+
+不设 `TRIP_AGENT_UI`（或设为其它值）重启服务即可——旧页文件从未被改动，随时可用。
+
