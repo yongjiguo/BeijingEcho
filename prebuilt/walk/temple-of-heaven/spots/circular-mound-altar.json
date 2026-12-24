@@ -1,16 +1,19 @@
 {
-  "id": "circular-mound-altar",
-  "scenic_id": "temple-of-heaven",
-  "name_en": "Circular Mound Altar",
-  "name_zh": "圜丘坛",
-  "order": 1,
-  "lat": 39.8765,
-  "lng": 116.4082,
-  "radius_m": 45.0,
-  "is_must_listen": true,
-  "audio": "/temple-of-heaven/audio/spots/circular-mound-altar/audio.mp3",
-  "duration_sec": null,
-  "transcript": "You are standing before the Circular Mound Altar, the open-air heart of the Temple of Heaven. Built in fifteen thirty under the Jiajing Emperor, this three-tier marble platform was where the emperor came each winter solstice to sacrifice to Heaven itself — no roof, no walls around the altar: nothing between the emperor and the sky. The numbers are all nines. The top tier is nine zhang across, the middle fifteen, the lower twenty-one — one, three, five, seven, nine: the five ancient heaven numbers. Count the stone panels: nine rings around the center, each ring a multiple of nine, three thousand four hundred two stones in all. Stand on the round stone at the center — the Heart of Heaven — speak, and hear your own voice return amplified. Walk north toward the Imperial Vault, a small hall behind the round wall.",
-  "landmark": "the three-tier open marble altar",
-  "cover": "/temple-of-heaven/audio/spots/circular-mound-altar/cover.jpg"
+ "id": "circular-mound-altar",
+ "scenic_id": "temple-of-heaven",
+ "name_en": "Circular Mound Altar",
+ "name_zh": "圜丘坛",
+ "order": 1,
+ "lat": 39.8765,
+ "lng": 116.4082,
+ "radius_m": 45.0,
+ "is_must_listen": true,
+ "audio": "/temple-of-heaven/audio/spots/circular-mound-altar/audio.mp3",
+ "duration_sec": 56,
+ "transcript": "You are standing before the Circular Mound Altar, the open-air heart of the Temple of Heaven. Built in fifteen thirty under the Jiajing Emperor, this three-tier marble platform was where the emperor came each winter solstice to sacrifice to Heaven itself — no roof, no walls around the altar: nothing between the emperor and the sky. The numbers are all nines. The top tier is nine zhang across, the middle fifteen, the lower twenty-one — one, three, five, seven, nine: the five ancient heaven numbers. Count the stone panels: nine rings around the center, each ring a multiple of nine, three thousand four hundred two stones in all. Stand on the round stone at the center — the Heart of Heaven — speak, and hear your own voice return amplified. Walk north toward the Imperial Vault, a small hall behind the round wall.",
+ "landmark": "the three-tier open marble altar",
+ "cover": "/temple-of-heaven/audio/spots/circular-mound-altar/cover.jpg",
+ "images": [
+  "/temple-of-heaven/audio/spots/circular-mound-altar/cover.jpg"
+ ]
 }

@@ -1,16 +1,19 @@
 {
-  "id": "hall-of-prayer-good-harvests",
-  "scenic_id": "temple-of-heaven",
-  "name_en": "Hall of Prayer for Good Harvests",
-  "name_zh": "祈年殿",
-  "order": 4,
-  "lat": 39.8849,
-  "lng": 116.4082,
-  "radius_m": 50.0,
-  "is_must_listen": true,
-  "audio": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/audio.mp3",
-  "duration_sec": null,
-  "transcript": "Ahead is the Hall of Prayer for Good Harvests — the image on every Beijing postcard, and the whole point of the temple. Thirty-eight meters tall on a three-tier marble base, round under three blue roofs, it was rebuilt in eighteen ninety after a lightning fire, exactly on the old plan. There is no nail-bearing wall inside: twenty-eight great pillars of nanmu wood hold the whole roof, and the counting is astronomy. The four center pillars are the four seasons; the twelve around them, the months; the outer twelve, the hours of the day; the middle rings together make twenty-four — the solar terms — and all twenty-eight stand for the lunar mansions. The emperor came each spring to pray for harvest here. Walk to the north side, where a smaller hall guarded the tablets year-round.",
-  "landmark": "the triple blue roofs on the three-tier terrace",
-  "cover": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/cover.jpg"
+ "id": "hall-of-prayer-good-harvests",
+ "scenic_id": "temple-of-heaven",
+ "name_en": "Hall of Prayer for Good Harvests",
+ "name_zh": "祈年殿",
+ "order": 4,
+ "lat": 39.8849,
+ "lng": 116.4082,
+ "radius_m": 50.0,
+ "is_must_listen": true,
+ "audio": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/audio.mp3",
+ "duration_sec": 52,
+ "transcript": "Ahead is the Hall of Prayer for Good Harvests — the image on every Beijing postcard, and the whole point of the temple. Thirty-eight meters tall on a three-tier marble base, round under three blue roofs, it was rebuilt in eighteen ninety after a lightning fire, exactly on the old plan. There is no nail-bearing wall inside: twenty-eight great pillars of nanmu wood hold the whole roof, and the counting is astronomy. The four center pillars are the four seasons; the twelve around them, the months; the outer twelve, the hours of the day; the middle rings together make twenty-four — the solar terms — and all twenty-eight stand for the lunar mansions. The emperor came each spring to pray for harvest here. Walk to the north side, where a smaller hall guarded the tablets year-round.",
+ "landmark": "the triple blue roofs on the three-tier terrace",
+ "cover": "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/cover.jpg",
+ "images": [
+  "/temple-of-heaven/audio/spots/hall-of-prayer-good-harvests/cover.jpg"
+ ]
 }

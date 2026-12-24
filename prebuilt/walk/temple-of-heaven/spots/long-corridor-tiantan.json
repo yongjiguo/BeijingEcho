@@ -1,16 +1,19 @@
 {
-  "id": "long-corridor-tiantan",
-  "scenic_id": "temple-of-heaven",
-  "name_en": "Seventy-Two Bays Corridor",
-  "name_zh": "七十二长廊",
-  "order": 6,
-  "lat": 39.8845,
-  "lng": 116.4105,
-  "radius_m": 45.0,
-  "is_must_listen": false,
-  "audio": "/temple-of-heaven/audio/spots/long-corridor-tiantan/audio.mp3",
-  "duration_sec": null,
-  "transcript": "This long covered walkway is the Seventy-Two Bays — a roofed corridor on the east side of the prayer-hall terrace, also called the Seventy-Two Connected Rooms. In temple days it was a service route: offerings and sacrificial animals traveled under this roof from the preparation kitchen to the altar area, out of the rain and out of the emperor's sight. Today it belongs to the park's morning people — locals with birdcages, chess boards, and dancing groups fill it from dawn. Walk it slowly: the bays frame the old cypresses one by one, and the red pillars make a rhythm you can feel. At the far end you will reach the western quarter of the temple, where the emperor prepared himself for Heaven.",
-  "landmark": "the long roofed walkway east of the prayer hall",
-  "cover": "/temple-of-heaven/audio/spots/long-corridor-tiantan/cover.jpg"
+ "id": "long-corridor-tiantan",
+ "scenic_id": "temple-of-heaven",
+ "name_en": "Seventy-Two Bays Corridor",
+ "name_zh": "七十二长廊",
+ "order": 6,
+ "lat": 39.8833,
+ "lng": 116.4107,
+ "radius_m": 45.0,
+ "is_must_listen": false,
+ "audio": "/temple-of-heaven/audio/spots/long-corridor-tiantan/audio.mp3",
+ "duration_sec": 46,
+ "transcript": "This long covered walkway is the Seventy-Two Bays — a roofed corridor on the east side of the prayer-hall terrace, also called the Seventy-Two Connected Rooms. In temple days it was a service route: offerings and sacrificial animals traveled under this roof from the preparation kitchen to the altar area, out of the rain and out of the emperor's sight. Today it belongs to the park's morning people — locals with birdcages, chess boards, and dancing groups fill it from dawn. Walk it slowly: the bays frame the old cypresses one by one, and the red pillars make a rhythm you can feel. At the far end you will reach the western quarter of the temple, where the emperor prepared himself for Heaven.",
+ "landmark": "the long roofed walkway east of the prayer hall",
+ "cover": "/temple-of-heaven/audio/spots/long-corridor-tiantan/cover.jpg",
+ "images": [
+  "/temple-of-heaven/audio/spots/long-corridor-tiantan/cover.jpg"
+ ]
 }

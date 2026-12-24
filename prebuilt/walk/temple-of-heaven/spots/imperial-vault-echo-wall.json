@@ -1,16 +1,19 @@
 {
-  "id": "imperial-vault-echo-wall",
-  "scenic_id": "temple-of-heaven",
-  "name_en": "Imperial Vault of Heaven & Echo Wall",
-  "name_zh": "皇穹宇与回音壁",
-  "order": 2,
-  "lat": 39.8789,
-  "lng": 116.4082,
-  "radius_m": 40.0,
-  "is_must_listen": true,
-  "audio": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/audio.mp3",
-  "duration_sec": null,
-  "transcript": "The Imperial Vault of Heaven sits inside a perfect circular wall. Built in fifteen thirty as the storing place for the tablets of Heaven — the god's name plate lived here, brought out to the altar on sacrifice days. The hall is small and precise: nineteen meters tall, fifteen and a half across, a single-eaved cone under a gilded finial, blue tiles for the color of the sky. Eight inner columns and eight outer ones hold the roof. But the wall behind you is the fame. It is the Echo Wall — three point seven meters high, built of dense grey brick polished so smooth that sound travels along its curve. Stand at one end, whisper to the wall, and a listener at the far end hears you clearly. In front of the hall, the third flagstone marks the wall's center: clap once there, and the echo comes back three times. Then walk north along the raised bridge.",
-  "landmark": "the small cone-roofed hall inside the round wall",
-  "cover": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/cover.jpg"
+ "id": "imperial-vault-echo-wall",
+ "scenic_id": "temple-of-heaven",
+ "name_en": "Imperial Vault of Heaven & Echo Wall",
+ "name_zh": "皇穹宇与回音壁",
+ "order": 2,
+ "lat": 39.8777,
+ "lng": 116.4084,
+ "radius_m": 40.0,
+ "is_must_listen": true,
+ "audio": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/audio.mp3",
+ "duration_sec": 59,
+ "transcript": "The Imperial Vault of Heaven sits inside a perfect circular wall. Built in fifteen thirty as the storing place for the tablets of Heaven — the god's name plate lived here, brought out to the altar on sacrifice days. The hall is small and precise: nineteen meters tall, fifteen and a half across, a single-eaved cone under a gilded finial, blue tiles for the color of the sky. Eight inner columns and eight outer ones hold the roof. But the wall behind you is the fame. It is the Echo Wall — three point seven meters high, built of dense grey brick polished so smooth that sound travels along its curve. Stand at one end, whisper to the wall, and a listener at the far end hears you clearly. In front of the hall, the third flagstone marks the wall's center: clap once there, and the echo comes back three times. Then walk north along the raised bridge.",
+ "landmark": "the small cone-roofed hall inside the round wall",
+ "cover": "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/cover.jpg",
+ "images": [
+  "/temple-of-heaven/audio/spots/imperial-vault-echo-wall/cover.jpg"
+ ]
 }

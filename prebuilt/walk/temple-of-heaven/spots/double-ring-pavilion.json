@@ -1,16 +1,19 @@
 {
-  "id": "double-ring-pavilion",
-  "scenic_id": "temple-of-heaven",
-  "name_en": "Double-Ring Longevity Pavilion",
-  "name_zh": "双环万寿亭",
-  "order": 8,
-  "lat": 39.879,
-  "lng": 116.4018,
-  "radius_m": 30.0,
-  "is_must_listen": false,
-  "audio": "/temple-of-heaven/audio/spots/double-ring-pavilion/audio.mp3",
-  "duration_sec": null,
-  "transcript": "Ahead in the northwest garden stands the strangest pavilion in the park: the Double-Ring Longevity Pavilion — two round pavilions joined into one, sharing a single roof ridge. It was built in seventeen forty-one by the Qianlong Emperor for his mother's fiftieth birthday; the paired rings mean twin peaches of longevity — harmony, luck, long life. Its roof tiles are peacock blue, a color found nowhere else in this park. And it is not native here: the pavilion stood inside the Zhongnanhai lake complex for two centuries, until nineteen seventy-five, when the whole wooden structure was taken apart, moved, and rebuilt in this garden, piece by numbered piece. It remains the only example of its form in Chinese classical architecture.",
-  "landmark": "the twin-ring pavilion with peacock-blue tiles",
-  "cover": "/temple-of-heaven/audio/spots/double-ring-pavilion/cover.jpg"
+ "id": "double-ring-pavilion",
+ "scenic_id": "temple-of-heaven",
+ "name_en": "Double-Ring Longevity Pavilion",
+ "name_zh": "双环万寿亭",
+ "order": 8,
+ "lat": 39.879,
+ "lng": 116.4018,
+ "radius_m": 30.0,
+ "is_must_listen": false,
+ "audio": "/temple-of-heaven/audio/spots/double-ring-pavilion/audio.mp3",
+ "duration_sec": 50,
+ "transcript": "Ahead in the northwest garden stands the strangest pavilion in the park: the Double-Ring Longevity Pavilion — two round pavilions joined into one, sharing a single roof ridge. It was built in seventeen forty-one by the Qianlong Emperor for his mother's fiftieth birthday; the paired rings mean twin peaches of longevity — harmony, luck, long life. Its roof tiles are peacock blue, a color found nowhere else in this park. And it is not native here: the pavilion stood inside the Zhongnanhai lake complex for two centuries, until nineteen seventy-five, when the whole wooden structure was taken apart, moved, and rebuilt in this garden, piece by numbered piece. It remains the only example of its form in Chinese classical architecture.",
+ "landmark": "the twin-ring pavilion with peacock-blue tiles",
+ "cover": "/temple-of-heaven/audio/spots/double-ring-pavilion/cover.jpg",
+ "images": [
+  "/temple-of-heaven/audio/spots/double-ring-pavilion/cover.jpg"
+ ]
 }

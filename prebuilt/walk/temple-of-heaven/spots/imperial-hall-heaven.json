@@ -1,16 +1,19 @@
 {
-  "id": "imperial-hall-heaven",
-  "scenic_id": "temple-of-heaven",
-  "name_en": "Imperial Hall of Heaven",
-  "name_zh": "皇乾殿",
-  "order": 5,
-  "lat": 39.8865,
-  "lng": 116.4082,
-  "radius_m": 25.0,
-  "is_must_listen": false,
-  "audio": "/temple-of-heaven/audio/spots/imperial-hall-heaven/audio.mp3",
-  "duration_sec": null,
-  "transcript": "The smaller hall north of the great one is the Imperial Hall of Heaven — the quiet storehouse of the prayer temple. While the Round Altar kept the tablets of Heaven in the south, this hall held the tablets used at the Hall of Prayer, brought out each spring for the harvest rite and returned after. Built with the original temple in fourteen twenty, it sits behind its own gate, quieter than the crowds in front — few visitors walk this far, and the courtyard keeps its old silence. Note the blue tiles and the stone terrace; the proportions echo the great hall without competing with it. From here the route turns east, along a long covered walkway of seventy-two bays.",
-  "landmark": "the quiet tablet hall behind the prayer hall",
-  "cover": "/temple-of-heaven/audio/spots/imperial-hall-heaven/cover.jpg"
+ "id": "imperial-hall-heaven",
+ "scenic_id": "temple-of-heaven",
+ "name_en": "Imperial Hall of Heaven",
+ "name_zh": "皇乾殿",
+ "order": 5,
+ "lat": 39.8854,
+ "lng": 116.4082,
+ "radius_m": 25.0,
+ "is_must_listen": false,
+ "audio": "/temple-of-heaven/audio/spots/imperial-hall-heaven/audio.mp3",
+ "duration_sec": 44,
+ "transcript": "The smaller hall north of the great one is the Imperial Hall of Heaven — the quiet storehouse of the prayer temple. While the Round Altar kept the tablets of Heaven in the south, this hall held the tablets used at the Hall of Prayer, brought out each spring for the harvest rite and returned after. Built with the original temple in fourteen twenty, it sits behind its own gate, quieter than the crowds in front — few visitors walk this far, and the courtyard keeps its old silence. Note the blue tiles and the stone terrace; the proportions echo the great hall without competing with it. From here the route turns east, along a long covered walkway of seventy-two bays.",
+ "landmark": "the quiet tablet hall behind the prayer hall",
+ "cover": "/temple-of-heaven/audio/spots/imperial-hall-heaven/cover.jpg",
+ "images": [
+  "/temple-of-heaven/audio/spots/imperial-hall-heaven/cover.jpg"
+ ]
 }
