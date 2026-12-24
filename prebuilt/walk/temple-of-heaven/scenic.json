@@ -254,7 +254,7 @@
     }
   ],
   "map": {
-    "image": "/temple-of-heaven/map.png",
+    "image": "/temple-of-heaven/map.png?v=2",
     "calibration": [
       {
         "lat": 39.8905834,
