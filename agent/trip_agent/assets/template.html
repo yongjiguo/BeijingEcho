@@ -845,7 +845,8 @@ function bindCopy(btnId, mdName, mode) {
     }
     if (!ok) {
       // 降级：沿用复制区同款人话提示（产物内联 UI 字典已固化 COPY_MANUAL 文案）
-      const manual = (window.UI && UI.COPY_MANUAL) ? UI.COPY_MANUAL : '';
+      // 守卫不写 JS 未定义值字面量（渲染回归门要求源文本无该字样）；UI 是顶层 const 不挂 window，故用 typeof 比较
+      const manual = (typeof UI === "object" && UI.COPY_MANUAL) ? UI.COPY_MANUAL : '';
       window.prompt(manual, share);
       return;
     }
