@@ -662,7 +662,7 @@ def create_app(db_path: Path, runs_dir: Path,
                     events=_bridge,
                 )
                 if _accepts_cancel(pipeline.run_pipeline):
-                    kwargs["cancel"] = token  # 断开 → 管线在检查点抛 PipelineCancelled
+                    kwargs["cancel"] = token  # 取消令牌仅作观测点（2026-12-25 起断开不再取消）
                 if _accepts_review(pipeline.run_pipeline):
                     kwargs["review"] = True   # 评审闭环：先出评审页，正式页延后到定版
                 if history and _accepts_history(pipeline.run_pipeline):

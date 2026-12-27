@@ -105,11 +105,12 @@ def inherit_declarations(en_data: dict, trip_data: dict) -> None:
     translate_tripdata 经 LLM 翻译，会把等级值译成英文（如 参考 → Reference），而模板的
     等级→标签/class 映射依赖中文等级键，故 en_data 无条件取 trip_data 的原值。
     trip_data 不含某键（普通模式）时不写——英文 tripData 键集合同样不变。
-    run_pipeline 英文块与 finalize_review 定版块两处都要调用。
+    run_pipeline 英文块与 finalize_review 定版块两处都要调用。reliability 取拷贝，
+    不与中文版共享同一引用（任一侧后续改动不串到另一侧）。
     """
     for key in ("generationMode", "reliability"):
         if key in trip_data:
-            en_data[key] = trip_data[key]
+            en_data[key] = dict(trip_data[key]) if key == "reliability" else trip_data[key]
 
 
 def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,

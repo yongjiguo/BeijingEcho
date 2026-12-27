@@ -387,3 +387,103 @@ def test_apply_feedback_extra_context_default_keeps_prompt_unchanged():
                 + "\n\n请输出修改后的完整 tripData JSON（只输出一个 JSON 对象）。")
     assert prompts == [expected]
     assert "新增实体的实查资料" not in prompts[0]
+
+
+# ---------- 终审修复（深度模式终审 I-1 / I-2）：声明键机械回填 + 二次重跑失败回退 ----------
+
+def _deep_old() -> dict:
+    """fixture + 深度声明两键（E7 declare_mode 写入形状）。"""
+    old = load()
+    old["generationMode"] = "deep"
+    old["reliability"] = {"hotels": "参考"}
+    return old
+
+
+def test_apply_feedback_deep_inherits_declaration_keys_from_old_data():
+    """I-1：LLM 丢 generationMode、把 reliability「参考」改成「实查」→ 机械回填为修订前原值。
+
+    ADR-5：可靠度等级不经 LLM；D7：修订后深度徽章/声明区照常呈现。无新增实体 → 只 1 次 LLM。
+    """
+    old = _deep_old()
+    lied = json.loads(json.dumps(old))
+    del lied["generationMode"]                                      # 徽章会消失
+    lied["reliability"] = {"hotels": "实查"}                        # 等级被 LLM 改写
+    fake = FakeLLM([json.dumps(lied, ensure_ascii=False)])          # 仅 1 条：无新增不重跑
+
+    def enrich(ents):
+        raise AssertionError("无新增实体不应采集")
+
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+    assert fake.used == 1
+    assert out["generationMode"] == "deep"
+    assert out["reliability"] == {"hotels": "参考"}
+    assert out["reliability"] is not old["reliability"]             # 拷贝而非共享引用
+
+
+def test_apply_feedback_deep_reliability_null_from_llm_does_not_crash():
+    """I-1：LLM 把 reliability 回成 null、有新增实体且 enrich 资料为空 → 不抛，
+    reliability 为修订前数据的拷贝（原样信任 LLM 会把 null 漏到接口；非空增量的崩溃见下一用例）。"""
+    old = _deep_old()
+    new = _with_new_poi()
+    new["reliability"] = None
+    fake = FakeLLM([json.dumps(new, ensure_ascii=False)])          # 仅 1 条：资料为空不重跑
+
+    def enrich(ents):
+        return {"context": "", "reliability": {}}
+
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+    assert fake.used == 1
+    assert out["reliability"] == {"hotels": "参考"}
+    assert out["reliability"] is not old["reliability"]
+    assert out["generationMode"] == "deep"
+    assert out["days"][0]["activities"][-1]["name"] == "司马台长城（夜游）"
+
+
+def test_apply_feedback_deep_merges_reliability_when_llm_returns_non_dict():
+    """I-1 守卫：旧数据无声明键、LLM 回 reliability 非 dict、enrich 有可并入等级 → 先置 {} 再并入。"""
+    old = load()                                                   # 普通形状（无声明键）
+    new = _with_new_poi()
+    new["reliability"] = None
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: json.dumps(new, ensure_ascii=False)
+
+    def enrich(ents):
+        return {"context": "", "reliability": {"司马台长城（夜游）": "实查"}}
+
+    out = review.apply_feedback_deep(old, budget_feedback(), llm, enrich)
+    assert out["reliability"] == {"司马台长城（夜游）": "实查"}
+
+
+def test_apply_feedback_deep_rerun_failure_falls_back_to_first_round():
+    """I-2：带资料的二次重跑抛 LLMParseError → 沿用首轮已通过校验的修订，衔接复检照常、不抛。
+
+    spec：增量采集失败 → 降级为现状修订，不阻塞。到达日改为 落地 14:45 → 取行李 →
+    王府井 15:30（早于 16:15）→ 对首轮结果的衔接复检须产出【衔接提示】（证明后续步骤未跳过）。
+    """
+    old = load()
+    new = _with_new_poi()
+    new["days"][0]["activities"] = [
+        {"time": "14:45", "name": "落地首都机场 T3（EK306）", "duration": "1h", "cost": 0, "transport": "", "note": ""},
+        {"time": "15:00", "name": "取行李", "duration": "0.2h", "cost": 0, "transport": "", "note": ""},
+        {"time": "15:30", "name": "王府井步行街", "duration": "0.75h", "cost": 0, "transport": "", "note": ""},
+        {"time": "20:00", "name": "司马台长城（夜游）", "duration": "1h", "cost": 0, "transport": "", "note": ""},
+    ]
+    # 第 1 条 = 首轮合法修订；第 2-5 条 = 二轮两次尝试均解析失败（complete_json 每次 2 条）
+    # → apply_feedback 重试耗尽抛 LLMParseError；再少一条则队列空报 AssertionError（非预期异常）。
+    fake = FakeLLM([json.dumps(new, ensure_ascii=False)] + ["模型打了个岔，这不是 JSON"] * 4)
+    calls = {"n": 0}
+
+    def enrich(ents):
+        calls["n"] += 1
+        return {"context": "- 【景点】司马台长城（夜游）：{\"ticket\": 40}",
+                "reliability": {"司马台长城（夜游）": "实查"}}
+
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+    assert calls["n"] == 1 and fake.used == 5                      # 二轮确实发起过且耗尽重试
+    assert out["days"][0]["activities"][-1]["name"] == "司马台长城（夜游）"   # 首轮修订内容保留
+    assert out["tips"][:len(old["tips"])] == old["tips"]
+    added = out["tips"][len(old["tips"]):]
+    assert added and all(t.startswith("【衔接提示】") for t in added)
+    assert any("落地 14:45 后首个活动 15:30" in t for t in added)
+    assert out["reliability"] == {"司马台长城（夜游）": "实查"}     # 可靠度并入照常
+    assert validate_trip(out) == []

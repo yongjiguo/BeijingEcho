@@ -182,6 +182,18 @@ def test_check_links_arrival_violated():
     assert issues[0].fix_hint == "将 days[0] 首个活动推迟到 16:15 之后，或移到次日"
 
 
+def test_check_links_arrival_ignores_lodging_checkin():
+    """终审 I-3：「到达酒店，办理入住」是住宿到达不是航班落地 → 不作锚点，不报 LINK_CHECK。
+
+    旧口径 ARRIVAL_RE 含「到达」会把 14:00 到达酒店当落地、把 15:00 故宫当首个真实活动
+    （< 14:00+90min=15:30）→ 误报 + 无谓重排。spec 只认「落地」；排除住宿特征词后沉默。
+    """
+    issues: list = []
+    _check_links(_two_days([_act("14:00", "到达酒店，办理入住"), _act("15:00", "出发前往故宫"),
+                            _act("15:00", "故宫博物院")], _SIGHTSEEING), issues)
+    assert issues == []
+
+
 def test_check_links_departure_violated():
     # 末个活动 10:00 + 1.5h = 11:30 结束，距 11:30 前往机场不足 2 小时 → 1 条 LINK_CHECK
     issues: list = []

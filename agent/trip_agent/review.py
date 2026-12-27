@@ -17,10 +17,12 @@ review.py 的机械逻辑（定位 / 取值 / 差异归并）生成 changelog。
     后缀规范化后精确比对，返回 new 中的原名。供深度模式对新增实体即时采集再回灌。
 - apply_feedback_deep(trip_data, feedback, llm, enrich, max_retries=1) -> dict
     深度初稿的增量修订编排：先按现状修订 → 实体 diff 找新增 → enrich 即时采集 → 资料
-    注入 prompt 重跑一次 → 可靠度并入 reliability → 衔接复检写 tips。普通初稿不走这里。
+    注入 prompt 重跑一次（失败回退首轮）→ 可靠度并入 reliability → 衔接复检写 tips。
+    深度声明两键（generationMode / reliability）每次修订后以修订前数据机械回填。普通初稿不走这里。
 """
 from __future__ import annotations
 
+import copy
 import datetime
 import json
 import os
@@ -29,7 +31,7 @@ import re
 from trip_agent import plan as _plan
 from trip_agent import validate as _validate
 from trip_agent.assets import generate as _gen
-from trip_agent.llm import LLMParseError
+from trip_agent.llm import LLMError, LLMParseError
 from trip_agent.validate import TICKETS_ACTIVITY_MISMATCH, Issue, validate_trip, _check_links, TRANSFER_RE
 
 CATEGORY_LABELS = {
@@ -444,6 +446,20 @@ def apply_feedback(trip_data: dict, feedback: dict, llm, max_retries: int = 1, *
     raise ReviewError(issues, attempts=1 + max_retries)
 
 
+def _inherit_declarations(new_data: dict, old_data: dict) -> None:
+    """深度声明键以修订前数据为准（ADR-5：不经 LLM；D7：继承呈现）。
+
+    apply_feedback 的 new_data 对 generationMode / reliability 原样信任 LLM：模型可能丢掉
+    generationMode（深度徽章消失）、把 reliability 里的「估算」改成「实查」（等级只能来自
+    collect，LLM 无权改写）、或把 reliability 回成 null（并入增量时 .update 抛 AttributeError
+    → 评审接口 500）。故每次 apply_feedback 返回后都用修订前 trip_data 机械覆盖（深拷贝，
+    避免与原数据共享引用）。旧数据不含某键（普通初稿）时不写，键集合不变。
+    """
+    for key in ("generationMode", "reliability"):
+        if key in old_data:
+            new_data[key] = copy.deepcopy(old_data[key])
+
+
 def apply_feedback_deep(trip_data: dict, feedback: dict, llm, enrich, max_retries: int = 1) -> dict:
     """深度初稿的增量修订编排（深度模式批 3）：修订 → 找新增实体 → 即时采集 → 带资料重跑 → 复检。
 
@@ -452,7 +468,7 @@ def apply_feedback_deep(trip_data: dict, feedback: dict, llm, enrich, max_retrie
     采集失败与否都不影响修订主路径。步骤：
 
     ① 先按现状修订（apply_feedback，ReviewError 原样上抛——首轮都改不出合法数据，
-       后续无从谈起）；
+       后续无从谈起）；返回后 _inherit_declarations 把深度声明两键回填为修订前原值；
     ② diff_new_entities 找修订后新增的景点/酒店，**过滤掉名字命中 TRANSFER_RE 的
        转场类活动**（「回酒店休息」「自驾出发去后海」这类是行程节拍不是实体，LLM 换
        个说法就"新增"，去采集纯属浪费；宁可漏采一个名字里带「前往」的真实景点）；
@@ -460,13 +476,16 @@ def apply_feedback_deep(trip_data: dict, feedback: dict, llm, enrich, max_retrie
     ④ 有新增 → enrich(added)，任何异常 / 返回形状不对都视为空资料（降级不阻塞）；
     ⑤ 资料（头部截断到 EXTRA_CONTEXT_LIMIT）非空 → 带 extra_context **重跑一次**修订，
        让模型拿着真实门票/开放时间把新景点的 cost / note 写实；为空不重跑（白烧一次
-       ~16K token 换不来新信息）；
+       ~16K token 换不来新信息）。重跑失败（ReviewError / LLMError / LLMParseError）
+       → 沿用首轮已通过校验的修订（spec：增量采集失败 → 降级为现状修订，不阻塞），
+       后续并入与复检照常；成功则同样回填声明两键；
     ⑥ 可靠度并入 new_data["reliability"]（键为实体原名；没有可并入的就不建空键，
-       保持普通数据形状）；
+       保持普通数据形状）；目标非 dict（LLM 回 null 等）先置 {}；
     ⑦ 衔接复检（validate._check_links）：新增景点常把到达日/返程日挤紧，问题不阻塞
        （不回炉第三次），逐条以「【衔接提示】」追加到 tips 末尾，交用户在评审页定夺。
     """
     new_data = apply_feedback(trip_data, feedback, llm, max_retries)
+    _inherit_declarations(new_data, trip_data)
     added = [e for e in diff_new_entities(trip_data, new_data)
              if not TRANSFER_RE.search(str(e.get("name") or ""))]
     if not added:
@@ -478,9 +497,16 @@ def apply_feedback_deep(trip_data: dict, feedback: dict, llm, enrich, max_retrie
     except Exception:
         context, reliability = "", {}
     if context:
-        new_data = apply_feedback(trip_data, feedback, llm, max_retries, extra_context=context)
-    if reliability:
-        new_data.setdefault("reliability", {}).update(reliability)
+        try:
+            new_data = apply_feedback(trip_data, feedback, llm, max_retries, extra_context=context)
+        except (ReviewError, LLMError, LLMParseError):
+            pass  # 二次重跑失败 → 沿用首轮（已通过校验）；增量采集降级，不阻塞修订
+        else:
+            _inherit_declarations(new_data, trip_data)
+    if isinstance(reliability, dict) and reliability:
+        if not isinstance(new_data.get("reliability"), dict):
+            new_data["reliability"] = {}
+        new_data["reliability"].update(reliability)
     issues: list[Issue] = []
     _check_links(new_data, issues)
     if not isinstance(new_data.get("tips"), list):

@@ -256,8 +256,12 @@ def _xhs_detail_lines(details: list[dict]) -> list[str]:
 
 
 def _poi_fact_lines(poi_facts: dict[str, dict]) -> list[str]:
-    """POI 事实全字段：每条 json.dumps(fact) 截 APPENDIX_POI_MAX_CHARS 字，按 bundle 顺序。"""
-    return [f"- {name}：{_safe_appendix_text(json.dumps(fact, ensure_ascii=False), APPENDIX_POI_MAX_CHARS)}"
+    """POI 事实全字段：每条 json.dumps(fact) 截 APPENDIX_POI_MAX_CHARS 字，按 bundle 顺序。
+
+    name 来自采集结果（UGC 文本可能带 OPEN/CLOSE 文案），与正文一并套 _safe_appendix_text
+    整行中和（R2）——此前只中和 fact、漏了 name。
+    """
+    return [_safe_appendix_text(f"- {name}：{_safe_appendix_text(json.dumps(fact, ensure_ascii=False), APPENDIX_POI_MAX_CHARS)}")
             for name, fact in poi_facts.items()]
 
 

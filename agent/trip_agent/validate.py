@@ -43,6 +43,8 @@ ARRIVAL_BUFFER_MIN = 90
 DEPARTURE_BUFFER_MIN = 120
 # 活动名特征词（航班在 tripData 里只以活动名自由文本出现，无结构化起降字段）
 ARRIVAL_RE = re.compile(r"落地|到达|抵达")
+# 住宿特征词（终审 I-3）：「到达酒店，办理入住」是住宿到达不是航班落地，不作落地锚点
+LODGING_RE = re.compile(r"酒店|民宿|客栈|宾馆|旅馆")
 DEPART_RE = re.compile(r"起飞|航班|前往机场|机场|返程|离港|送机")
 TRANSFER_RE = re.compile(r"落地|到达|抵达|入住|取行李|取车|出发|前往|回酒店|返回|接驳")
 
@@ -326,12 +328,14 @@ def _name(a: dict) -> str:
 
 
 def _check_arrival_link(day, issues: list[Issue]) -> None:
-    """规则①（到达日 days[0]）：首个 name 匹配 ARRIVAL_RE 的活动 = 落地；其后首个 name
+    """规则①（到达日 days[0]）：首个 name 匹配 ARRIVAL_RE 且不含住宿特征词（LODGING_RE）
+    的活动 = 落地（「到达酒店，办理入住」是住宿到达，spec 只认航班落地）；其后首个 name
     不匹配 TRANSFER_RE 的活动 = 首个真实活动（取车/入住等转场活动跳过），须满足
     time ≥ 落地 time + ARRIVAL_BUFFER_MIN。找不到落地/真实活动或 time 非 HH:MM → 沉默。
     """
     acts = _acts(day)
-    land_idx = next((i for i, a in enumerate(acts) if ARRIVAL_RE.search(_name(a))), None)
+    land_idx = next((i for i, a in enumerate(acts)
+                     if ARRIVAL_RE.search(_name(a)) and not LODGING_RE.search(_name(a))), None)
     if land_idx is None:
         return
     real = next((a for a in acts[land_idx + 1:] if not TRANSFER_RE.search(_name(a))), None)
