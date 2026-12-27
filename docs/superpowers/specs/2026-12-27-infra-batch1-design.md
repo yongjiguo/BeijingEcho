@@ -79,16 +79,18 @@
 ### 5.1 B1 主题化（全员）
 
 - `tripData.theme` 可选键，枚举 `THEMES = ("classic", "imperial", "seaside", "highland", "snow")`；编排提示词【输出结构】加 `theme` 规则：皇城古都 → imperial，海滨 → seaside，山地高原 → highland，冰雪 → snow，其余 classic。
-- `generate.py`：`{{TRIP_THEME}}` 替换为 `theme if theme in THEMES else "classic"`；模板 `<html lang="{{LANG}}" data-theme="{{TRIP_THEME}}">`；CSS 每主题覆盖 `--primary/--primary-dark/--primary-light/--primary-50/--accent/--accent-dark/--accent-light` 七变量：
+- `generate.py`：`{{TRIP_THEME}}` 替换为 `theme if theme in THEMES else "classic"`；模板 `<html lang="{{LANG}}" data-theme="{{TRIP_THEME}}">`。
+- CSS 变量（用户裁决：hero 与三处紫色渐变一并纳入）：`:root` 新增 `--grad-end: #8B5CF6` 与 `--hero-grad: linear-gradient(135deg, #0EA5E9 0%, #6366F1 50%, #8B5CF6 100%)`（即现状）；`.hero` 改用 `var(--hero-grad)`；日期徽章、酒店卡、页脚线三处 `linear-gradient(..., var(--primary), var(--violet))` 改为 `var(--primary), var(--grad-end)`。每个主题覆盖 **9 个变量**（下表），`classic` 不写覆盖块 → **classic 外观与现状逐字一致**：
 
-| 主题 | primary | accent |
-|---|---|---|
-| classic（现状） | #0EA5E9 / #0284C7 / #E0F2FE / #F0F9FF | #F97316 / #EA580C / #FFF7ED |
-| imperial | #B91C1C / #991B1B / #FEE2E2 / #FEF2F2 | #D97706 / #B45309 / #FEF3C7 |
-| seaside | #0E7490 / #0C647C / #CFFAFE / #ECFEFF | #F97316 / #EA580C / #FFF7ED |
-| highland | #15803D / #166534 / #DCFCE7 / #F0FDF4 | #CA8A04 / #A16207 / #FEF9C3 |
-| snow | #0369A1 / #075985 / #E0F2FE / #F0F9FF | #7C3AED / #6D28D9 / #EDE9FE |
+| 主题 | primary / dark / light / 50 | accent / dark / light | grad-end | hero-grad（起 → 中 → 止） |
+|---|---|---|---|---|
+| classic（现状） | #0EA5E9 / #0284C7 / #E0F2FE / #F0F9FF | #F97316 / #EA580C / #FFF7ED | #8B5CF6 | 现状蓝→靛→紫 |
+| imperial | #B91C1C / #991B1B / #FEE2E2 / #FEF2F2 | #D97706 / #B45309 / #FEF3C7 | #D97706 | #B91C1C → #991B1B → #D97706 |
+| seaside | #0E7490 / #0C647C / #CFFAFE / #ECFEFF | #F97316 / #EA580C / #FFF7ED | #F97316 | #0E7490 → #0C647C → #F97316 |
+| highland | #15803D / #166534 / #DCFCE7 / #F0FDF4 | #CA8A04 / #A16207 / #FEF9C3 | #CA8A04 | #15803D → #166534 → #CA8A04 |
+| snow | #0369A1 / #075985 / #E0F2FE / #F0F9FF | #7C3AED / #6D28D9 / #EDE9FE | #7C3AED | #0369A1 → #075985 → #7C3AED |
 
+- 机械兜底：`plan.py` 新增 `THEME_HINTS = {"北京": "imperial"}` 与 `_apply_theme_hint(data, req)`——`req.destination` 命中时在 normalize 前覆盖 `data["theme"]`（确定性，不消耗重试），避免 LLM 把北京选成默认蓝。
 - 评审页/英文页同模板自动继承；`theme` 为枚举值，翻译机械透传。`_check_structure` 不拒未知键，无需改 validate。
 
 ### 5.2 B3 人群评估完整版（仅深度 + 有儿童/老人）
@@ -113,7 +115,7 @@
 
 ## 7. 测试策略
 
-- 单测：`keyword_search` 解析；Open-Meteo geocoding 命中/落空/16 天截断与 WMO 映射；精选卡航班/酒店真实样本 fixture（脱敏）；`_collect_food` 三态；`_collect_crowd` 触发/不触发/降级；附录人群节；`theme` 五枚举与回落；`familyNote` 类型清理与模板标签；Phase A 带/不带线路标题的 prompt（两路空时逐字一致机器门）、`severe` 剔除与 `dropped`、`xhs_note` 透传；`Enhancements` 六布尔预设。
+- 单测：`keyword_search` 解析；Open-Meteo geocoding 命中/落空/16 天截断与 WMO 映射；精选卡航班/酒店真实样本 fixture（脱敏）；`_collect_food` 三态；`_collect_crowd` 触发/不触发/降级；附录人群节；主题：五种 `data-theme` 渲染正确、非法值与缺省回落 classic、英文页继承、北京命中 `THEME_HINTS` 覆盖、`classic` 下 hero 与三处渐变仍为现状色值（零变化机器门）；`familyNote` 类型清理与模板标签；Phase A 带/不带线路标题的 prompt（两路空时逐字一致机器门）、`severe` 剔除与 `dropped`、`xhs_note` 透传；`Enhancements` 六布尔预设。
 - 前端：`npm run build`；候选卡新字段冒烟。
 - 端到端：服务器装好小红书后，深度规划 3 类（本地游/跨城/目的地未知）+ 同请求普通对照，汇总 `timing` 时间账单；按实测校准深度按钮文案。
 
@@ -131,7 +133,7 @@
 - 不改 `xhs.py` 的调用协议（除非部署核验发现参数名不同）
 - 不让 LLM 自由配色；不做主题编辑 UI
 - B3 不做结构化人群字段（推车/母婴/医疗仍是自由文本 `familyNote`）
-- 普通模式除 B1 `theme` 键与 B4/B5 推荐增强外零行为变化
+- 普通模式除 B1 `theme` 键与 B4/B5 推荐增强外零行为变化；`classic` 主题的页面外观与现状逐字一致
 
 ## 10. 风险登记
 
