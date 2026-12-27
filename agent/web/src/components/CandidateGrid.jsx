@@ -28,6 +28,7 @@ export default function CandidateGrid({ candidates, onPick }) {
                 {c.transport_est || "交通待估"}
               </div>
               <div className="reason">{c.fit_reason || c.reason || ""}</div>
+              {c.xhs_note && <div className="line cand-xhs">小红书：{c.xhs_note}</div>}
               <button onClick={() => onPick(c.name)}>选它，开始规划</button>
             </div>
           );

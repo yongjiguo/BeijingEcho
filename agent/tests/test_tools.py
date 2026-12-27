@@ -78,6 +78,18 @@ def test_flyai_empty_list(monkeypatch):
     monkeypatch.setattr(m, "_run_cli", lambda *a, **k: "[]")
     assert FlyaiClient().search_flights("成都", "北京", "2026-12-20") is None
 
+def test_flyai_keyword_search_parse(monkeypatch):
+    """B4 反推候选：keyword-search 子命令 → _parse_items（flyai 真实包裹形状）。"""
+    from trip_agent.tools import flyai as m
+    captured = {}
+    def fake_cli(args, *a, **k):
+        captured["args"] = args
+        return '{"data": {"itemList": [{"info": {"title": "九寨沟·3天纯玩"}}]}}'
+    monkeypatch.setattr(m, "_run_cli", fake_cli)
+    items = FlyaiClient().keyword_search("成都出发 3日游")
+    assert items == [{"info": {"title": "九寨沟·3天纯玩"}}]
+    assert "keyword-search" in captured["args"] and "--query" in captured["args"]
+
 def test_xhs_parse(monkeypatch):
     """fixture 为真实服务包裹形状 {"success", "keyword", "count", "feeds": [...]}。"""
     from trip_agent.tools import xhs as m

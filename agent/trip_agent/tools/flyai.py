@@ -147,3 +147,9 @@ class FlyaiClient:
             self.cmd, "search-poi",
             "--city-name", city, "--category", category,
         ]))
+
+    def keyword_search(self, query: str) -> list[dict] | None:
+        """关键词搜在售线路（B4 推荐反推）：keyword-search → _parse_items。"""
+        return _parse_items(_run_cli([
+            self.cmd, "keyword-search", "--query", query,
+        ]))

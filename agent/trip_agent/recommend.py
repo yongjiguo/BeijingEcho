@@ -2,12 +2,14 @@
 
 接口契约（Task 5 编排消费）：
 - recommend_destinations(state, llm, tools) -> CandidateCard
-- CandidateCard dataclass：candidates（list[dict]，每项逐字锁定五键
-  name / transport_est / rain_days / weather_note / fit_reason）+ reply 文案
+- CandidateCard dataclass：candidates（list[dict]，每项逐字锁定六键
+  name / transport_est / rain_days / weather_note / fit_reason / xhs_note）+ reply 文案
 
-流程（spec §5 N2 降级版），三次 LLM 调用顺序固定：
+流程（spec §5 N2 降级版 + B4 推荐反推），三次 LLM 调用顺序固定：
 - Phase A 候选生成：prompt 携带出发地/出行月份/人群（adults/elders/children）/
-  偏好/天数，要求输出 {"candidates": [{"name", "reason"}]}（3-5 个）
+  偏好/天数，要求输出 {"candidates": [{"name", "reason"}]}（3-5 个）；B4 起此前
+  先调飞猪 keyword-search 取「{出发地}出发 {days}日游」在售商品标题（前 10 条）
+  注入市场参考块（带边界句，防幻觉归因）——LLM 从真实在售目的地里选
 - Phase B2 天气：ThreadPoolExecutor(max_workers=4) 并行查各候选未来 days 天
   天气；rain_days 统计 condition 含 rain/drizzle/thunder/showers（大小写不
   敏感）的天数；wttr.in 实际仅返回 ~3 天预报，weather_note 注明实际覆盖
@@ -17,17 +19,24 @@
   {"estimates": [{"name", "transport_est"}]}（transport_est 文本如
   "直飞约2.5h ≈¥900/人"）
 - Phase C 对比文案：prompt 附候选 + 天气 + 交通数据，输出
-  {"reply": "...", "candidates": [{"name", "fit_reason"}]}
+  {"reply": "...", "candidates": [{"name", "fit_reason", "xhs_note"}]}；
+  B4 起候选 ≥2 时先调小红书 search_notes 搜「名1 名2 {月份} 旅游 推荐」
+  （limit 5）注入舆情参考块（带边界句），输出 xhs_note 一句讨论印证
 
-candidate 五键缺一必须补默认（防 KeyError 穿透到下游）：name 缺失的候选
-项直接丢弃；transport_est / fit_reason 缺失补 ""；rain_days / weather_note
-按天气规则取值。测试模式：LLM._chat 实例属性覆盖（LLM_with）+ FakeTools
-鸭子类型传入，全程不真实外呼。
+外部调用限额（B4）：整个推荐流程 ≤2 次——Phase A 前 1 次飞猪、Phase C 前
+1 次小红书（且仅候选 ≥2 时）。工具缺失/异常/None 一律静默降级为 []，
+prompt 恢复无证据块基线形态（零行为变化护栏见 test_b4_no_tools_prompt_unchanged）。
+
+candidate 六键缺一必须补默认（防 KeyError 穿透到下游）：name 缺失的候选
+项直接丢弃；transport_est / fit_reason / xhs_note 缺失补 ""；rain_days /
+weather_note 按天气规则取值。测试模式：LLM._chat 实例属性覆盖（LLM_with）
++ FakeTools 鸭子类型传入，全程不真实外呼。
 """
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Callable
 
 from .llm import LLM
 from .requirement import RequirementState
@@ -57,7 +66,8 @@ PHASE_B_INSTRUCTION = (
 PHASE_C_INSTRUCTION = (
     '请结合天气与交通数据对比各候选，给出推荐排序与面向用户的文案（含排序理由）。'
     '只输出 JSON：{"reply": "推荐文案", '
-    '"candidates": [{"name": "目的地名", "fit_reason": "适配/排序理由"}]}'
+    '"candidates": [{"name": "目的地名", "fit_reason": "适配/排序理由", '
+    '"xhs_note": "一句话（有参考块时为其讨论印证，否则为一句口碑/适配评语）"}]}'
 )
 
 
@@ -76,6 +86,14 @@ def _month_text(start_date: str | None) -> str:
     return start_date or "未提供"
 
 
+def _month_label(start_date: str | None) -> str:
+    """start_date → 中文月份标签（"2026-12-26" → "12月"，去 0 前缀）；
+    缺省/无法解析 → "近期"。B4 小红书查询词用。"""
+    if isinstance(start_date, str) and len(start_date) >= 7 and start_date[5:7].isdigit():
+        return f"{int(start_date[5:7])}月"
+    return "近期"
+
+
 def _party_text(state: RequirementState) -> str:
     """出行人群描述（成人/儿童/老人），全空返回"未提供"。"""
     parts = []
@@ -88,9 +106,9 @@ def _party_text(state: RequirementState) -> str:
     return "、".join(parts) or "未提供"
 
 
-def _phase_a_user(state: RequirementState) -> str:
+def _phase_a_user(state: RequirementState, market_titles: list[str] | None = None) -> str:
     prefs = "、".join(state.preferences) if state.preferences else "无特别偏好"
-    return (
+    prompt = (
         "【用户需求】\n"
         f"- 出发地：{state.origin or '未提供'}\n"
         f"- 出行月份：{_month_text(state.start_date)}\n"
@@ -99,6 +117,13 @@ def _phase_a_user(state: RequirementState) -> str:
         f"- 行程天数：{state.days if state.days is not None else '未提供'} 天\n"
         f"- 目的地：由你推荐\n\n{PHASE_A_INSTRUCTION}"
     )
+    if market_titles:  # B4：飞猪在售线路标题注入（边界句防幻觉归因）
+        prompt += (
+            "\n\n【市场在售线路（参考）】\n"
+            "以下为平台在售商品标题，仅作候选参考，不代表本服务推荐：\n"
+            + "\n".join(f"- {title}" for title in market_titles)
+        )
+    return prompt
 
 
 def _phase_b_user(names: list[str], state: RequirementState) -> str:
@@ -110,11 +135,18 @@ def _phase_b_user(names: list[str], state: RequirementState) -> str:
     )
 
 
-def _phase_c_user(rows: list[dict]) -> str:
-    return (
+def _phase_c_user(rows: list[dict], xhs_titles: list[str] | None = None) -> str:
+    prompt = (
         "【候选对比数据】\n"
         f"{rows}\n\n{PHASE_C_INSTRUCTION}"
     )
+    if xhs_titles:  # B4：小红书近期讨论标题注入（边界句防幻觉归因）
+        prompt += (
+            "\n\n【小红书近期讨论（参考）】\n"
+            "以下为小红书近期笔记标题，仅作舆情参考：\n"
+            + "\n".join(f"- {title}" for title in xhs_titles)
+        )
+    return prompt
 
 
 def _fetch_forecast(tools: Tools, city: str, days: int) -> list[dict]:
@@ -182,10 +214,66 @@ def _name_map(data: dict, list_key: str, value_key: str) -> dict[str, str]:
     return mapping
 
 
+def _resolve(tools: object, name: str, *clients: str) -> Callable | None:
+    """按名字解析工具方法：顶层直挂优先，其次 tools.<client>.<name>；都没有 → None。
+    （与 collect.py 同款风格：兼容测试 FakeTools 顶层形态与真实 Tools 聚合形态。）"""
+    fn = getattr(tools, name, None)
+    if callable(fn):
+        return fn
+    for client in clients:
+        obj = getattr(tools, client, None)
+        fn = getattr(obj, name, None) if obj is not None else None
+        if callable(fn):
+            return fn
+    return None
+
+
+def _flyai_titles(tools: object, state: RequirementState) -> list[str]:
+    """B4 前置证据：飞猪 keyword-search「{出发地}出发 {days}日游」在售商品标题
+    （前 10 条，取每条 info.title）；无出发地 → 「{days}日游 热门目的地」。
+    工具缺失/异常/None → []（静默降级，prompt 恢复基线形态）。"""
+    fn = _resolve(tools, "keyword_search", "flyai")
+    if fn is None:
+        return []
+    query = (f"{state.origin}出发 {state.days}日游" if state.origin
+             else f"{state.days}日游 热门目的地")
+    try:
+        items = fn(query)
+    except Exception:
+        return []
+    titles: list[str] = []
+    for item in items or []:
+        info = item.get("info") if isinstance(item, dict) else None
+        title = info.get("title") if isinstance(info, dict) else None
+        if isinstance(title, str) and title:  # 非 dict / 缺失 / 空串跳过
+            titles.append(title)
+            if len(titles) >= 10:
+                break
+    return titles
+
+
+def _xhs_titles(tools: object, names: list[str], state: RequirementState) -> list[str]:
+    """B4 验证证据：小红书搜「名1 名2 {月份} 旅游 推荐」（limit 5）取每条 title
+    （非空 str）。工具缺失/异常/None → []（静默降级）。调用方须保证 len(names)≥2。"""
+    fn = _resolve(tools, "search_notes", "xhs")
+    if fn is None:
+        return []
+    query = f"{names[0]} {names[1]} {_month_label(state.start_date)} 旅游 推荐"
+    try:
+        notes = fn(query)  # XhsClient.search_notes 默认 limit=5
+    except Exception:
+        return []
+    return [note["title"] for note in notes or []
+            if isinstance(note, dict) and isinstance(note.get("title"), str) and note["title"]]
+
+
 def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> CandidateCard:
-    """N2 目的地推荐：Phase A 候选 → Phase B2 并行天气 → Phase B 交通 → Phase C 文案。"""
-    # ---- Phase A：候选生成（name 缺失的候选丢弃，超 5 个截断） ----
-    phase_a = llm.complete_json(RECOMMEND_SYSTEM, _phase_a_user(state))
+    """N2 目的地推荐：Phase A 候选 → Phase B2 并行天气 → Phase B 交通 → Phase C 文案。
+    B4：Phase A 前飞猪反推在售线路（1 次外呼）；候选 ≥2 时 Phase C 前小红书验证
+    （1 次外呼）；全程外部调用 ≤2 次。"""
+    # ---- Phase A：候选生成（name 缺失的候选丢弃，超 5 个截断）；先取飞猪在售标题作市场参考 ----
+    market_titles = _flyai_titles(tools, state)
+    phase_a = llm.complete_json(RECOMMEND_SYSTEM, _phase_a_user(state, market_titles))
     raw = phase_a.get("candidates") if isinstance(phase_a, dict) else None
     picked: list[tuple[str, str]] = []  # (name, reason)
     seen: set[str] = set()
@@ -218,11 +306,14 @@ def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> C
             "weather_note": weather_note,
             "transport_est": est_map.get(name, ""),
         })
-    phase_c = llm.complete_json(RECOMMEND_SYSTEM, _phase_c_user(rows))
+    # ---- Phase C：对比文案；候选 ≥2 时先取小红书近期讨论标题作舆情参考（第 2 次外呼） ----
+    xhs_titles = _xhs_titles(tools, names[:2], state) if len(names) >= 2 else []
+    phase_c = llm.complete_json(RECOMMEND_SYSTEM, _phase_c_user(rows, xhs_titles))
     reply = str(phase_c.get("reply") or "") if isinstance(phase_c, dict) else ""
     fit_map = _name_map(phase_c, "candidates", "fit_reason")
+    note_map = _name_map(phase_c, "candidates", "xhs_note")  # B4：讨论印证复用同款 map
 
-    # ---- 组装五键候选卡（缺一补默认，防 KeyError 穿透） ----
+    # ---- 组装六键候选卡（缺一补默认，防 KeyError 穿透） ----
     candidates = [
         {
             "name": row["name"],
@@ -230,6 +321,7 @@ def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> C
             "rain_days": row["rain_days"],
             "weather_note": row["weather_note"],
             "fit_reason": fit_map.get(row["name"], ""),
+            "xhs_note": note_map.get(row["name"], ""),
         }
         for row in rows
     ]
