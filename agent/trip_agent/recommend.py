@@ -235,6 +235,8 @@ def _flyai_titles(tools: object, state: RequirementState) -> list[str]:
     fn = _resolve(tools, "keyword_search", "flyai")
     if fn is None:
         return []
+    if state.days is None:  # days 未定 →「None日游」查询无意义，跳过外呼（静默降级）
+        return []
     query = (f"{state.origin}出发 {state.days}日游" if state.origin
              else f"{state.days}日游 热门目的地")
     try:

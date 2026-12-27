@@ -225,5 +225,20 @@ def test_b4_xhs_missing_keeps_market_only():
 def test_month_label():
     """_month_label：日期 → 中文月份（去 0 前缀）；缺省/无法解析 → 近期。"""
     assert _month_label("2026-12-26") == "12月"
+    assert _month_label("2026-02-05") == "2月"
     assert _month_label(None) == "近期"
     assert _month_label("abc") == "近期"
+
+def test_b4_days_missing_skips_flyai():
+    """days 未定 → 「None日游」查询无意义，跳过飞猪外呼（静默降级为无市场块）。"""
+    tools = FakeTools2()
+    prompts: list = []
+    llm = _recording_llm([
+        '{"candidates": [{"name": "三亚", "reason": "暖和"}]}',
+        '{"estimates": [{"name": "三亚", "transport_est": "直飞约2.5h ≈¥900/人"}]}',
+        '{"reply": "推荐三亚。", "candidates": [{"name": "三亚", "fit_reason": "晴暖", "xhs_note": ""}]}',
+    ], prompts)
+    state = RequirementState(origin=None, start_date=None, days=None, adults=2)
+    card = recommend_destinations(state, llm, tools)
+    assert tools.flyai_queries == []
+    assert "【市场在售线路" not in prompts[0]
