@@ -79,6 +79,7 @@ def test_flyai_empty_list(monkeypatch):
     assert FlyaiClient().search_flights("成都", "北京", "2026-12-20") is None
 
 def test_xhs_parse(monkeypatch):
+    """fixture 为真实服务包裹形状 {"success", "keyword", "count", "feeds": [...]}。"""
     from trip_agent.tools import xhs as m
     monkeypatch.setattr(m, "_run_cli",
         lambda *a, **k: (FIX / "xhs_notes.json").read_text(encoding="utf-8"))
@@ -121,24 +122,29 @@ def test_xhs_fetch_detail(monkeypatch):
         seen["args"] = args; return '{"data": {"title": "全文", "desc": "正文"}}'
     monkeypatch.setattr(m, "_run_cli", fake_cli)
     assert XhsClient().fetch_detail("n1", "t1") == {"title": "全文", "desc": "正文"}
-    assert "xiaohongshu.get_feed_detail" in seen["args"] and "feed_id=n1" in seen["args"] and "xsec_token=t1" in seen["args"]
+    assert "xiaohongshu.xhs_get_feed_detail" in seen["args"] and "feedId=n1" in seen["args"] and "xsecToken=t1" in seen["args"]
 
 def test_xhs_fetch_detail_shapes(monkeypatch):
-    """无 xsec_token → 不传该参数；顶层 dict 原样返回；data 容器嵌套取内层 dict。"""
+    """无 xsec_token → 不传该参数；顶层 dict 原样返回；data 容器嵌套取内层 dict；
+    真实服务 detail 包裹（{"success", "detail": {...}}）取内层。"""
     from trip_agent.tools import xhs as m
     seen = {}
     def fake_cli(args, *a, **k):
         seen["args"] = args; return '{"title": "全文", "desc": "正文"}'
     monkeypatch.setattr(m, "_run_cli", fake_cli)
     assert XhsClient().fetch_detail("n1") == {"title": "全文", "desc": "正文"}
-    assert "feed_id=n1" in seen["args"] and not any(a.startswith("xsec_token=") for a in seen["args"])
+    assert "feedId=n1" in seen["args"] and not any(a.startswith("xsecToken=") for a in seen["args"])
     monkeypatch.setattr(m, "_run_cli", lambda *a, **k: '{"code": 0, "data": {"note": {"title": "嵌套"}}}')
     assert XhsClient().fetch_detail("n1", "t1") == {"note": {"title": "嵌套"}}
+    monkeypatch.setattr(m, "_run_cli",
+        lambda *a, **k: '{"success": true, "detail": {"title": "包裹", "desc": "正文"}}')
+    assert XhsClient().fetch_detail("n1", "t1") == {"title": "包裹", "desc": "正文"}
 
 def test_xhs_fetch_detail_failure_returns_none(monkeypatch):
-    # _run_cli → None / "not-json" / "[]" / "{}" / {"data": {}} → None
+    # _run_cli → None / "not-json" / "[]" / "{}" / {"data": {}} / 显式失败 → None
     from trip_agent.tools import xhs as m
-    for raw in (None, "not-json", "[]", "{}", '{"data": {}}'):
+    for raw in (None, "not-json", "[]", "{}", '{"data": {}}',
+                '{"success": false, "message": "笔记不存在"}'):
         monkeypatch.setattr(m, "_run_cli", lambda *a, **k: raw)
         assert XhsClient().fetch_detail("n1", "t1") is None, raw
 

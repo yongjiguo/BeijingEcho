@@ -11,6 +11,8 @@ agent/runs/**
 !agent/runs/**/smoke-report.md
 agent/kb.sqlite
 agent/agent/
+# 小红书 MCP 登录态（cookies + 浏览器 profile，扫码后生成，严禁入库）
+.xiaohongshu/
 # 素材大目录与本地数据/系统文件（2026-12-27 用户定）
 beijing-papercraft/
 douyin_images/

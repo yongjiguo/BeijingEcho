@@ -82,10 +82,12 @@ def _run_cli(cmd_args: list[str], timeout: int = CLI_TIMEOUT) -> str | None:
     return proc.stdout
 
 
-# 已知 list 值键名：flyai 实际返回 {"data": {"itemList": [...]}}
-_KNOWN_LIST_KEYS = ("data", "results", "items", "flights", "hotels", "pois", "itemList")
-# 嵌套一层再找 list 的容器键（flyai/fliggy 的 {"data": {...}} 包裹）
-_NESTED_KEYS = ("data", "result", "response")
+# 已知 list 值键名：flyai 实际返回 {"data": {"itemList": [...]}}；
+# "feeds" 为小红书搜索包裹（{"success", "keyword", "count", "feeds": [...]}）
+_KNOWN_LIST_KEYS = ("data", "results", "items", "flights", "hotels", "pois", "itemList", "feeds")
+# 嵌套一层再找 list 的容器键（flyai/fliggy 的 {"data": {...}} 包裹）；
+# "detail" 为小红书详情包裹（{"success", "detail": {...}}）
+_NESTED_KEYS = ("data", "result", "response", "detail")
 
 
 def _extract_list(data: object) -> list | None:

@@ -1,5 +1,11 @@
-"""trip_agent.tools.xhs — 小红书笔记搜索（mcporter → xiaohongshu.search_feeds）
-与笔记详情（xiaohongshu.get_feed_detail，深度模式 E3）。
+"""trip_agent.tools.xhs — 小红书笔记搜索（mcporter → xiaohongshu.xhs_search_feeds）
+与笔记详情（xiaohongshu.xhs_get_feed_detail，深度模式 E3）。
+
+服务端为 @the-thing/xiaohongshu-mcp（stdio 型，扫码登录，登录态持久化于
+XHS_COOKIES_PATH），经 `mcporter config add xiaohongshu --command xhs-mcp` 注册。
+搜索返回包裹 {"success", "keyword", "count", "feeds": [...]}，详情返回
+{"success", "detail": {...}}——包裹键 feeds/detail 已入 flyai._KNOWN_LIST_KEYS /
+_NESTED_KEYS，本模块按需解包。
 
 通过 subprocess 调 `mcporter call`：search_notes 输出按 JSON 解析为 list[dict]，
 按 limit 截断；fetch_detail 解析为单个 dict（笔记全文）。
@@ -18,6 +24,10 @@ from .flyai import _NESTED_KEYS, _parse_items, _run_cli
 FEED_ID_KEYS = ("id", "noteId", "note_id", "feedId")
 # 详情接口鉴权参数的键名（部分搜索结果无此字段 → 不传）
 XSEC_KEYS = ("xsec_token", "xsecToken")
+# CLI 超时：常态搜索约 7-20 秒（Chrome 冷启动 + 页面加载）；flyai 默认 20 秒实测不够。
+# mcporter 层 --timeout 90 秒覆盖冷启动抖动；subprocess 层须大于 mcporter 层（100 秒）。
+XHS_CLI_TIMEOUT = 100
+_MCPORTER_TIMEOUT_MS = "90000"
 
 
 def feed_ref(note: dict) -> tuple[str, str | None] | None:
@@ -34,8 +44,8 @@ def feed_ref(note: dict) -> tuple[str, str | None] | None:
 
 
 def _parse_detail(raw: str | None) -> dict | None:
-    """stdout → dict：顶层 list / 非 JSON / 空 → None；顶层 dict 若只是 data 类容器
-    包裹（{"data": {...}}）则取容器内的 dict（`_extract_list` 同款思路），否则原样返回。"""
+    """stdout → dict：顶层 list / 非 JSON / 空 / 显式失败（success=false）→ None；
+    顶层 dict 若是 data 类容器或 detail 包裹则取内层 dict，否则原样返回。"""
     if not raw:
         return None
     try:
@@ -43,6 +53,8 @@ def _parse_detail(raw: str | None) -> dict | None:
     except ValueError:
         return None
     if not isinstance(data, dict):
+        return None
+    if data.get("success") is False:
         return None
     for key in _NESTED_KEYS:
         inner = data.get(key)
@@ -59,19 +71,21 @@ class XhsClient:
 
     def search_notes(self, keyword: str, limit: int = 5) -> list[dict] | None:
         notes = _parse_items(_run_cli([
-            self.cmd, "call", "xiaohongshu.search_feeds", f"keyword={keyword}",
-        ]))
+            self.cmd, "call", "xiaohongshu.xhs_search_feeds", f"keyword={keyword}",
+            "--timeout", _MCPORTER_TIMEOUT_MS,
+        ], timeout=XHS_CLI_TIMEOUT))
         if notes is None:
             return None
         return notes[:max(limit, 0)]
 
     def fetch_detail(self, feed_id: str, xsec_token: str | None = None) -> dict | None:
-        """xiaohongshu.get_feed_detail：按 feed_id（及可选 xsec_token）取笔记全文。
+        """xiaohongshu.xhs_get_feed_detail：按 feed_id（及可选 xsec_token）取笔记全文。
 
         `_parse_items` 只认 list，详情是单个 dict，故走 `_parse_detail`；
         CLI 失败 / 非 JSON / 解析不出 dict → None（调用方跳过该篇）。
         """
-        args = [self.cmd, "call", "xiaohongshu.get_feed_detail", f"feed_id={feed_id}"]
+        args = [self.cmd, "call", "xiaohongshu.xhs_get_feed_detail", f"feedId={feed_id}"]
         if xsec_token:
-            args.append(f"xsec_token={xsec_token}")
-        return _parse_detail(_run_cli(args))
+            args.append(f"xsecToken={xsec_token}")
+        args += ["--timeout", _MCPORTER_TIMEOUT_MS]
+        return _parse_detail(_run_cli(args, timeout=XHS_CLI_TIMEOUT))

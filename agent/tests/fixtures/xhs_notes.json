@@ -1,8 +1,13 @@
-[
-  {
-    "id": "note1",
-    "title": "带爸妈北京5天避雷攻略",
-    "likes": 3200,
-    "xsecToken": "tok1"
-  }
-]
+{
+  "success": true,
+  "keyword": "北京 带爸妈",
+  "count": 1,
+  "feeds": [
+    {
+      "id": "note1",
+      "title": "带爸妈北京5天避雷攻略",
+      "likes": 3200,
+      "xsecToken": "tok1"
+    }
+  ]
+}
