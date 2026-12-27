@@ -62,7 +62,41 @@ source ~/.zshenv && export PATH="$PATH:/Users/mac/.npm-global/bin" && cd agent
   verify（Playwright DOM 断言）在管线内自动执行
 - 单次真实冒烟约 2-5 分钟（主要耗时在 M4 编排 LLM 生成）
 
-## 5. 离线测试
+## 5. 小红书 MCP 服务部署（@the-thing/xiaohongshu-mcp）
+
+stdio 型服务，扫码登录一次后 cookies 持久化（`XHS_COOKIES_PATH`），经 mcporter 注册为
+`xiaohongshu` 供 `trip_agent.tools.xhs` 调用（`xhs_search_feeds` / `xhs_get_feed_detail`）。
+
+**ECS（生产，root@8.160.177.27）**：
+
+```bash
+npm i -g @the-thing/xiaohongshu-mcp        # /usr/bin/xhs-mcp
+apt-get install -y /tmp/google-chrome*.deb # 或官方源 google-chrome-stable
+cat > /usr/local/bin/chrome-wrapper <<'SH'
+#!/bin/sh
+exec /usr/bin/google-chrome --no-sandbox --disable-dev-shm-usage "$@"
+SH
+chmod +x /usr/local/bin/chrome-wrapper     # root 必须禁 sandbox
+mcporter config add xiaohongshu --command /usr/bin/xhs-mcp --scope home \
+  --env XHS_COOKIES_PATH=/root/.xiaohongshu-cookies.json \
+  --env PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chrome-wrapper
+```
+
+**本地（macOS）**：`npm i -g @the-thing/xiaohongshu-mcp mcporter`（`~/.npm-global/bin` 需
+symlink 进 PATH）；`mcporter config add xiaohongshu --command xhs-mcp --scope home` 加
+`XHS_COOKIES_PATH`。登录：`mcporter call xiaohongshu.xhs_login --timeout 300000`（弹窗扫码）。
+**服务器登录态迁移（免扫码）**：本地起 `ssh -D 1080 ECS` 隧道，本地配置加
+`XHS_PROXY=socks5://127.0.0.1:1080` 后 `xhs_check_login` 刷新 cookies（session 活跃 IP
+变为机房）→ scp cookies 文件到服务器同路径。
+
+**上游补丁（重装包后必须重打，两处）**：
+1. `src/xhs/common.js`：`prepareLoggedInPage` 把 `loadCookies(page)` 提前到首次
+   `page.goto` 之前、删除原「裸访问→注入→二次访问」的两段式——机房 IP 下游客→登录的
+   同会话突变会命中「安全限制」拦截页（2026-12-28 实证）；
+2. `src/xhs/login.js`：`isLoggedInOnPage` 的 `waitForSelector` timeout 8s → 20s——
+   机房 IP 风控随机慢速放行时登录元素可迟至 ~10s 才渲染，8s 窗口会误判「未登录」。
+
+## 6. 离线测试
 
 ```bash
 cd agent && .venv/bin/python -m pytest
@@ -70,7 +104,7 @@ cd agent && .venv/bin/python -m pytest
 
 全部测试离线（FakeLLM / FakeTools / fixtures），不产生任何真实外呼。
 
-## 6. M2a 对话服务（SSE 测试页）
+## 7. M2a 对话服务（SSE 测试页）
 
 对话式规划闭环：N1 要素对话 → N2 目的地候选卡 → 点击候选 → N3/N4/N5 规划进度流 → 出行程链接。
 
@@ -106,7 +140,7 @@ PYTHONPATH=agent agent/.venv/bin/uvicorn trip_agent.api:app --port 8000
 
 SSE 事件 6 种：`message` / `state` / `candidates` / `progress` / `result` / `error`（data 均为单行 JSON）。接口安全：session_id 白名单 `^[a-zA-Z0-9]{1,32}$`，`/t/<dir>` 目录名白名单 `^[a-zA-Z0-9-]+$`。
 
-## 7. React 正式前端（M2b-2，可选启用）
+## 8. React 正式前端（M2b-2，可选启用）
 
 新前端在 `agent/web/`（Vite + React 18 + Tailwind），功能与 §6 旧测试页对等，并多三项能力：
 规划进行中仍可继续对话（补充需求）、结果卡展示本次 token 消耗、「复制摘要」按钮。
