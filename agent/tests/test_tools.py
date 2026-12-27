@@ -193,3 +193,65 @@ def test_tools_aggregates_clients():
     assert isinstance(t.xhs, XhsClient)
     assert isinstance(t.weather, WeatherClient)
     assert isinstance(t.search, SearchClient)
+
+# ---------- 深度模式 Task 4：B2 天气源升级（Open-Meteo 主路径 + wttr.in 兜底） ----------
+
+def test_open_meteo_16_days_mapping(monkeypatch):
+    # _http_get fake 按 url 分流：geocoding → geocoding fixture；api.open-meteo → forecast fixture
+    from trip_agent.tools import weather as m
+    seen = []
+    def fake_get(url, *a, **k):
+        seen.append(url)
+        if "geocoding-api" in url:
+            return (FIX / "open_meteo_geocoding_beijing.json").read_text(encoding="utf-8")
+        return (FIX / "open_meteo_forecast_16d.json").read_text(encoding="utf-8")
+    monkeypatch.setattr(m, "_http_get", fake_get)
+    days = WeatherClient().get_forecast("北京", days=16)
+    assert len(days) == 16
+    # fixture 首日 weather_code=0 →「晴」
+    assert days[0] == {"condition": "晴", "high": 5, "low": -3}
+    # WMO 映射抽查：code 61→小雨（位置 5）、95→雷阵雨（位置 11）
+    assert days[5]["condition"] == "小雨"
+    assert days[11]["condition"] == "雷阵雨"
+    assert all(isinstance(d["high"], int) and isinstance(d["low"], int) for d in days)
+    # forecast 请求恰好一次，且带 forecast_days=16 与 timezone=Asia/Shanghai
+    fc_urls = [u for u in seen if "api.open-meteo.com/v1/forecast" in u]
+    assert len(fc_urls) == 1
+    assert "forecast_days=16" in fc_urls[0] and "timezone=Asia/Shanghai" in fc_urls[0]
+
+def test_open_meteo_short_forecast_uses_available_days(monkeypatch):
+    # days=7、服务端只回 3 天 → len==3，不补空
+    from trip_agent.tools import weather as m
+    payload = json.dumps({"daily": {"time": ["2027-01-01", "2027-01-02", "2027-01-03"],
+                                    "weather_code": [0, 3, 61],
+                                    "temperature_2m_max": [5, 2, 1],
+                                    "temperature_2m_min": [-3, -6, -8]}})
+    def fake_get(url, *a, **k):
+        if "geocoding-api" in url:
+            return (FIX / "open_meteo_geocoding_beijing.json").read_text(encoding="utf-8")
+        return payload
+    monkeypatch.setattr(m, "_http_get", fake_get)
+    days = WeatherClient().get_forecast("北京", days=7)
+    assert len(days) == 3
+
+def test_open_meteo_geocoding_miss_falls_back_to_wttr(monkeypatch):
+    # geocoding 空 results → 不得请求 forecast URL → 落到 wttr（condition "Sunny"）
+    from trip_agent.tools import weather as m
+    seen = []
+    def fake_get(url, *a, **k):
+        seen.append(url)
+        if "geocoding-api" in url:
+            return '{"results": []}'
+        if "wttr.in" in url:
+            return (FIX / "wttr_beijing.json").read_text(encoding="utf-8")
+        return None
+    monkeypatch.setattr(m, "_http_get", fake_get)
+    days = WeatherClient().get_forecast("北京", days=3)
+    assert days and days[0]["condition"] == "Sunny"
+    assert not any("api.open-meteo.com/v1/forecast" in u for u in seen)
+
+def test_open_meteo_network_failure_returns_empty(monkeypatch):
+    # _http_get 恒 None（OM 与 wttr 双双网络失败）→ []
+    from trip_agent.tools import weather as m
+    monkeypatch.setattr(m, "_http_get", lambda url, *a, **k: None)
+    assert WeatherClient().get_forecast("北京", days=5) == []
