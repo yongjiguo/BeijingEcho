@@ -12,6 +12,9 @@ review.py 的机械逻辑（定位 / 取值 / 差异归并）生成 changelog。
     对比两版 tripData，把最新一节（v<version>）置顶写入 changelog.md，返回变化处数。
 - render_feedback_prompt(trip_data, feedback) -> str
     把反馈包渲染成"定位 / 当前值 / 用户指令"清单（LLM 的 user prompt 主体）。
+- normalize_entity_name(name) / entity_names(data, kind) / diff_new_entities(old, new)
+    实体 diff（纯函数、无外呼）：找修订后新增的景点/酒店——餐名不参与、名字去括号
+    后缀规范化后精确比对，返回 new 中的原名。供深度模式对新增实体即时采集再回灌。
 """
 from __future__ import annotations
 
@@ -305,6 +308,74 @@ def infeasible_ticket_removal(old_data: dict, feedback: dict) -> str | None:
     return ("门票金额与行程景点硬绑定：门票 = 各景点活动费用之和"
             f"（当前 {act_sum:,.0f} 元），删门票必须同时调整对应景点（删景点，"
             "或把景点 cost 改为 0）。请补充对景点活动的调整，或改为只删其它预算分类。")
+
+
+# 去一层全/半角括号及其内容（「慕田峪长城（缆车上下）」→「慕田峪长城」）；嵌套括号罕见，不处理
+ENTITY_PAREN_RE = re.compile(r"[（(][^（）()]*[）)]")
+
+
+def normalize_entity_name(name) -> str:
+    """实体名规范化：去掉全/半角括号及其内容 + 首尾空白；非 str 一律视为空串。
+
+    为什么要去括号：LLM 改写时同一景点会换写法（「长陵」→「长陵（拾遗补缺）」、
+    「故宫博物院（一整个上午·连续游览）」），括号里是修饰而非实体本身；不去则
+    同一景点被误判为"新增"、触发无谓的外部采集。
+    """
+    if not isinstance(name, str):
+        return ""
+    return ENTITY_PAREN_RE.sub("", name).strip()
+
+
+def _iter_raw_entity_names(data: dict, kind: str):
+    """按出现顺序产出某类实体的原名（未规范化）；poi 排除带 meal 的餐点活动。"""
+    if kind == "poi":
+        days = (data or {}).get("days")
+        if not isinstance(days, list):
+            return
+        for day in days:
+            acts = day.get("activities") if isinstance(day, dict) else None
+            if not isinstance(acts, list):
+                continue
+            for a in acts:
+                if isinstance(a, dict) and a.get("meal") is None:
+                    yield a.get("name")
+    elif kind == "hotel":
+        hotels = (data or {}).get("hotels")
+        if not isinstance(hotels, list):
+            return
+        for h in hotels:
+            if isinstance(h, dict):
+                yield h.get("name")
+
+
+def entity_names(data: dict, kind: str) -> set[str]:
+    """收集 tripData 中某类实体的规范化名集合：kind="poi" 为非餐活动名，"hotel" 为酒店名。
+
+    餐点活动（带 meal）一律不参与：LLM 每轮可能换餐厅说法（「南门涮肉」→「涮肉」），
+    按名比对必误判为新增，而餐厅也不需要外部采集回灌。结构缺失/形状不对按空集处理。
+    """
+    return {n for n in map(normalize_entity_name, _iter_raw_entity_names(data, kind)) if n}
+
+
+def diff_new_entities(old_data: dict, new_data: dict) -> list[dict]:
+    """找出修订后新增的景点/酒店：[{"kind": "poi"|"hotel", "name": <原名>}]，poi 先 hotel 后。
+
+    比对口径是规范化名集合（new − old）；返回 new_data 里的**原名**——采集要用
+    用户/LLM 实际写下的名字。同类内按 new_data 出现顺序，同一规范化名多次出现只取
+    第一次。纯函数、无外呼：深度模式据此决定要不要对新增实体即时采集再回灌修订。
+    """
+    out: list[dict] = []
+    for kind in ("poi", "hotel"):
+        added = entity_names(new_data, kind) - entity_names(old_data, kind)
+        if not added:
+            continue
+        taken: set[str] = set()
+        for raw in _iter_raw_entity_names(new_data, kind):
+            key = normalize_entity_name(raw)
+            if key in added and key not in taken:
+                taken.add(key)
+                out.append({"kind": kind, "name": raw})
+    return out
 
 
 def apply_feedback(trip_data: dict, feedback: dict, llm, max_retries: int = 1) -> dict:

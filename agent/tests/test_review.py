@@ -15,6 +15,7 @@ import pytest
 
 from trip_agent import review
 from trip_agent.llm import LLM, FakeLLM
+from trip_agent.review import diff_new_entities, normalize_entity_name
 from trip_agent.validate import validate_trip
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "beijing_trip.json"
@@ -185,3 +186,31 @@ def test_apply_feedback_still_raises_when_old_budget_has_no_categories():
         review.apply_feedback(old, budget_feedback(), LLM_with(fake))
     assert "budget 缺少任何带 items 的分类键" in str(exc.value)
     assert fake.used == 2
+
+
+# ---------- 实体 diff（深度模式批 3：对新增景点/酒店即时采集再回灌） ----------
+
+def test_normalize_entity_name():
+    """LLM 改写会给同一景点加括号修饰（全角/半角皆有），规范化后才能精确比对。"""
+    assert normalize_entity_name("慕田峪长城（缆车上下）") == "慕田峪长城"
+    assert normalize_entity_name(" 故宫博物院 (上午) ") == "故宫博物院"
+
+
+def test_diff_ignores_meal_and_bracket_suffix_changes():
+    """餐名变化不触发（LLM 每轮可能换餐厅说法，必误判）；括号后缀变化不触发。"""
+    old = load(); new = json.loads(json.dumps(old))
+    new["days"][1]["activities"][2]["meal"]["name"] = "换一家涮肉店"           # 餐名变化不触发
+    new["days"][3]["activities"][1]["name"] = "长陵（拾遗补缺）"               # 括号后缀不触发
+    assert diff_new_entities(old, new) == []
+
+
+def test_diff_reports_new_poi_and_hotel():
+    """真新增的景点/酒店要报出来，且返回 new_data 里的原名（采集用它），poi 先 hotel 后。
+
+    景点名不能撞 fixture：原有「慕田峪长城」时，加「慕田峪长城（夜游）」规范化后同名、
+    按口径不算新增（这正是去括号的目的），故用 fixture 里没有的「司马台长城（夜游）」。
+    """
+    old = load(); new = json.loads(json.dumps(old))
+    new["days"][0]["activities"].append({"time": "20:00", "name": "司马台长城（夜游）", "duration": "1h", "cost": 0, "transport": "", "note": ""})
+    new["hotels"].append({"name": "北京饭店", "area": "", "pricePerNight": 800, "highlights": "", "rating": "4.6"})
+    assert diff_new_entities(old, new) == [{"kind": "poi", "name": "司马台长城（夜游）"}, {"kind": "hotel", "name": "北京饭店"}]
