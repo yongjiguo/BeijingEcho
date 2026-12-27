@@ -912,22 +912,26 @@ def test_index_insight_panel_has_dest_input():
     assert "/api/kb/insights" in html          # 契约端点不变
 
 
-# ---- M2b Task 2：SSE 断开取消（克隆客户端断开 → 后台规划线程真正停下） ----
+# ---- M2b Task 2 → 深度模式 Task 9 改写：SSE 断开保活（R1，2026-12-25 用户裁决） ----
 
-def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
+def test_api_disconnect_keeps_worker_running(monkeypatch, tmp_path):
     """httpx 直连真 uvicorn 消费 /api/plan SSE：读到首帧「开始规划」且 worker 已进入
-    首个 LLM 调用后主动断开 → uvicorn 上报 http.disconnect → starlette 关闭生成器 →
-    finally 调 token.cancel()：token.cancelled=True 且规划 LLM 调用数（1）严格少于
-    完整跑完的次数（2 = N4 编排 + 英文翻译）。观测手段：token 暴露于
-    app.state.active_tokens[sid]。
+    首个 LLM 调用后主动断开 → uvicorn 上报 http.disconnect → starlette 收尾流任务 →
+    生成器 finally **不再**取消：token.cancelled 保持 False；放行栅栏后 worker 把
+    真实管线跑完（评审模式 = 1 次 N4 编排 LLM 调用 + 评审页落盘，无英文翻译）并落库
+    plan_dir——用户刷新/重进会话经 /api/sessions/{sid} 的 review_url 恢复。
+    观测手段：token 暴露于 app.state.active_tokens[sid]。
+
+    改写自 test_api_disconnect_cancels_worker（原断言「断开即取消」与 2026-12-25
+    「断开不再取消」裁决相反；深度请求走同一路径天然继承——2026-12-27 对账）。
 
     为何不用 TestClient：starlette 0.52 的 TestClient 传输层等 ASGI 应用整个跑完才
-    返回响应（无真流式），生成器 finally（含 active_tokens.pop）必然先于测试体执行，
-    「流中途断开」根本无法表达，token 观测必 KeyError。"""
+    返回响应（无真流式），「流中途断开」根本无法表达。"""
     import socket, threading, time
     import httpx, uvicorn
     from types import SimpleNamespace
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    from trip_agent.session_store import SessionStore
 
     fixture = Path(__file__).resolve().parent / "fixtures" / "beijing_trip.json"
     calls = {"n": 0}
@@ -940,7 +944,7 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
         def _chat(s, u, m):
             calls["n"] += 1
             entered.set()
-            gate.wait(timeout=15)         # 停在首个（N4）LLM 调用内（须长于队列超时 6s）
+            gate.wait(timeout=25)         # 停在首个（N4）LLM 调用内，直到测试放行
             return fixture.read_text(encoding="utf-8")
 
         llm._chat = _chat
@@ -951,15 +955,9 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
     stub_tools = SimpleNamespace(weather=SimpleNamespace(
         get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
     monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
-    # 断连后流任务虽被 starlette 取消，但同步生成器卡在 worker 线程的 next()（此处是
-    # q.get(HEARTBEAT_INTERVAL)）里无法立即关闭——必须等它前进一格（心跳超时触发）
-    # 停在 yield ping 挂起点，再由 GC 关闭注入 GeneratorExit 才轮到 finally →
-    # token.cancel()。把心跳间隔 patch 到 2s：既留足 worker 冷启动进入首次 LLM
-    # 调用的时间，又让「断开 → 取消令牌置位」在十秒内可观测（原值 15s）。
-    # PIPELINE_QUEUE_TIMEOUT（总超时上限，默认 600s）不参与 q.get 等待，无需 patch。
-    monkeypatch.setattr(api_mod, "HEARTBEAT_INTERVAL", 2.0)
 
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+    db_path = tmp_path / "s.sqlite"
+    app = create_app(db_path=db_path, runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
 
@@ -999,22 +997,21 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
                         if line:
                             print(f"[dbg-line] {line[:300]}", flush=True)
                     assert False, "worker 未进入首个 LLM 调用"
-        # 连接已断 → http.disconnect → 流任务取消；消费者下一次 send() 对死连接抛
-        # ClientDisconnect，生成器被遗弃在 yield 挂起点，由 asyncio 的 asyncgen
-        # finalizer 关闭 → finally → token.cancel()。若断开时生成器恰卡在
-        # q.get（超时 6s）内，则等超时前进一格后再关闭——轮询里的 gc.collect()
-        # 是这条慢路径的兜底推进。上限 25s 覆盖两条路径。
+        # 连接已断 → http.disconnect → 流任务收尾（生成器被遗弃在 q.get，待 worker
+        # 推进一格后由 starlette 关闭）；保活口径下这条收尾路径**不得**触碰取消
+        # 令牌。等 2s 覆盖流收尾窗口后仍为 False，即证「断开不取消」。
+        time.sleep(2.0)
+        assert token.cancelled is False
+        gate.set()                             # 放行首个 LLM 调用：worker 继续跑完真实管线
         deadline = time.time() + 25
-        import gc
-        while not token.cancelled and time.time() < deadline:
-            gc.collect()
+        while SessionStore(db_path).get_plan_dir(sid) is None and time.time() < deadline:
             time.sleep(0.2)
-        assert token.cancelled is True
-        gate.set()                             # 放行首个 LLM 调用
-        time.sleep(0.3)                        # 给 worker 走到取消检查点后静默退出
-        assert calls["n"] == 1                 # 仅首个 N4 调用；英文翻译未执行
-        assert calls["n"] < 2                  # 严格少于完整跑完的次数
+        # 断开 + result 从未消费，worker 仍跑完并落库 plan_dir → 刷新可恢复评审卡
+        assert SessionStore(db_path).get_plan_dir(sid) == f"plan-{sid[:8]}"
+        assert token.cancelled is False        # 全程未取消
+        assert calls["n"] >= 1                 # 首个 N4 调用已发生（评审模式本就只 1 次，不卡上限）
     finally:
+        gate.set()                             # 无论如何放行，避免 worker 线程悬挂
         server.should_exit = True
         thread.join(timeout=10)
 
@@ -1087,6 +1084,236 @@ def test_plan_registers_plan_dir_even_when_stream_abandoned(monkeypatch, tmp_pat
         # 断开 + result 未消费，plan_dir 仍已登记 → 刷新可恢复评审卡
         assert app.state.store.get_plan_dir(sid) == f"plan-{sid[:8]}"
     finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+# ---- 深度模式 Task 9：POST /api/plan depth 接口 + R1 保活对账 ----
+
+def test_plan_depth_deep_passes_enhancements(monkeypatch, tmp_path):
+    """POST /api/plan {"depth": "deep"} → worker 以 enhancements=deep_preset() 调
+    run_pipeline（真实签名含该关键字，经 _accepts_param 探测后传入）；tripData 带
+    generationMode="deep"（E7 declare_mode 写入）时 result.detail 透出 generation_mode，
+    前端 ResultCard/ReviewCard 据此挂「深度思考」徽章。"""
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    from trip_agent.enhancements import Enhancements, deep_preset
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _preset_ready_session(app)
+    seen = {}
+    def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
+        seen["e"] = enhancements; events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000},
+                                          "generationMode": "deep"})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    r = client.post("/api/plan", json={"session_id": sid, "depth": "deep"})
+    events = _parse_sse(r.text)
+    kinds = [ev for ev, _ in events]
+    assert kinds == ["progress", "progress", "result"]       # 深度路径不落 error
+    assert isinstance(seen["e"], Enhancements) and seen["e"] == deep_preset()
+    result = next(data for ev, data in events if ev == "result")
+    assert result["detail"]["generation_mode"] == "deep"
+
+def test_plan_depth_invalid_falls_back_to_normal(monkeypatch, tmp_path):
+    """depth 非 "deep" 的任何值一律回退普通模式、正常出稿（不得 500）："DEEP"/""/
+    null 原样进路由但 worker 收不到 enhancements（None）；123 被 pydantic 拒收 →
+    422（worker 不启动）；缺省同普通。每例独立会话，避免同 sid 规划锁相互干扰。"""
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    seen = []
+    def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
+        seen.append(enhancements); events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+
+    def post(body):
+        sid = _preset_ready_session(app)
+        return client.post("/api/plan", json={"session_id": sid, **body})
+
+    for depth in ("DEEP", "", None):
+        r = post({"depth": depth})
+        assert r.status_code == 200
+        kinds = [ev for ev, _ in _parse_sse(r.text)]
+        assert "result" in kinds and "error" not in kinds     # 回退后照常出稿
+    assert seen == [None, None, None]                          # worker 收不到 enhancements
+
+    n_before = len(seen)
+    r = post({"depth": 123})
+    assert r.status_code in (200, 422)                         # pydantic 2.x int→str 不宽松转换 → 422
+    assert seen[n_before:] == ([None] if r.status_code == 200 else [])   # 422 时 worker 不启动
+
+    r = post({})                                               # 缺省：普通模式
+    assert r.status_code == 200 and "result" in [ev for ev, _ in _parse_sse(r.text)]
+    assert seen[-1] is None
+
+def test_plan_depth_deep_tolerates_stub_without_enhancements(monkeypatch, tmp_path):
+    """_accepts_param 守卫：深度请求遇到不含 enhancements 关键字的 run_pipeline 替身
+    （既有 6 参签名）时跳过传参——不得 TypeError 打成 error 事件（与 _accepts_cancel/
+    review/history 同款兼容）。"""
+    from types import SimpleNamespace
+    import trip_agent.api as api_mod
+    import trip_agent.pipeline as pipe_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _preset_ready_session(app)
+    def legacy_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行"})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", legacy_run)
+    assert api_mod._accepts_param(legacy_run, "enhancements") is False
+    assert api_mod._accepts_param(lambda *, enhancements=None: None, "enhancements") is True
+    r = client.post("/api/plan", json={"session_id": sid, "depth": "deep"})
+    kinds = [ev for ev, _ in _parse_sse(r.text)]
+    assert "result" in kinds and "error" not in kinds
+
+def test_plan_depth_cleared_when_construction_fails(monkeypatch, tmp_path):
+    """抢锁成功但装配失败（_default_llm 构造即抛）的深度请求：深度标志须随锁一并回滚，
+    否则 GET /api/sessions/{sid} 在没有任何规划在跑时仍透出 planning_depth="deep"。
+    复用 test_plan_lock_released_when_construction_fails 手法。"""
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod
+    import trip_agent.pipeline as pipe_mod
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline",
+                        lambda req, kb, tools, llm, workdir, events:
+                        SimpleNamespace(trip_data={"title": "北京行"}))
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)
+    calls = {"n": 0}
+
+    def flaky_llm():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("llm 构造失败")   # 抢锁成功后、产出生成器前炸
+        return SimpleNamespace(total_usage={})
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(flaky_llm))
+
+    try:
+        client.post("/api/plan", json={"session_id": sid, "depth": "deep"})
+    except RuntimeError:
+        pass
+    assert sid not in app.state.plan_depth                       # 标志已回滚
+    detail = client.get(f"/api/sessions/{sid}").json()
+    assert detail["planning"] is False and detail["planning_depth"] is None
+
+    r2 = client.post("/api/plan", json={"session_id": sid, "depth": "deep"})   # 锁已释放 → 再进管线
+    kinds = [ev for ev, _ in _parse_sse(r2.text)]
+    assert "progress" in kinds and "result" in kinds and "error" not in kinds
+    assert calls["n"] == 2
+
+def test_plan_normal_mode_omits_enhancements_kwarg(monkeypatch, tmp_path):
+    """普通模式零行为变化：depth 缺省时 worker 构造的 kwargs 不含 enhancements
+    （与引入前逐字一致）——用 **extra 替身捕获所有可选关键字。"""
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _preset_ready_session(app)
+    extras = []
+    def spy_run(req, kb, tools, llm, workdir, events, **extra):
+        extras.append(extra); events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行"})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", spy_run)
+    r = client.post("/api/plan", json={"session_id": sid})
+    assert "result" in [ev for ev, _ in _parse_sse(r.text)]
+    assert len(extras) == 1 and "enhancements" not in extras[0]
+
+def test_result_detail_generation_mode():
+    """result.detail.generation_mode：tripData.generationMode=="deep"（E7 declare_mode
+    写入）→ 透出 "deep"；普通模式不写该键。/api/sessions/{id} 历史重建的 detail 与
+    定版响应同源复用 _result_detail，故历史重放的结果卡同样带徽章。"""
+    from trip_agent.api import _result_detail
+    assert _result_detail({"generationMode": "deep"}).get("generation_mode") == "deep"
+    assert "generation_mode" not in _result_detail({"title": "x"})
+    assert "generation_mode" not in _result_detail({"generationMode": "normal"})
+
+def test_deep_plan_survives_stream_abandon(monkeypatch, tmp_path):
+    """深度请求的断连保活（R1 对账，2026-12-27）：深度请求与普通请求走同一条
+    _plan_events 路径——断开后 worker 同样跑完落库，且 enhancements 确已到达管线
+    （深度不只是文案切换）。复用 test_plan_registers_plan_dir_even_when_stream_abandoned
+    的真 uvicorn + httpx 脚手架：读首帧即断开，Event 栅栏保证断开发生在规划中途。
+    断开期间 GET /api/sessions/{sid}（模拟刷新）应见 planning=true 且
+    planning_depth="deep"——前端据此还原「深度思考中」占位。"""
+    import socket, threading, time
+    import httpx, uvicorn
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    import trip_agent.pipeline as pipe_mod
+    import trip_agent.api as api_mod
+    from trip_agent.enhancements import deep_preset
+
+    seen = {}
+    entered = threading.Event()   # worker 已进 fake_run（enhancements 已到手）
+    release = threading.Event()   # 放行 worker 收尾（此时连接必已断开）
+
+    def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
+        seen["e"] = enhancements
+        events("n3", "开始采集")
+        entered.set()
+        assert release.wait(timeout=20)
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000},
+                                          "generationMode": "deep"})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: "{}"
+        return llm
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    stub_tools = SimpleNamespace(weather=SimpleNamespace(
+        get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
+    monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
+                                           log_config=None, access_log=False))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 5
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    assert server.started, "uvicorn 5 秒内未启动"
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(10.0)) as client:
+            with client.stream("POST", f"http://127.0.0.1:{port}/api/plan",
+                               json={"session_id": sid, "depth": "deep"}) as resp:
+                for line in resp.iter_lines():
+                    if "开始规划" in line:
+                        break              # 读到首帧立即关流 = 真断开（result 必未消费）
+            assert entered.wait(timeout=10)   # 深度增强已到达管线（worker 已进 fake_run）
+            assert seen["e"] == deep_preset()
+            # 断开后刷新会话：worker 仍被 release 卡住 → planning=true 且深度口径
+            view = client.get(f"http://127.0.0.1:{port}/api/sessions/{sid}").json()
+            assert view["planning"] is True and view["planning_depth"] == "deep"
+        # worker 被 release 栅栏卡住尚未完成 → 必未落库
+        assert app.state.store.get_plan_dir(sid) is None
+        release.set()                          # 放行：run_pipeline 正常返回（无视断开）
+        deadline = time.time() + 25
+        while app.state.store.get_plan_dir(sid) is None and time.time() < deadline:
+            time.sleep(0.1)
+        # 断开 + result 未消费，plan_dir 仍已登记 → 刷新可恢复评审卡
+        assert app.state.store.get_plan_dir(sid) == f"plan-{sid[:8]}"
+    finally:
+        release.set()                          # 无论如何放行，避免 worker 线程悬挂
         server.should_exit = True
         thread.join(timeout=10)
 
@@ -1221,6 +1448,66 @@ def test_session_detail_planning_flag(monkeypatch, tmp_path):
     detail = client.get(f"/api/sessions/{sid}").json()
     assert detail["planning"] is False          # worker 收尾放锁 → 轮询可停
     assert detail["plan_dir"] == f"plan-{sid[:8]}"   # 产物已登记，重放能拿到
+
+
+def test_session_detail_planning_depth(monkeypatch, tmp_path):
+    """深度规划的刷新恢复（深度模式 Task 9）：planning_depth 随锁走——worker 在跑期间
+    GET /api/sessions/{id} 透出 "deep"（前端据此还原「深度思考中」文案而非普通占位）；
+    普通请求进行中为 None；worker 收尾（放锁同处 pop）后回到 None、不残留。
+    复用 test_session_detail_planning_flag 脚手架（TestClient 非 with + 阻塞栅栏）。"""
+    import threading, time
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    from trip_agent.enhancements import deep_preset
+
+    entered = threading.Event()   # worker 已进管线（锁已持有）
+    release = threading.Event()   # 放行 worker 收尾
+    seen = {}
+
+    def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
+        seen["e"] = enhancements
+        events("n3", "开始采集")
+        entered.set()
+        assert release.wait(timeout=5)
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)   # 非 with：跨线程真并发
+
+    def wait_idle():
+        """等 worker finally 放锁（planning=false）——下一轮才拿得到同一会话的锁。"""
+        deadline = time.time() + 5
+        while client.get(f"/api/sessions/{sid}").json()["planning"] and time.time() < deadline:
+            time.sleep(0.05)
+        assert client.get(f"/api/sessions/{sid}").json()["planning"] is False
+
+    def run_round(body):
+        """起一轮规划：worker 被栅栏卡住时取会话视图，放行并等流结束。"""
+        entered.clear(); release.clear()
+        t = threading.Thread(target=lambda: client.post("/api/plan", json=body))
+        t.start()
+        try:
+            assert entered.wait(timeout=5)
+            view = client.get(f"/api/sessions/{sid}").json()
+        finally:
+            release.set()
+        t.join(timeout=5)
+        assert not t.is_alive()
+        return view
+
+    deep_view = run_round({"session_id": sid, "depth": "deep"})
+    assert deep_view["planning"] is True and deep_view["planning_depth"] == "deep"
+    assert seen["e"] == deep_preset()
+    wait_idle()
+    assert client.get(f"/api/sessions/{sid}").json()["planning_depth"] is None   # 收尾 pop，不残留
+
+    normal_view = run_round({"session_id": sid})           # 同会话再来一轮普通规划
+    assert normal_view["planning"] is True and normal_view["planning_depth"] is None
+    assert seen["e"] is None
+    wait_idle()
 
 
 def test_plan_stream_heartbeat_frames(monkeypatch, tmp_path):

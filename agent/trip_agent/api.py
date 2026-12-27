@@ -10,11 +10,14 @@
   progress/result/error）；is_ready 但未确认 → message 确认等待文案，不自动
   开工（用户实测反馈修复：防"追问可选项"与"自动开工"先后矛盾）。
   硬门以状态机 destination 缺失为准，不只依赖 candidates_needed 字段。
-- POST /api/plan {"session_id": str, "destination_choice": str|None}：
+- POST /api/plan {"session_id": str, "destination_choice": str|None, "depth": str|None}：
   destination_choice 非空时回填 state.destination → 后台 ThreadPoolExecutor
   线程跑 pipeline.run_pipeline，queue.Queue 桥接 events → SSE：progress 逐条
   yield → 成功 set_plan_dir + result（plan_url=/t/<dir名>）；异常 → error
-  事件正常收尾（不悬挂连接）。
+  事件正常收尾（不悬挂连接）。depth=="deep"（深度模式 Task 9）时以
+  enhancements=deep_preset() 起管线，其它任何值一律普通模式。
+  断连保活（R1，2026-12-25）：客户端断开不取消，worker 跑完落库后经
+  /api/sessions/{sid} 恢复——深度请求走同一路径天然继承。
 - GET /t/{dir_name} → runs_dir/<dir_name>/plan.html（FileResponse；目录名
   白名单 ^[a-zA-Z0-9-]+$ 防路径遍历）
 - GET /t/{dir_name}/{filename} → 同目录产物文件（英文版共生成 M2a 重构：
@@ -37,8 +40,9 @@ progress {node,message} / timing {stage,seconds}（深度模式 Task 3：管线�
 events("timing", json) 经 _bridge 独立 kind 转发；前端对未知事件天然忽略） /
 result {plan_url,summary,detail{title,date_range,
 days,travelers,total,per_person,weather_summary,budget_reliability_note,
-usage——UI 摘要卡数据源，无值字段省略；usage 为本次规划 LLM 总消耗
-{prompt_tokens,completion_tokens,total_tokens}，fake 路径全 0}} /
+generation_mode（仅深度：tripData.generationMode=="deep" 时为 "deep"，前端挂
+「深度思考」徽章；普通模式省略）,usage——UI 摘要卡数据源，无值字段省略；usage
+为本次规划 LLM 总消耗{prompt_tokens,completion_tokens,total_tokens}，fake 路径全 0}} /
 error {message,usage（同上，失败也透出已烧 token 量；queue 超时分支除外——
 worker 仍在跑，并发读累计值不安全）}。
 
@@ -83,6 +87,7 @@ from trip_agent import chat as chat_mod
 from trip_agent import pipeline
 from trip_agent import review as review_mod
 from trip_agent.cancel import CancelToken, PipelineCancelled
+from trip_agent.enhancements import Enhancements, deep_preset
 from trip_agent.kb import KB, LAYER_CURATED, LAYER_FACT
 from trip_agent.llm import LLMError, LLMParseError
 from trip_agent.recommend import recommend_destinations
@@ -206,6 +211,9 @@ class PlanBody(BaseModel):
 
     session_id: str
     destination_choice: str | None = None
+    # 深度模式（Task 9）：仅精确 "deep" 触发 deep_preset()；其它值（"DEEP"/空串/null）
+    # 一律回退普通模式，非字符串由 pydantic 拒收 422——非法值不得 500。
+    depth: str | None = None
 
 
 class SummaryBody(BaseModel):
@@ -310,6 +318,19 @@ def _accepts_history(fn) -> bool:
         return False
 
 
+def _accepts_param(fn, name: str) -> bool:
+    """fn 是否接受名为 name 的关键字参数（通用探测；深度模式 Task 9 首用于 enhancements）。
+
+    与 _accepts_cancel/_accepts_review/_accepts_history 同款兼容：既有测试以 6 参签名
+    替身 monkeypatch run_pipeline，仅在真实接受时传参，避免 TypeError 把替身打成
+    error 事件。
+    """
+    try:
+        return name in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def _llm_failure_detail(exc: Exception) -> str:
     """模型调用失败的对外文案：额度/限流（429）单独给可读提示，其余透传原始信息。"""
     text = str(exc)
@@ -395,6 +416,10 @@ def _result_detail(td: dict) -> dict:
         detail["weather_summary"] = weather["summary"]
     if td.get("budget_reliability_note"):
         detail["budget_reliability_note"] = td["budget_reliability_note"]
+    # 深度模式标识（深度模式 Task 9）：E7 declare_mode 在 tripData 写 generationMode="deep"，
+    # 前端 ResultCard/ReviewCard 据此挂「深度思考」徽章；普通模式不写该键。
+    if td.get("generationMode") == "deep":
+        detail["generation_mode"] = "deep"
     return detail
 
 
@@ -525,9 +550,13 @@ def create_app(db_path: Path, runs_dir: Path,
     application.state.db_path = db_path
     application.state.runs_dir = runs_dir
     application.state.kb_path = kb_path
-    # 取消令牌观测点（Task 2）：每规划任务 sid → CancelToken，供测试断言断开后
-    # 后台线程确实被取消；覆盖写入即可，不影响任何路由的对外行为。
+    # 取消令牌观测点（Task 2）：每规划任务 sid → CancelToken。2026-12-25 起断开不再
+    # 取消（R1 保活），测试据此断言断开后 token 仍未置位；覆盖写入即可，不影响对外行为。
     application.state.active_tokens: dict[str, CancelToken] = {}
+    # 深度规划标志（深度模式 Task 9）：sid → "deep"。抢锁成功且为深度请求时写入，
+    # worker finally（放锁同处）pop；GET /api/sessions/{sid} 透出 planning_depth，
+    # 前端刷新时据此还原「深度思考中」占位（普通规划 / 未在跑为 None）。
+    application.state.plan_depth: dict[str, str] = {}
 
     # ---- 口令登录防护中间件（2026-12-25 部署上线）----
     # TRIP_AGENT_PASSPHRASE 未设置 → 防护关闭（本地开发零影响）；设置后：
@@ -586,7 +615,8 @@ def create_app(db_path: Path, runs_dir: Path,
         path = f"/t/{body.dir}/plan.html?e={exp}&s={_share_sign(body.dir, exp)}"
         return {"ok": True, "path": path, "expires_at": exp}
 
-    def _plan_events(sid: str, state: RequirementState, history: list[dict] | None = None):
+    def _plan_events(sid: str, state: RequirementState, history: list[dict] | None = None,
+                     enhancements: Enhancements | None = None):
         """规划 SSE 生成器：后台线程跑 run_pipeline，queue.Queue 桥接事件。
 
         chat 自动规划与 /api/plan 共用。worker 内 to_request/依赖构造/run_pipeline
@@ -595,6 +625,12 @@ def create_app(db_path: Path, runs_dir: Path,
         worker 已收尾，写入可见）读一次 llm.total_usage 附到事件——本次规划的 LLM
         总消耗。history（可选，2026-12-24 修）：最近对话（含摘要与用户修正），透传
         给 run_pipeline 供 N4 编排吸收行程级修正。
+
+        enhancements（可选，深度模式 Task 9）：非空即深度请求——抢锁成功后记
+        plan_depth[sid]="deep"（会话视图 planning_depth 透出，worker 收尾 pop），
+        worker 内按 _accepts_param 探测后以 enhancements= 传给 run_pipeline；None 时
+        kwargs 不含该键，与引入前逐字一致。断连保活（R1，见生成器 finally 注释）对
+        两种模式同路径生效。
 
         同会话互斥（Task 3）：入口先抢 sid 级规划锁；抢不到说明该会话已有规划在跑
         → 返回只 yield 一条 error 事件的生成器（HTTP 仍 200，不启动 worker、不建
@@ -630,6 +666,8 @@ def create_app(db_path: Path, runs_dir: Path,
                     kwargs["review"] = True   # 评审闭环：先出评审页，正式页延后到定版
                 if history and _accepts_history(pipeline.run_pipeline):
                     kwargs["history"] = history  # 最近对话：N4 吸收行程级修正
+                if enhancements is not None and _accepts_param(pipeline.run_pipeline, "enhancements"):
+                    kwargs["enhancements"] = enhancements  # 深度模式：五项增强全开
                 result = pipeline.run_pipeline(**kwargs)
                 # plan_dir 在 worker 侧落库（2026-12-25 修"孤儿评审页"）：原先只在
                 # 生成器消费到 result 时落库——规划是长流（约 1 分钟），期间页面
@@ -652,17 +690,24 @@ def create_app(db_path: Path, runs_dir: Path,
                 # 的请求全部被 BUSY 拒绝（2026-12-25 实测用户连点 5 次）。worker 是
                 # 共享目录的唯一写者，它收尾（完成/异常/取消）即放锁；生成器侧只在
                 # "抢锁成功但装配失败"路径兜底（见下方 except BaseException）。
+                # 深度标志须先于放锁 pop（深度模式 Task 9）：放锁后同会话的新一轮
+                # 深度规划可立即写入 plan_depth[sid]，先放锁再 pop 会误删新持有者的条目。
+                application.state.plan_depth.pop(sid, None)
                 _release_plan_lock(sid)
 
         try:
+            if enhancements is not None:      # 深度请求：标志随锁写入（会话视图透出）
+                application.state.plan_depth[sid] = "deep"
             q: queue.Queue = queue.Queue()
             workdir = runs_dir / f"plan-{sid[:8]}"
             executor = ThreadPoolExecutor(max_workers=PLAN_WORKERS)
             llm = chat_mod._default_llm()
             token = CancelToken()
-            application.state.active_tokens[sid] = token  # 观测点：断开后可断言已取消
+            application.state.active_tokens[sid] = token  # 观测点：R1 保活下断开后 token 仍不应置位
             executor.submit(_worker)
         except BaseException:
+            # 装配失败：worker 未启动，深度标志与锁一并回滚（否则 planning_depth 残留）
+            application.state.plan_depth.pop(sid, None)
             _release_plan_lock(sid)
             raise
 
@@ -682,7 +727,7 @@ def create_app(db_path: Path, runs_dir: Path,
                         # worker 事件之间流可沉默数分钟（LLM 编排期），客户端断开
                         # 无法被感知——生成器挂在 yield 处、finally 被 GC 拖延，锁与
                         # 取消令牌双双失守。空闲期每 15s 发一帧注释，断开在下次 send
-                        # 即时暴露（OSError → 流收尾 → token.cancel）。注释帧无
+                        # 即时暴露（OSError → 流收尾（不取消，见 finally 注释））。注释帧无
                         # "event: " 行，前端 handleBlock 对其返回 null 天然丢弃。
                         yield ": ping\n\n"
                         continue
@@ -724,6 +769,8 @@ def create_app(db_path: Path, runs_dir: Path,
                 # 用户刷新/重进会话经 /api/sessions/{sid} 拿 review_url 恢复。
                 # 代价：用户中途放弃时后台仍会跑完（少量 LLM 费用）；同会话
                 # 规划期间重试被 plan lock 拦截（PLAN_BUSY_MESSAGE）。
+                # 深度请求同路径继承（2026-12-27 对账）：depth=deep 与普通模式共用本生成器
+                # 与 worker，断开后同样跑完落库、planning_depth 随 worker 收尾 pop。
                 executor.shutdown(wait=False)
                 # 回收观测点（Task 2 审查 P3-2）：长跑服务里 sid→token 会无界增长，
                 # 流结束（完成/异常/取消/断开四路径）即移除。
@@ -851,7 +898,10 @@ def create_app(db_path: Path, runs_dir: Path,
         # 最近对话必须传给规划（2026-12-24 修）：行程级修正（换景点等）只活在
         # 对话里，不传则正式行程/评审页不会体现摘要里的修正。
         history = store.recent_messages(body.session_id, HISTORY_LIMIT)
-        return StreamingResponse(_plan_events(body.session_id, state, history),
+        # 深度模式（Task 9）：仅精确 "deep" 触发；其它值（"DEEP"/空串/null）一律普通
+        # 模式，非字符串由 pydantic 拒收 422——非法值不得 500。
+        enhancements = deep_preset() if body.depth == "deep" else None
+        return StreamingResponse(_plan_events(body.session_id, state, history, enhancements),
                                  media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
 
@@ -1065,6 +1115,10 @@ def create_app(db_path: Path, runs_dir: Path,
         流里，刷新后整块丢失。需求状态本身一直落库（requirement_state 表，api_chat 每轮
         save_state），故按 state 补给，与实时 state 事件同形状；missing 由 missing_core()
         现算，要素齐则为空数组（前端据此重建开工按钮）。
+
+        2026-12-27 再补 planning_depth（深度模式 Task 9）：与 planning 同源随锁走，
+        深度规划进行中为 "deep"，否则 None——刷新后前端据 planning + planning_depth
+        还原「深度思考中」或普通「规划进行中」占位并轮询。
         """
         store = SessionStore(db_path)
         row = _require_session(store, session_id)
@@ -1081,6 +1135,9 @@ def create_app(db_path: Path, runs_dir: Path,
         # 后要素齐 + 无 plan_dir 就还原出 CTA，点击必然撞 BUSY 锁（实测截图）。
         _lock = _PLAN_LOCKS.get(_plan_lock_key(session_id))
         view["planning"] = bool(_lock is not None and _lock.locked())
+        # 深度口径（深度模式 Task 9）：规划进行中为 "deep"（前端据此还原「深度思考中」
+        # 文案而非普通占位）；普通规划 / 未在跑为 None。随 worker 生命周期写入与 pop，不落库。
+        view["planning_depth"] = application.state.plan_depth.get(session_id)
         state = store.get_state(session_id)
         view["requirement"] = asdict(state)
         view["missing"] = state.missing_core()
