@@ -96,6 +96,52 @@ def test_xhs_fallback(monkeypatch):
     monkeypatch.setattr(m, "_run_cli", lambda *a, **k: None)
     assert XhsClient().search_notes("北京") is None
 
+# ---------- 深度模式 Task 6：E3 笔记详情（feed_ref 取引用 / fetch_detail 抓全文） ----------
+
+def test_feed_ref_extracts_id_and_token():
+    from trip_agent.tools.xhs import feed_ref
+    assert feed_ref({"id": "n1", "xsec_token": "t1"}) == ("n1", "t1")
+    assert feed_ref({"noteId": "n2"}) == ("n2", None)
+    assert feed_ref({"title": "无 id"}) is None
+
+def test_feed_ref_alias_keys_and_order():
+    """别名 note_id / feedId、xsecToken 同样识别；多个 id 键并存按 FEED_ID_KEYS 顺序取首个；
+    空 token 视为无；非 dict 输入 → None。"""
+    from trip_agent.tools.xhs import FEED_ID_KEYS, feed_ref
+    assert feed_ref({"note_id": "n3", "xsecToken": "t3"}) == ("n3", "t3")
+    assert feed_ref({"feedId": "n4", "xsec_token": ""}) == ("n4", None)
+    assert feed_ref({"noteId": "n5", "id": "n6"}) == ("n6", None)      # id 在 FEED_ID_KEYS 中先于 noteId
+    assert FEED_ID_KEYS[0] == "id"
+    assert feed_ref("not-a-note") is None
+
+def test_xhs_fetch_detail(monkeypatch):
+    from trip_agent.tools import xhs as m
+    seen = {}
+    def fake_cli(args, *a, **k):
+        seen["args"] = args; return '{"data": {"title": "全文", "desc": "正文"}}'
+    monkeypatch.setattr(m, "_run_cli", fake_cli)
+    assert XhsClient().fetch_detail("n1", "t1") == {"title": "全文", "desc": "正文"}
+    assert "xiaohongshu.get_feed_detail" in seen["args"] and "feed_id=n1" in seen["args"] and "xsec_token=t1" in seen["args"]
+
+def test_xhs_fetch_detail_shapes(monkeypatch):
+    """无 xsec_token → 不传该参数；顶层 dict 原样返回；data 容器嵌套取内层 dict。"""
+    from trip_agent.tools import xhs as m
+    seen = {}
+    def fake_cli(args, *a, **k):
+        seen["args"] = args; return '{"title": "全文", "desc": "正文"}'
+    monkeypatch.setattr(m, "_run_cli", fake_cli)
+    assert XhsClient().fetch_detail("n1") == {"title": "全文", "desc": "正文"}
+    assert "feed_id=n1" in seen["args"] and not any(a.startswith("xsec_token=") for a in seen["args"])
+    monkeypatch.setattr(m, "_run_cli", lambda *a, **k: '{"code": 0, "data": {"note": {"title": "嵌套"}}}')
+    assert XhsClient().fetch_detail("n1", "t1") == {"note": {"title": "嵌套"}}
+
+def test_xhs_fetch_detail_failure_returns_none(monkeypatch):
+    # _run_cli → None / "not-json" / "[]" / "{}" / {"data": {}} → None
+    from trip_agent.tools import xhs as m
+    for raw in (None, "not-json", "[]", "{}", '{"data": {}}'):
+        monkeypatch.setattr(m, "_run_cli", lambda *a, **k: raw)
+        assert XhsClient().fetch_detail("n1", "t1") is None, raw
+
 def test_weather_day_mapping(monkeypatch):
     # j1 每天 → {condition, high, low}；condition 取 hourly 中间条目
     from trip_agent.tools import weather as m

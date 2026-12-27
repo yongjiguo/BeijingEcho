@@ -2,9 +2,10 @@
 
 流程：events("n3", "开始采集") → poi 事实逐 key 查 KB（命中未过期→直接用；
 过期/miss→search_poi→put_fact 回写）→ 并行（ThreadPoolExecutor, 4 workers）
-调 flights/hotels/weather/xhs（深度模式 food=True 时加美食一路）→ 各维度按
-可靠度策略标注 → 原始返回写 workdir/sources/{flights,hotels,pois,xhs,weather}.json
-（food=True 时另写 food.json）→ events("n3", "采集完成")。
+调 flights/hotels/weather/xhs（深度模式 food=True 时加美食一路；xhs_detail=True 时
+在 xhs 搜索结束后对 top 2 笔记抓全文）→ 各维度按可靠度策略标注 → 原始返回写
+workdir/sources/{flights,hotels,pois,xhs,weather}.json（food=True 时另写 food.json，
+xhs_detail=True 时另写 xhs_details.json）→ events("n3", "采集完成")。
 
 可靠度（reliability 每维度取值限于 实查 / 实查(缓存) / 参考 / 估算 / 本地游）：
 - poi_facts：KB 命中未过期 → 实查(缓存)；miss/过期后 search_poi 成功 → 实查；失败 → 参考
@@ -14,6 +15,8 @@
 - xhs_notes：非 None → 参考；None → 估算
 - food（深度模式 E2，仅 enhancements.food=True 时存在）：flyai 美食类目有结果 → 实查；
   否则小红书「目的地 美食 人均[ 亲子| 老人]」兜底，沿用 xhs 口径（参考 / 估算）
+- xhs_detail（深度模式 E3，仅 enhancements.xhs_detail=True 时存在）：对 xhs_notes 的
+  top 2 笔记抓详情，有详情 → 参考；否则 → 估算（与 xhs_notes 口径一致）
 
 工具方法经 `_resolve` 解析：顶层直挂方法（测试 FakeTools 风格）优先，
 其次子客户端属性（`Tools` dataclass 真实结构 tools.flyai.search_hotels 等）。
@@ -32,6 +35,7 @@ from .kb import KB, LAYER_CURATED, LAYER_FACT
 from .models import TripRequest
 from .timing import timed
 from .tools import Tools
+from .tools.xhs import feed_ref
 
 EVENT_NODE = "n3"
 FACT_TTL_DAYS = 30
@@ -42,6 +46,8 @@ POI_CATEGORY = "人文古迹"
 FOOD_CATEGORY = "美食"
 XHS_LIMIT = 5
 XHS_FOOD_LIMIT = 3
+# E3 笔记详情：对搜索到的 top 2 高赞笔记抓全文（深度模式）
+XHS_DETAIL_LIMIT = 2
 MAX_WORKERS = 4
 # 本地游（origin 为空或同城）：无跨城交通，机票维度跳过并标注此值
 LOCAL_TRAVEL = "本地游"
@@ -56,6 +62,9 @@ class ResearchBundle:
 
     food（深度模式 E2）：笔记形状 [{"title": 名称, "content": json 串}]，供 distill
     `_meal_candidates` 线索字过滤直接消费；普通模式恒为空，且 reliability 无 "food" 键。
+
+    xhs_details（深度模式 E3）：xhs_notes 的 top 2 笔记全文（get_feed_detail 原样 dict，
+    单篇失败跳过），供编排附录消费；普通模式恒为空，且 reliability 无 "xhs_detail" 键。
     """
 
     flights: list[dict]
@@ -66,6 +75,7 @@ class ResearchBundle:
     weather: list[dict]
     reliability: dict[str, str]
     food: list[dict] = field(default_factory=list)
+    xhs_details: list[dict] = field(default_factory=list)
 
 
 def _resolve(tools: object, name: str, *clients: str) -> Callable | None:
@@ -207,6 +217,31 @@ def _collect_food(req: TripRequest, tools: object, xhs_fn: Callable | None) -> t
     return _run_xhs(xhs_fn, f"{dest} 美食 人均{tag}", XHS_FOOD_LIMIT)
 
 
+def _fetch_xhs_details(tools: object, notes: list[dict],
+                       limit: int = XHS_DETAIL_LIMIT) -> list[dict]:
+    """笔记详情（深度模式 E3）：对搜索到的 top-N 笔记逐条抓全文（get_feed_detail）。
+
+    依赖 xhs 搜索结果（笔记 id / xsec_token 引用），调用方须等 collect.xhs 结束后再跑。
+    没有可用工具 / notes 为空 → []；单篇取不到引用、工具抛异常或返回非 dict → 跳过该篇。
+    普通模式不调本函数（零行为变化）。
+    """
+    fn = _resolve(tools, "fetch_detail", "xhs")
+    if fn is None or not notes:
+        return []
+    out: list[dict] = []
+    for note in notes[:limit]:
+        ref = feed_ref(note)
+        if ref is None:
+            continue
+        try:
+            detail = fn(*ref)
+        except Exception:
+            continue
+        if isinstance(detail, dict):
+            out.append(detail)
+    return out
+
+
 def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             events: EventFn,
             enhancements: Enhancements | None = None) -> ResearchBundle:
@@ -215,11 +250,14 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
     food=True（E2，Task 5）：并行池加美食一路（collect.food 打点），结果落 sources/food.json、
     reliability 加 "food" 键（置于 xhs_notes 之后）；为假时 food=[]、不落盘、不加键。
-    xhs_detail 仍由后续任务实现，接受并忽略。
+    xhs_detail=True（E3，Task 6）：等 collect.xhs 等各路并行结束后，在同一池内对
+    xhs_notes 的 top 2 笔记抓全文（collect.xhs_detail 打点，串行小步 +3-8s），结果落
+    sources/xhs_details.json、reliability 加 "xhs_detail" 键（置于 food 之后）；为假时
+    xhs_details=[]、不落盘、不加键、不调 fetch_detail。
 
-    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights（及 food）各路在池任务内
-    计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用 events）；
-    本地游不发 collect.flights。既有 n3 事件零变化。
+    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights（及 food、xhs_detail）各路
+    在池任务内计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用
+    events）；本地游不发 collect.flights。既有 n3 事件零变化。
     """
     enhancements = enhancements or normal_preset()
     events(EVENT_NODE, "开始采集")
@@ -246,6 +284,7 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             return fn(*args)
 
     food: list[dict] = []  # E2：普通模式恒空；food=True 时由池任务回填
+    xhs_details: list[dict] = []  # E3：普通模式恒空；xhs_detail=True 时由池任务回填
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         fut_hotels = pool.submit(_timed_task, "collect.hotels", _flyai_or_search, fly_hotels,
                                  (req.destination, req.start_date, check_out),
@@ -271,6 +310,9 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             flights, rel_flights = fut_flights.result()
         if enhancements.food:
             food, rel_food = fut_food.result()
+        if enhancements.xhs_detail:  # E3：依赖 xhs_notes，须等 collect.xhs 结束后再提交（同池串行小步）
+            xhs_details = pool.submit(_timed_task, "collect.xhs_detail",
+                                      _fetch_xhs_details, tools, xhs_notes).result()
 
     dumps = [("flights", flights), ("hotels", hotels), ("pois", pois),
              ("xhs", xhs_notes), ("weather", weather)]
@@ -284,6 +326,9 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     if enhancements.food:
         dumps.append(("food", food))
         reliability["food"] = rel_food
+    if enhancements.xhs_detail:
+        dumps.append(("xhs_details", xhs_details))
+        reliability["xhs_detail"] = "参考" if xhs_details else "估算"
     for name, payload in dumps:
         _dump(sources_dir / f"{name}.json", payload)
 
@@ -297,4 +342,5 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         weather=weather,
         reliability=reliability,
         food=food,
+        xhs_details=xhs_details,
     )

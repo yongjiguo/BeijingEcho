@@ -295,3 +295,107 @@ def test_collect_food_tool_raises_degrades(tmp_path):
     assert b.food == [] and b.reliability["food"] == "估算"
     assert b.reliability["hotels"] == "实查" and b.reliability["weather"] == "实查"
     assert json.loads((tmp_path / "sources" / "food.json").read_text(encoding="utf-8")) == []
+
+
+# ---- 深度模式 Task 6：E3 小红书高赞详情（xhs_detail=True 时对 top 2 笔记抓全文，失败降级） ----
+
+class DetailTools(FoodTools):  # 顶层直挂假件：search_notes 回 3 条，fetch_detail 记录引用并回全文
+    def __init__(self):
+        super().__init__()
+        self.fetched = []
+
+    def search_notes(self, keyword, limit=5):
+        self.keywords.append(keyword)
+        return [{"id": "n1", "xsec_token": "t1", "title": "a"},
+                {"id": "n2", "title": "b"},
+                {"id": "n3", "title": "c"}]
+
+    def fetch_detail(self, feed_id, xsec_token=None):
+        self.fetched.append((feed_id, xsec_token))
+        return {"id": feed_id, "desc": "全文" + feed_id}
+
+
+def test_collect_xhs_details_when_enabled(tmp_path):
+    """xhs_detail=True：只对搜索到的 top 2 笔记抓全文（n3 不抓），引用 (feed_id, xsec_token)
+    透传、无 token 传 None；reliability["xhs_detail"] == "参考"，键置于 xhs_notes 之后；
+    落 sources/xhs_details.json；池内计时 stage=collect.xhs_detail。"""
+    t = DetailTools()
+    events = []
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path,
+                lambda n, m: events.append((n, m)), enhancements=Enhancements(xhs_detail=True))
+    assert [d["id"] for d in b.xhs_details] == ["n1", "n2"]      # 只取 top 2
+    assert t.fetched == [("n1", "t1"), ("n2", None)]              # 引用透传
+    assert b.reliability["xhs_detail"] == "参考"
+    assert list(b.reliability) == ["flights", "hotels", "poi_facts", "weather", "xhs_notes", "xhs_detail"]
+    assert json.loads((tmp_path / "sources" / "xhs_details.json").read_text(encoding="utf-8")) == b.xhs_details
+    assert "collect.xhs_detail" in _timing_stages(events)
+    assert t.keywords == ["北京 旅游 攻略"]                          # 攻略一路只查一次，详情复用其结果
+
+
+def test_collect_xhs_details_disabled_unchanged(tmp_path):
+    """普通模式（xhs_detail 缺省 False）零变化：fetch_detail 未被调用、xhs_details == []、
+    reliability 无 "xhs_detail" 键且五键顺序不变、不写 xhs_details.json、无 collect.xhs_detail 打点。"""
+    t = DetailTools()
+    events = []
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path,
+                lambda n, m: events.append((n, m)))
+    assert b.xhs_details == [] and "xhs_detail" not in b.reliability and t.fetched == []
+    assert list(b.reliability) == ["flights", "hotels", "poi_facts", "weather", "xhs_notes"]
+    assert not (tmp_path / "sources" / "xhs_details.json").exists()
+    assert "collect.xhs_detail" not in _timing_stages(events)
+
+
+def test_collect_xhs_details_fetch_raises_skips(tmp_path):
+    """fetch_detail 对 n1 抛 RuntimeError、n2 正常 → 只收 n2 且不抛；有详情仍标"参考"。"""
+    class _RaisesDetail(DetailTools):
+        def fetch_detail(self, feed_id, xsec_token=None):
+            if feed_id == "n1":
+                raise RuntimeError("mcporter exit=1")
+            return super().fetch_detail(feed_id, xsec_token)
+    t = _RaisesDetail()
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(xhs_detail=True))
+    assert b.xhs_details == [{"id": "n2", "desc": "全文n2"}]
+    assert b.reliability["xhs_detail"] == "参考" and b.reliability["xhs_notes"] == "参考"
+    assert b.reliability["hotels"] == "实查" and b.reliability["weather"] == "实查"
+
+
+def test_collect_xhs_details_estimate_when_nothing(tmp_path):
+    """全部抓取失败 / 搜索无结果 / 没有 fetch_detail → xhs_details == []、
+    reliability["xhs_detail"] == "估算"（与 xhs_notes 口径一致），xhs_details.json 落 []。"""
+    class _AllRaise(DetailTools):
+        def fetch_detail(self, feed_id, xsec_token=None):
+            raise RuntimeError("mcporter timeout")
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), _AllRaise(), tmp_path, lambda n, m: None,
+                enhancements=Enhancements(xhs_detail=True))
+    assert b.xhs_details == [] and b.reliability["xhs_detail"] == "估算"
+
+    class _NoNotes(DetailTools):
+        def search_notes(self, keyword, limit=5): return None       # 搜索失败 → 无笔记可抓
+    t = _NoNotes()
+    b2 = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                 enhancements=Enhancements(xhs_detail=True))
+    assert b2.xhs_notes == [] and t.fetched == []                    # 搜索无结果 → 不调 fetch_detail
+    assert b2.reliability["xhs_detail"] == "估算" and b2.reliability["xhs_notes"] == "估算"
+    assert json.loads((tmp_path / "sources" / "xhs_details.json").read_text(encoding="utf-8")) == []
+
+    class _NoFetchDetail(DetailTools):
+        fetch_detail = None                                          # 连 fetch_detail 都没有 → fn 为 None
+    t3 = _NoFetchDetail()
+    b3 = collect(REQ, KB(tmp_path / "kb.sqlite"), t3, tmp_path, lambda n, m: None,
+                 enhancements=Enhancements(xhs_detail=True))
+    assert b3.xhs_notes and b3.xhs_details == [] and b3.reliability["xhs_detail"] == "估算"
+
+
+def test_collect_xhs_details_cross_city_and_after_food(tmp_path):
+    """跨城（非本地游）+ food/xhs_detail 同开：机票路照常，reliability 键顺序
+    xhs_notes → food → xhs_detail，sources/food.json 与 xhs_details.json 均落盘。"""
+    t = DetailTools()
+    req = TripRequest("成都", "北京", "2026-12-19", 3, 2, 0, 0, None, [])
+    b = collect(req, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(food=True, xhs_detail=True))
+    assert b.reliability["flights"] == "估算" and b.reliability["food"] == "实查"
+    assert list(b.reliability) == ["flights", "hotels", "poi_facts", "weather", "xhs_notes", "food", "xhs_detail"]
+    assert [d["id"] for d in b.xhs_details] == ["n1", "n2"]
+    assert (tmp_path / "sources" / "food.json").exists()
+    assert (tmp_path / "sources" / "xhs_details.json").exists()
