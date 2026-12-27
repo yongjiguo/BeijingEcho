@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
+from .enhancements import Enhancements, normal_preset
 from .kb import KB, LAYER_CURATED, LAYER_FACT
 from .models import TripRequest
 from .tools import Tools
@@ -172,8 +173,14 @@ def _run_xhs(fn: Callable | None, keyword: str) -> tuple[list[dict], str]:
 
 
 def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
-            events: EventFn) -> ResearchBundle:
-    """N3 采集编排：KB 前置 → 并行采集 → 降级标注 → sources 存档。"""
+            events: EventFn,
+            enhancements: Enhancements | None = None) -> ResearchBundle:
+    """N3 采集编排：KB 前置 → 并行采集 → 降级标注 → sources 存档。
+
+    enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
+    本任务只接受并忽略（food / xhs_detail 两路采集由后续任务实现），行为与引入前一致。
+    """
+    enhancements = enhancements or normal_preset()
     events(EVENT_NODE, "开始采集")
     sources_dir = Path(workdir) / "sources"
     sources_dir.mkdir(parents=True, exist_ok=True)

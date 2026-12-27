@@ -41,6 +41,7 @@ from dataclasses import asdict
 
 from .assets.generate import normalize
 from .distill import DigestCard, render_digest_text
+from .enhancements import Enhancements, normal_preset
 from .llm import LLM, LLMParseError
 from .models import TripRequest
 from .validate import Issue, validate_trip
@@ -517,14 +518,18 @@ def _reconcile_party(data: dict, req: TripRequest) -> None:
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     max_retries: int = 2, *,
                     insights: list[dict] | None = None,
-                    history: list[dict] | None = None) -> dict:
+                    history: list[dict] | None = None,
+                    enhancements: Enhancements | None = None) -> dict:
     """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。
 
     insights（可选）：KB.rules_for 合并的偏好规则（全局在前），非空时注入 user prompt；
     缺省 None 时 prompt 与旧版完全一致（既有调用方零改动）。
     history（可选，2026-12-24 修）：最近对话——行程级修正（换景点等）只活在对话里，
     注入后 N4 才能编排出与摘要/修正一致的行程；缺省 None 时 prompt 不含对话块。
+    enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
+    本任务只接受并忽略（appendix 注入 / link_check 由后续任务实现），prompt 与引入前一致。
     """
+    enhancements = enhancements or normal_preset()
     base_prompt = _base_user_prompt(req, digest, insights, history)
     max_attempts = 1 + max_retries
     issues: list[Issue] = []

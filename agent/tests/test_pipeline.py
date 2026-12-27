@@ -292,3 +292,57 @@ def test_pipeline_cancel_none_unchanged(tmp_path):
     assert result.html_path.exists() and result.md_path.exists()
     assert (tmp_path / "tripData.json").exists()
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+# ---- 深度模式 Task 2：Enhancements 配置对象与管线贯穿（纯贯穿、零行为变化） ----
+
+def test_enhancements_presets():
+    from trip_agent.enhancements import Enhancements, normal_preset, deep_preset
+    assert normal_preset() == Enhancements(False, False, False, False, False)
+    assert deep_preset() == Enhancements(True, True, True, True, True)
+
+
+def test_pipeline_accepts_enhancements_without_behavior_change(tmp_path, monkeypatch):
+    # 复用本文件 FT 假件与 FL(LLM)+_chat=fixture 的模式
+    from trip_agent.pipeline import deep_preset  # pipeline 模块再导出
+    class FL(LLM):
+        pass
+    llm = FL(api_key="test")
+    monkeypatch.setattr(llm, "_chat",
+        lambda s, u, m: FIXTURE.read_text(encoding="utf-8"))
+    events = []
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: events.append((n, m)), enhancements=deep_preset())
+    assert result.verify.passed
+    assert "generationMode" not in result.trip_data      # 仅贯穿：增强项尚未实现
+
+
+def _run_recording(out_dir: pathlib.Path, **kw):
+    """跑一遍管线，返回 (PipelineResult, 每次 LLM 调用的 (system, user) 入参)。"""
+    seen: list = []
+    llm = LLM(api_key="test")
+    _counting_llm(llm)                      # 第 1 次编排回中文 fixture，其后回英文样稿
+    inner = llm._chat
+
+    def _chat(s, u, m):
+        seen.append((s, u))
+        return inner(s, u, m)
+
+    llm._chat = _chat
+    result = run_pipeline(REQ, KB(out_dir / "kb.sqlite"), FT(), llm, out_dir,
+                          lambda n, m: None, **kw)
+    return result, seen
+
+
+def test_pipeline_deep_preset_identical_to_default(tmp_path):
+    """零行为变化硬标准：deep_preset（全开）与缺省（全关）的 LLM 入参（prompt）、
+    sources 采集落盘、tripData 逐字一致——本任务纯贯穿，增强项尚未实现。"""
+    from trip_agent.pipeline import deep_preset
+    base, base_seen = _run_recording(tmp_path / "base")
+    deep, deep_seen = _run_recording(tmp_path / "deep", enhancements=deep_preset())
+    assert base_seen and deep_seen == base_seen              # prompt 逐字一致
+    assert deep.trip_data == base.trip_data                  # tripData 键集合与取值一致
+    for name in ("flights", "hotels", "pois", "xhs", "weather"):
+        src = pathlib.Path("sources") / f"{name}.json"
+        assert (tmp_path / "deep" / src).read_text(encoding="utf-8") == \
+               (tmp_path / "base" / src).read_text(encoding="utf-8")  # 采集落盘一致

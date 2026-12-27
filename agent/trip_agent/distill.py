@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .collect import ResearchBundle
+from .enhancements import Enhancements, normal_preset
 from .models import TripRequest
 
 DEFAULT_TOKEN_BUDGET = 15000
@@ -210,8 +211,14 @@ def _demote(n_hotel: int, n_flight: int, n_xhs: int) -> tuple[int, int, int]:
 
 
 def distill(bundle: ResearchBundle, req: TripRequest,
-            token_budget: int = DEFAULT_TOKEN_BUDGET) -> DigestCard:
-    """ResearchBundle → DigestCard 精选卡（超 token 预算按序降档）。"""
+            token_budget: int = DEFAULT_TOKEN_BUDGET,
+            enhancements: Enhancements | None = None) -> DigestCard:
+    """ResearchBundle → DigestCard 精选卡（超 token 预算按序降档）。
+
+    enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
+    本任务只接受并忽略（appendix 由后续任务实现），行为与引入前一致。
+    """
+    enhancements = enhancements or normal_preset()
     hotels = _hotel_cards(bundle.hotels)
     flights = _flight_options(bundle.flights)
     poi_cards = _poi_cards(bundle)

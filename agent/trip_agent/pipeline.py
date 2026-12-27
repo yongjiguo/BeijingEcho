@@ -26,6 +26,7 @@ from typing import Callable
 from .cancel import CancelToken, PipelineCancelled
 from .collect import collect
 from .distill import DigestCard, distill
+from .enhancements import Enhancements, deep_preset, normal_preset  # 再导出：调用方可从 pipeline 导入
 from .kb import KB
 from .llm import LLM, LLMError, LLMParseError
 from .models import TripRequest
@@ -77,7 +78,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
                  workdir: Path, events: EventFn,
                  cancel: CancelToken | None = None,
                  review: bool = False,
-                 history: list[dict] | None = None) -> PipelineResult:
+                 history: list[dict] | None = None,
+                 enhancements: Enhancements | None = None) -> PipelineResult:
     """N3→N4→N5 全管线：采集 → 精选 → 编排 → 渲染 → 验收。
 
     cancel（可选，Task 2）：传入 CancelToken 时在若干检查点协作式取消——已取消
@@ -90,22 +92,28 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
 
     history（可选，2026-12-24 修）：最近对话（含摘要与用户修正）——行程级修正
     只活在对话里，透传给 N4 编排，正式行程才能与最新摘要/修正一致。
+
+    enhancements（可选，深度模式 Task 2）：增强项开关，原样透传给 collect /
+    distill / build_itinerary；缺省 None → normal_preset()（全关），行为与引入前
+    逐字一致。
     """
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
+    enhancements = enhancements or normal_preset()
 
     if cancel is not None:                       # ① 进入 collect 前
         cancel.raise_if_cancelled()
 
-    bundle = collect(req, kb, tools, workdir, events)  # n3 事件由 collect 发
+    bundle = collect(req, kb, tools, workdir, events,  # n3 事件由 collect 发
+                     enhancements=enhancements)
 
     events("n4", "精选与编排开始")
     if cancel is not None:                       # ② collect 之后（N4 LLM 编排前）
         cancel.raise_if_cancelled()
-    digest = distill(bundle, req)
+    digest = distill(bundle, req, enhancements=enhancements)
     insights = kb.rules_for(req.destination)  # 偏好规则：全局 + 目的地（M2b-1）
     trip_data = build_itinerary(req, digest, llm, insights=insights,
-                                history=history)
+                                history=history, enhancements=enhancements)
     issues = validate_trip(trip_data)  # 防御终检：build_itinerary 返回前已验证，理论为空
     if issues:
         raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")
