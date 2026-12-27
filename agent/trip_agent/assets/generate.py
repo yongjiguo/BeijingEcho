@@ -77,6 +77,15 @@ UI = {
         "SHARE": "分享",
         "SHARE_TIP": "已复制页面链接，可粘贴发送给需要的人",
         "SHARE_TITLE": "复制页面链接",
+        # 深度模式 E7（2026-12-27）：hero 深度徽章 + 可靠度声明区。REL_DIM/REL_LEVEL
+        # 仅 JS 读（字典不进 {{UI_*}} 占位符）；REL_LEVEL 的键是 collect 的中文等级值
+        # （英文版由代码回填原值，不翻译），值为页面语言的展示标签
+        "SEC_RELIABILITY": "数据可靠度",
+        "DEEP_BADGE": "深度思考",
+        "REL_DIM": {"flights": "大交通", "hotels": "住宿", "poi_facts": "景点",
+                    "weather": "天气", "xhs_notes": "小红书攻略", "food": "美食", "xhs_detail": "笔记详情"},
+        "REL_LEVEL": {"实查": "实时查询", "实查(缓存)": "知识库缓存", "参考": "网络参考",
+                      "估算": "估算", "本地游": "本地出行"},
     },
     "en": {
         "LANG": "en",
@@ -127,6 +136,13 @@ UI = {
         "SHARE": "Share",
         "SHARE_TIP": "Link copied — paste and send it to whoever needs it.",
         "SHARE_TITLE": "Copy page link",
+        # 深度模式 E7：英文页的等级值仍是中文键（代码回填），靠 REL_LEVEL 映射成英文标签
+        "SEC_RELIABILITY": "Data Reliability",
+        "DEEP_BADGE": "Deep Research",
+        "REL_DIM": {"flights": "Transport", "hotels": "Hotels", "poi_facts": "Attractions",
+                    "weather": "Weather", "xhs_notes": "Xiaohongshu guides", "food": "Food", "xhs_detail": "Note details"},
+        "REL_LEVEL": {"实查": "Live lookup", "实查(缓存)": "KB cache", "参考": "Web reference",
+                      "估算": "Estimated", "本地游": "Local trip"},
     },
 }
 

@@ -322,6 +322,35 @@
   }
   .tip-icon .icon { width: 14px; height: 14px; }
 
+  /* ---- 深度模式 E7（2026-12-27）：hero 深度徽章 + 可靠度声明区 ---- */
+  .deep-badge {
+    display: inline-flex; align-items: center;
+    margin-bottom: 12px; padding: 5px 14px; border-radius: 99px;
+    background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.5);
+    color: #fff; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  /* 防覆盖：.deep-badge 自带 display 会压过浏览器默认的 [hidden]{display:none}
+     （作者样式优先级高于 UA 默认样式），必须显式补回——普通模式徽章不得露出 */
+  .deep-badge[hidden] { display: none !important; }
+  .rel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .rel-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 16px; background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); font-size: 0.9rem;
+  }
+  .rel-dim { font-weight: 600; color: var(--text); }
+  .rel-chip {
+    flex-shrink: 0; font-size: 0.74rem; font-weight: 600; padding: 3px 10px;
+    border-radius: 99px; white-space: nowrap;
+  }
+  .rel-live { background: var(--success-light); color: #047857; }
+  .rel-cache { background: var(--primary-light); color: var(--primary-dark); }
+  .rel-ref { background: var(--accent-light); color: var(--accent-dark); }
+  .rel-est { background: var(--rose-light); color: var(--rose); }
+  .rel-local { background: #EDE9FE; color: #6D28D9; }
+  .rel-other { background: var(--bg); color: var(--text-muted); }
+
   /* ---- Footer ---- */
   .footer { text-align: center; padding: 28px 20px; color: var(--text-muted); font-size: 0.78rem; margin-top: 20px; }
   .footer-line { width: 48px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--violet)); border-radius: 99px; margin: 0 auto 12px; }
@@ -397,6 +426,8 @@
     </button>
     <div class="hero-share-tip" id="heroShareTip">{{UI_SHARE_TIP}}</div>
     <div class="hero-content">
+      <!-- 深度徽章（深度模式 E7）：tripData.generationMode === 'deep' 时由底部 JS 显示；普通模式保持 hidden -->
+      <span class="deep-badge" id="deepBadge" hidden>{{UI_DEEP_BADGE}}</span>
       <h1 id="heroTitle">{{TRIP_TITLE}}</h1>
       <div class="hero-meta">
         <div class="hero-meta-item">
@@ -486,6 +517,17 @@
       <h2 class="section-title">{{UI_SEC_TIPS}}</h2>
     </div>
     <div class="tips-grid" id="tipsList"></div>
+  </div>
+
+  <!-- 可靠度声明区（深度模式 E7，2026-12-27）：tripData.reliability 非空时由底部 JS 显示；
+       普通模式无该键，整节保持 hidden。等级值是 collect 的中文等级键（英文版由代码回填原值），
+       展示标签经 UI.REL_LEVEL 按页面语言映射，等级→class 固定（未知等级 rel-other 原样显示）。 -->
+  <div class="section" id="sec-reliability" hidden>
+    <div class="section-header">
+      <div class="section-icon" style="background:#EDE9FE;color:#6D28D9;"><span class="icon icon-lg"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span></div>
+      <h2 class="section-title">{{UI_SEC_RELIABILITY}}</h2>
+    </div>
+    <div class="rel-grid" id="reliabilityList"></div>
   </div>
 
   <!-- 复制动作（2026-12-25）：定稿页底部四钮。plan*.md 兄弟文件不存在（评审页等）
@@ -681,6 +723,27 @@ function renderTips(tips) {
   ).join('');
 }
 
+// 可靠度声明区（深度模式 E7）：等级值是 collect 的中文等级键（英文版由代码回填原值、不经
+// LLM 翻译），展示标签经 UI.REL_LEVEL 按页面语言映射；等级→class 固定，未知等级用 rel-other
+// 原样显示。reliability 缺失/空 → 整节保持 hidden（普通模式）。
+const REL_CLASS = { '实查': 'live', '实查(缓存)': 'cache', '参考': 'ref', '估算': 'est', '本地游': 'local' };
+function renderReliability(reliability) {
+  const section = document.getElementById('sec-reliability');
+  const list = document.getElementById('reliabilityList');
+  if (!section || !list || !reliability || typeof reliability !== 'object') return;
+  const entries = Object.entries(reliability);   // 按 tripData.reliability 插入顺序
+  if (!entries.length) return;
+  const dims = UI.REL_DIM || {};
+  const levels = UI.REL_LEVEL || {};
+  list.innerHTML = entries.map(([key, level]) => {
+    const dim = dims[key] || key;                      // 未知维度键原样显示
+    const label = levels[level] || (level == null ? '' : String(level));  // 未知等级原样显示
+    const cls = REL_CLASS[level] || 'other';
+    return `<div class="rel-item"><span class="rel-dim">${dim}</span><span class="rel-chip rel-${cls}">${label}</span></div>`;
+  }).join('');
+  section.hidden = false;
+}
+
 function displayTravelers(data) {
   const text = (data.travelers || '').toString();
   // 英文页：travelers 为中文串（非 ASCII）时用三数值确定性拼装，绝不显示中文人数
@@ -706,6 +769,8 @@ if (tripData) {
   renderHotels(tripData.hotels);
   renderBudget(tripData.budget);
   renderTips(tripData.tips);
+  renderReliability(tripData.reliability);   // 深度模式 E7：无 reliability 键时整节保持 hidden
+  if (tripData.generationMode === 'deep') document.getElementById('deepBadge').hidden = false;
 }
 
 // ---- 复制动作（2026-12-25）：定稿页底部四钮 ----

@@ -12,6 +12,12 @@ verify 三产物，保证一致；verify 在文件产出后调用。
 编排各次尝试由 build_itinerary 发 orchestrate.attempt<N>，采集各路由 collect 发
 collect.<路>。两种模式都打（普通模式是时间账单的对照基线），既有事件零变化。
 
+可靠度声明（深度模式 Task 4，E7）：enhancements.declare 为真时，防御性 validate 之后
+由 declare_mode 机械写入 trip_data["generationMode"]="deep" 与
+trip_data["reliability"]（collect 的 bundle.reliability 原样复制，不经 LLM）；英文版
+（run_pipeline 英文块与 finalize_review 定版块）翻译后经 inherit_declarations 回填两键
+（LLM 会把等级值译成英文，模板映射依赖中文等级键）。普通模式两键不存在，行为零变化。
+
 CLI（Task 11 消费入口）：
     python -m trip_agent.pipeline --req <req.json> --out <dir> [--db <kb.sqlite>]
 - req.json：TripRequest asdict 形状（十字段，hotel 可选），缺字段给默认值
@@ -80,6 +86,32 @@ class FinalizeResult:
     en_md_path: Path | None = None
 
 
+def declare_mode(trip_data: dict, reliability: dict[str, str]) -> None:
+    """E7 可靠度声明（深度模式）：机械汇总写入 tripData，不经 LLM。
+
+    写 trip_data["generationMode"] = "deep" 与 trip_data["reliability"] = dict(reliability)
+    （键 = collect 维度名 flights/hotels/poi_facts/weather/xhs_notes，值 ∈ 实查/实查(缓存)/
+    参考/估算/本地游，按 collect 固定顺序）。两键随数据走完初稿 → 英文版 → 定版：
+    tripData.json 落盘，模板按 generationMode 显示深度徽章、按 reliability 渲染声明区。
+    普通模式不调用本函数——tripData 键集合与引入前一致。
+    """
+    trip_data["generationMode"] = "deep"
+    trip_data["reliability"] = dict(reliability)
+
+
+def inherit_declarations(en_data: dict, trip_data: dict) -> None:
+    """英文版回填声明两键（原值覆盖，非仅补缺）。
+
+    translate_tripdata 经 LLM 翻译，会把等级值译成英文（如 参考 → Reference），而模板的
+    等级→标签/class 映射依赖中文等级键，故 en_data 无条件取 trip_data 的原值。
+    trip_data 不含某键（普通模式）时不写——英文 tripData 键集合同样不变。
+    run_pipeline 英文块与 finalize_review 定版块两处都要调用。
+    """
+    for key in ("generationMode", "reliability"):
+        if key in trip_data:
+            en_data[key] = trip_data[key]
+
+
 def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
                  workdir: Path, events: EventFn,
                  cancel: CancelToken | None = None,
@@ -101,7 +133,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
 
     enhancements（可选，深度模式 Task 2）：增强项开关，原样透传给 collect /
     distill / build_itinerary；缺省 None → normal_preset()（全关），行为与引入前
-    逐字一致。
+    逐字一致。declare 为真时（Task 4，E7）在防御性 validate 之后写声明两键
+    （declare_mode），英文版块回填（inherit_declarations）；普通模式不写。
 
     耗时打点（深度模式 Task 3）：collect / distill / validate / render / en 各环节
     退出时经 events 发 timing 事件（异常路径也发）；events 透传给 collect（各路）
@@ -131,6 +164,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
         issues = validate_trip(trip_data)  # 防御终检：build_itinerary 返回前已验证，理论为空
         if issues:
             raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")
+    if enhancements.declare:                      # E7：机械汇总写入 tripData（不经 LLM）
+        declare_mode(trip_data, bundle.reliability)
     events("n4", "行程编排完成")
 
     if cancel is not None:                       # ③ build_itinerary 之后（N5 前）
@@ -195,6 +230,7 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     with timed(events, "en"):                    # 成功与降级两条路径都打点（包在 try 外）
         try:
             en_data = translate_tripdata(trip_data, llm)
+            inherit_declarations(en_data, trip_data)  # E7：英文版回填声明两键（普通模式不写）
             en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en",
                                        weather_daily=digest.weather_daily)
             en_md_path = workdir / "plan-en.md"
@@ -215,7 +251,8 @@ def finalize_review(workdir: Path, llm: LLM, events: EventFn,
 
     评审模式（run_pipeline(review=True)）只产 tripData.json + 评审页；用户点
     「最终定版」后由本函数生成 plan.html / plan.md / plan-en.html / plan-en.md。
-    英文版翻译失败降级跳过（绝不阻塞中文正式页）。
+    英文版翻译失败降级跳过（绝不阻塞中文正式页）。tripData 含 E7 声明两键
+    （深度模式）时英文版经 inherit_declarations 回填；普通模式不含、不写。
     """
     workdir = Path(workdir)
     json_path = workdir / "tripData.json"
@@ -237,6 +274,7 @@ def finalize_review(workdir: Path, llm: LLM, events: EventFn,
     en_md_path: Path | None = None
     try:
         en_data = translate_tripdata(trip_data, llm)
+        inherit_declarations(en_data, trip_data)  # E7：定版英文页同样回填（普通模式不写）
         en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en")
         en_md_path = workdir / "plan-en.md"
         en_md_path.write_text(render_markdown(en_data, lang="en"), encoding="utf-8")

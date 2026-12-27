@@ -300,3 +300,45 @@ def test_review_layer_draft_key_is_scoped_by_dir():
     # DIR 必须先于 LS_KEY 赋值，否则拼出的键里 DIR 是 undefined（键退化成全局）
     assert tpl.index("var DIR = (function ()") < tpl.index("var LS_KEY = ")
 
+
+# ---- 深度模式 Task 4：E7 可靠度声明区 + 深度徽章（模板条件渲染；普通页零变化） ----
+
+def test_deep_badge_and_reliability_section(tmp_path):
+    """深度页（generationMode="deep" + reliability）：中英页都显示 hero 徽章与声明区，
+    等级值是中文键（英文页靠 UI.REL_LEVEL 映射成英文标签），class 按等级映射；
+    未知键/未知等级原样显示（class rel-other）；普通页（无两键）两者都不可见；
+    三份渲染产物都不得新增字面量 undefined。"""
+    from playwright.sync_api import sync_playwright
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["generationMode"] = "deep"
+    data["reliability"] = {"hotels": "参考", "poi_facts": "实查", "weather": "估算", "custom": "神秘"}
+    zh = render_html(data, tmp_path / "plan.html")
+    en = render_html(data, tmp_path / "plan-en.html", lang="en")
+    normal = render_html(json.loads(FIXTURE.read_text(encoding="utf-8")), tmp_path / "normal.html")
+    for f in (zh, en, normal):
+        assert f.read_text(encoding="utf-8").count("undefined") == 0      # 不得新增字面量
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="zh-CN").new_page()
+        page.goto(zh.resolve().as_uri()); page.wait_for_selector(".day-card", timeout=10_000)
+        assert page.is_visible("#deepBadge") and page.is_visible("#sec-reliability")
+        assert page.inner_text("#deepBadge").strip() == "深度思考"
+        assert page.inner_text("#sec-reliability .section-title").strip() == "数据可靠度"
+        items = page.locator("#reliabilityList .rel-item").all_text_contents()
+        chips = " ".join(items)
+        assert "住宿" in chips and "网络参考" in chips and "景点" in chips and "实时查询" in chips and "天气" in chips and "估算" in chips
+        assert ["住宿" in it for it in items] == [True, False, False, False]   # 插入顺序
+        assert "custom" in items[3] and "神秘" in items[3]                     # 未知键/等级原样显示
+        assert page.locator("#reliabilityList .rel-chip.rel-ref").count() == 1
+        assert page.locator("#reliabilityList .rel-chip.rel-live").count() == 1
+        assert page.locator("#reliabilityList .rel-chip.rel-est").count() == 1
+        assert page.locator("#reliabilityList .rel-chip.rel-other").count() == 1
+        page.goto(en.resolve().as_uri()); page.wait_for_selector(".day-card", timeout=10_000)
+        assert page.is_visible("#deepBadge") and page.is_visible("#sec-reliability")
+        assert "Live lookup" in page.locator("#reliabilityList").text_content()   # 英文页值仍是中文等级键 → 映射成功
+        assert "Hotels" in page.locator("#reliabilityList").text_content() and "Web reference" in page.locator("#reliabilityList").text_content()
+        assert page.locator("#reliabilityList .rel-item").count() == 4
+        page.goto(normal.resolve().as_uri()); page.wait_for_selector(".day-card", timeout=10_000)
+        assert not page.is_visible("#deepBadge") and not page.is_visible("#sec-reliability")
+        browser.close()
+

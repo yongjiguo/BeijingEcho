@@ -303,6 +303,9 @@ def test_enhancements_presets():
 
 
 def test_pipeline_accepts_enhancements_without_behavior_change(tmp_path, monkeypatch):
+    """仅贯穿不改行为：declare 自 Task 4 起会写声明（generationMode/reliability），
+    故此处关闭；其余四项（appendix/food/xhs_detail/link_check）尚未实现，仍零变化。"""
+    import dataclasses
     # 复用本文件 FT 假件与 FL(LLM)+_chat=fixture 的模式
     from trip_agent.pipeline import deep_preset  # pipeline 模块再导出
     class FL(LLM):
@@ -312,9 +315,10 @@ def test_pipeline_accepts_enhancements_without_behavior_change(tmp_path, monkeyp
         lambda s, u, m: FIXTURE.read_text(encoding="utf-8"))
     events = []
     result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
-                          lambda n, m: events.append((n, m)), enhancements=deep_preset())
+                          lambda n, m: events.append((n, m)),
+                          enhancements=dataclasses.replace(deep_preset(), declare=False))
     assert result.verify.passed
-    assert "generationMode" not in result.trip_data      # 仅贯穿：增强项尚未实现
+    assert "generationMode" not in result.trip_data      # 仅贯穿：其余增强项尚未实现
 
 
 def _run_recording(out_dir: pathlib.Path, **kw):
@@ -335,17 +339,80 @@ def _run_recording(out_dir: pathlib.Path, **kw):
 
 
 def test_pipeline_deep_preset_identical_to_default(tmp_path):
-    """零行为变化硬标准：deep_preset（全开）与缺省（全关）的 LLM 入参（prompt）、
-    sources 采集落盘、tripData 逐字一致——本任务纯贯穿，增强项尚未实现。"""
+    """零行为变化硬标准：deep_preset（全开）与缺省（全关）的编排 prompt、sources 采集落盘
+    逐字一致；tripData 与翻译输入仅多出 E7 声明两键（Task 4 起 declare 已实现：
+    generationMode/reliability 由代码机械写入、不经 LLM，随数据流动进英文翻译），
+    剔除两键后逐字一致——其余四项（appendix/food/xhs_detail/link_check）尚未实现，仍零变化。"""
     from trip_agent.pipeline import deep_preset
     base, base_seen = _run_recording(tmp_path / "base")
     deep, deep_seen = _run_recording(tmp_path / "deep", enhancements=deep_preset())
-    assert base_seen and deep_seen == base_seen              # prompt 逐字一致
-    assert deep.trip_data == base.trip_data                  # tripData 键集合与取值一致
+    assert base_seen and len(deep_seen) == len(base_seen)
+    assert deep_seen[0] == base_seen[0]                     # 编排 prompt 逐字一致（声明在编排之后写入）
+    en_in = json.loads(deep_seen[1][1])                     # 翻译输入 = tripData JSON，随数据多出声明两键（spec D7）
+    assert en_in.pop("generationMode") == "deep"
+    assert en_in.pop("reliability") == deep.digest.reliability
+    assert en_in == json.loads(base_seen[1][1])             # 剔除两键后翻译输入逐字一致
+    assert deep.trip_data["generationMode"] == "deep"        # 深度模式恰多出声明两键
+    assert deep.trip_data["reliability"] == deep.digest.reliability
+    stripped = {k: v for k, v in deep.trip_data.items()
+                if k not in ("generationMode", "reliability")}
+    assert stripped == base.trip_data                        # 其余键集合与取值一致
     for name in ("flights", "hotels", "pois", "xhs", "weather"):
         src = pathlib.Path("sources") / f"{name}.json"
         assert (tmp_path / "deep" / src).read_text(encoding="utf-8") == \
                (tmp_path / "base" / src).read_text(encoding="utf-8")  # 采集落盘一致
+
+
+# ---- 深度模式 Task 4：E7 可靠度声明区 + 深度徽章（机械汇总写入 tripData，不经 LLM） ----
+
+def test_deep_pipeline_declares_mode_and_reliability(tmp_path, monkeypatch):
+    """enhancements.declare=True：防御性 validate 之后由代码写 generationMode="deep" 与
+    reliability（原样复制 collect 的 bundle.reliability，不经 LLM）；英文版块机械回填，
+    英文页内嵌数据的等级值仍是中文键（模板映射依赖它）。"""
+    from trip_agent.enhancements import Enhancements
+    llm = LLM(api_key="test")
+    _counting_llm(llm)                      # 第 1 次编排回中文 fixture，其后回英文样稿
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: None, enhancements=Enhancements(declare=True))
+    assert result.trip_data["generationMode"] == "deep"
+    assert result.trip_data["reliability"] == result.digest.reliability     # 来自 collect，不经 LLM
+    assert set(result.trip_data["reliability"]) == {"flights", "hotels", "poi_facts", "weather", "xhs_notes"}
+    assert result.en_html_path is not None
+    en_html = result.en_html_path.read_text(encoding="utf-8")
+    assert '"generationMode": "deep"' in en_html
+    assert '"reliability": {' in en_html                     # 英文页同样带声明（代码回填）
+    on_disk = json.loads((tmp_path / "tripData.json").read_text(encoding="utf-8"))
+    assert on_disk["reliability"] == result.trip_data["reliability"]  # 随数据落盘
+
+
+def test_normal_pipeline_has_no_declaration(tmp_path, monkeypatch):
+    """普通模式（enhancements 缺省）零行为变化：tripData 键集合不含 generationMode/reliability，
+    正式页内嵌数据同样不含（模板声明区/徽章保持 hidden）。"""
+    from trip_agent.assets.generate import EMBEDDED_RE
+    llm = LLM(api_key="test")
+    _counting_llm(llm)
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: None)                                              # enhancements 缺省
+    assert "generationMode" not in result.trip_data and "reliability" not in result.trip_data
+    embedded = json.loads(EMBEDDED_RE.search(result.html_path.read_text(encoding="utf-8")).group(1))
+    assert "generationMode" not in embedded and "reliability" not in embedded
+
+
+def test_finalize_keeps_declarations_in_english_page(tmp_path, monkeypatch):
+    """定版英文页：translate_tripdata 的 LLM 会把等级值译成英文（模板映射依赖中文等级键），
+    finalize_review 英文块必须机械回填两键——原值覆盖而非仅补缺，译错的等级值不得残留。"""
+    from trip_agent.pipeline import finalize_review
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["generationMode"] = "deep"; data["reliability"] = {"hotels": "参考"}
+    (tmp_path / "tripData.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    en_sample = _en_tripdata()
+    en_sample["generationMode"] = "deep"; en_sample["reliability"] = {"hotels": "Reference"}  # LLM 译了等级值
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: json.dumps(en_sample, ensure_ascii=False)
+    out = finalize_review(tmp_path, llm, lambda n, m: None)
+    en_html = out.en_html_path.read_text(encoding="utf-8")
+    assert '"reliability": {' in en_html and '"参考"' in en_html      # 机械回填：等级值仍是中文键
+    assert '"Reference"' not in en_html                                # 原值覆盖：译错的等级值不残留
 
 
 # ---- 深度模式 Task 3：各环节耗时打点（timing 事件；两种模式都打，作时间账单基线） ----
