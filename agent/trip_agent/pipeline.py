@@ -7,11 +7,16 @@ trip_data）→ render_markdown → 写 tripData.json → verify_page →
 events("n5") 结束 → PipelineResult。normalize 后同一 dict 贯穿 md/json/
 verify 三产物，保证一致；verify 在文件产出后调用。
 
+耗时打点（深度模式 Task 3）：collect / distill / validate / render / en 各环节
+退出时发 timing 事件（events("timing", json)，stage + seconds，异常也发）；
+编排各次尝试由 build_itinerary 发 orchestrate.attempt<N>，采集各路由 collect 发
+collect.<路>。两种模式都打（普通模式是时间账单的对照基线），既有事件零变化。
+
 CLI（Task 11 消费入口）：
     python -m trip_agent.pipeline --req <req.json> --out <dir> [--db <kb.sqlite>]
 - req.json：TripRequest asdict 形状（十字段，hotel 可选），缺字段给默认值
   （children=0, elders=0, budget=None, preferences=[], hotel=None），fields 反射构造
-- 事件默认打印 stderr，格式 "<NODE>|<message>"（如 n3|开始采集）
+- 事件默认打印 stderr，格式 "<NODE>|<message>"（如 n3|开始采集；timing|{"stage":…}）
 - --db 缺省 agent/kb.sqlite；退出码：成功 0，ItineraryError/异常 1（错误到 stderr）
 """
 from __future__ import annotations
@@ -33,6 +38,7 @@ from .models import TripRequest
 from .plan import ItineraryError, TranslateError, build_itinerary, translate_tripdata
 from .render.html import render_html, render_review
 from .render.markdown import render_markdown
+from .timing import timed
 from .tools import Tools
 from .validate import validate_trip
 from .verify import VerifyReport, verify_page
@@ -96,6 +102,10 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     enhancements（可选，深度模式 Task 2）：增强项开关，原样透传给 collect /
     distill / build_itinerary；缺省 None → normal_preset()（全关），行为与引入前
     逐字一致。
+
+    耗时打点（深度模式 Task 3）：collect / distill / validate / render / en 各环节
+    退出时经 events 发 timing 事件（异常路径也发）；events 透传给 collect（各路）
+    与 build_itinerary（编排各次尝试）。两种模式都打，既有事件零变化。
     """
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
@@ -104,19 +114,23 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     if cancel is not None:                       # ① 进入 collect 前
         cancel.raise_if_cancelled()
 
-    bundle = collect(req, kb, tools, workdir, events,  # n3 事件由 collect 发
-                     enhancements=enhancements)
+    with timed(events, "collect"):
+        bundle = collect(req, kb, tools, workdir, events,  # n3 事件由 collect 发
+                         enhancements=enhancements)
 
     events("n4", "精选与编排开始")
     if cancel is not None:                       # ② collect 之后（N4 LLM 编排前）
         cancel.raise_if_cancelled()
-    digest = distill(bundle, req, enhancements=enhancements)
+    with timed(events, "distill"):
+        digest = distill(bundle, req, enhancements=enhancements)
     insights = kb.rules_for(req.destination)  # 偏好规则：全局 + 目的地（M2b-1）
     trip_data = build_itinerary(req, digest, llm, insights=insights,
-                                history=history, enhancements=enhancements)
-    issues = validate_trip(trip_data)  # 防御终检：build_itinerary 返回前已验证，理论为空
-    if issues:
-        raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")
+                                history=history, enhancements=enhancements,
+                                events=events)  # 编排各次尝试 orchestrate.attempt<N>
+    with timed(events, "validate"):
+        issues = validate_trip(trip_data)  # 防御终检：build_itinerary 返回前已验证，理论为空
+        if issues:
+            raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")
     events("n4", "行程编排完成")
 
     if cancel is not None:                       # ③ build_itinerary 之后（N5 前）
@@ -127,18 +141,19 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
         # 评审模式：只落 tripData.json + 评审页；正式页延后到定版（硬约束门禁）
         json_path = workdir / "tripData.json"
         json_tmp = workdir / "tripData.json.tmp"
-        review_path = render_review(trip_data, workdir / "plan-review.html",
-                                    weather_daily=digest.weather_daily)  # 原地 normalize
-        json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
-                            encoding="utf-8")
-        if cancel is not None:                   # ④ 评审产物落盘（rename）前
-            try:
-                cancel.raise_if_cancelled()
-            except PipelineCancelled:
-                json_tmp.unlink(missing_ok=True)
-                review_path.unlink(missing_ok=True)
-                raise
-        json_tmp.replace(json_path)
+        with timed(events, "render"):
+            review_path = render_review(trip_data, workdir / "plan-review.html",
+                                        weather_daily=digest.weather_daily)  # 原地 normalize
+            json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
+            if cancel is not None:                   # ④ 评审产物落盘（rename）前
+                try:
+                    cancel.raise_if_cancelled()
+                except PipelineCancelled:
+                    json_tmp.unlink(missing_ok=True)
+                    review_path.unlink(missing_ok=True)
+                    raise
+            json_tmp.replace(json_path)
         events("n5", "行程初稿已生成，等待评审")
         return PipelineResult(trip_data=trip_data, review_path=review_path, digest=digest)
 
@@ -151,23 +166,24 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     md_tmp = workdir / "plan.md.tmp"
     json_tmp = workdir / "tripData.json.tmp"
     tmp_paths = (html_tmp, md_tmp, json_tmp)
-    render_html(trip_data, html_tmp, weather_daily=digest.weather_daily)  # 原地 normalize（逐日温度回填）
-    md_tmp.write_text(render_markdown(trip_data), encoding="utf-8")
-    json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
-                        encoding="utf-8")
+    with timed(events, "render"):
+        render_html(trip_data, html_tmp, weather_daily=digest.weather_daily)  # 原地 normalize（逐日温度回填）
+        md_tmp.write_text(render_markdown(trip_data), encoding="utf-8")
+        json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
 
-    if cancel is not None:                       # ④ 渲染产物落盘（rename）前
-        try:
-            cancel.raise_if_cancelled()
-        except PipelineCancelled:
-            for path in tmp_paths:               # 清理临时文件，绝不落地半成品
-                path.unlink(missing_ok=True)
-            raise
+        if cancel is not None:                       # ④ 渲染产物落盘（rename）前
+            try:
+                cancel.raise_if_cancelled()
+            except PipelineCancelled:
+                for path in tmp_paths:               # 清理临时文件，绝不落地半成品
+                    path.unlink(missing_ok=True)
+                raise
 
-    html_tmp.replace(html_path)
-    md_tmp.replace(md_path)
-    json_tmp.replace(json_path)
-    report = verify_page(html_path, trip_data)
+        html_tmp.replace(html_path)
+        md_tmp.replace(md_path)
+        json_tmp.replace(json_path)
+        report = verify_page(html_path, trip_data)
 
     # 英文版子步骤：翻译 → 双渲染（plan-en.html + plan-en.md）。失败降级跳过
     # （TranslateError/LLMError/LLMParseError），绝不阻塞中文主产物。
@@ -176,14 +192,15 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
     if cancel is not None:                       # ⑤ 英文版子步骤前
         cancel.raise_if_cancelled()
     events("n5", "生成英文版…")
-    try:
-        en_data = translate_tripdata(trip_data, llm)
-        en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en",
-                                   weather_daily=digest.weather_daily)
-        en_md_path = workdir / "plan-en.md"
-        en_md_path.write_text(render_markdown(en_data, lang="en"), encoding="utf-8")
-    except (TranslateError, LLMError, LLMParseError):
-        events("n5", "英文版生成失败（不影响中文版）")
+    with timed(events, "en"):                    # 成功与降级两条路径都打点（包在 try 外）
+        try:
+            en_data = translate_tripdata(trip_data, llm)
+            en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en",
+                                       weather_daily=digest.weather_daily)
+            en_md_path = workdir / "plan-en.md"
+            en_md_path.write_text(render_markdown(en_data, lang="en"), encoding="utf-8")
+        except (TranslateError, LLMError, LLMParseError):
+            events("n5", "英文版生成失败（不影响中文版）")
 
     events("n5", "渲染与验收完成")
 

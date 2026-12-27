@@ -346,3 +346,75 @@ def test_pipeline_deep_preset_identical_to_default(tmp_path):
         src = pathlib.Path("sources") / f"{name}.json"
         assert (tmp_path / "deep" / src).read_text(encoding="utf-8") == \
                (tmp_path / "base" / src).read_text(encoding="utf-8")  # 采集落盘一致
+
+
+# ---- 深度模式 Task 3：各环节耗时打点（timing 事件；两种模式都打，作时间账单基线） ----
+
+def test_pipeline_emits_timing_events(tmp_path, monkeypatch):
+    """run_pipeline 各环节发 timing 事件（JSON：stage + seconds）。假件同
+    test_end_to_end_with_fakes（模块级 FT + _counting_llm：编排回中文 fixture、
+    英文翻译回英文样稿，走成功路径）。"""
+    events = []
+    llm = LLM(api_key="test")
+    _counting_llm(llm)
+    run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                 lambda n, m: events.append((n, m)))
+    timing = [json.loads(m) for n, m in events if n == "timing"]
+    stages = {t["stage"] for t in timing}
+    assert {"collect", "distill", "validate", "render", "en", "orchestrate.attempt1"} <= stages
+    # 采集各路在池任务内计时：跨城行程四路齐全
+    assert {"collect.hotels", "collect.weather", "collect.xhs", "collect.flights"} <= stages
+    assert all(isinstance(t["seconds"], (int, float)) and t["seconds"] >= 0 for t in timing)
+    # 既有事件零变化：timing 是附加事件，n3/n4/n5 首事件、计数不受影响
+    nodes = [n for n, _ in events]
+    assert nodes[0] == "n3" and nodes.count("n4") == 2 and nodes.count("n5") == 3
+    # collect 打点包住整个 collect：落在 collect 内最后一个 n3 事件之后
+    collect_at = [i for i, (n, m) in enumerate(events)
+                  if n == "timing" and json.loads(m)["stage"] == "collect"][0]
+    assert collect_at > max(i for i, n in enumerate(nodes) if n == "n3")
+
+
+def test_pipeline_timing_covers_en_failure_and_review_render(tmp_path):
+    """打点覆盖降级/评审两条路径：英文版翻译失败（降级跳过）仍发 en；评审模式
+    （review=True）走评审产物路径也发 render，且不走英文版块（无 en）。"""
+    llm = LLM(api_key="test")
+    calls = {"n": 0}
+
+    def _chat(s, u, m):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return FIXTURE.read_text(encoding="utf-8")  # N4 编排正常
+        return "totally not json {broken"                # 翻译两次解析均失败 → LLMParseError
+
+    llm._chat = _chat
+    events = []
+    result = run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                          lambda n, m: events.append((n, m)))
+    assert result.en_html_path is None
+    stages = {json.loads(m)["stage"] for n, m in events if n == "timing"}
+    assert "en" in stages and "render" in stages
+
+    events.clear()
+    calls["n"] = 0                                     # 评审跑：首次调用重新回中文 fixture
+    run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path / "review",
+                 lambda n, m: events.append((n, m)), review=True)
+    stages = {json.loads(m)["stage"] for n, m in events if n == "timing"}
+    assert "render" in stages and "en" not in stages
+
+
+def test_timed_emits_even_on_exception_and_silent_when_none():
+    """timed 上下文管理器：退出时无论是否异常都发事件；events=None 静默零开销；
+    emit_timing 的 seconds 四舍五入到 2 位。"""
+    from trip_agent.timing import emit_timing, timed
+    events = []
+    with pytest.raises(ValueError):
+        with timed(lambda n, m: events.append((n, m)), "boom"):
+            raise ValueError("x")
+    assert [n for n, _ in events] == ["timing"]
+    payload = json.loads(events[0][1])
+    assert payload["stage"] == "boom" and payload["seconds"] >= 0
+    with timed(None, "silent"):
+        pass
+    assert len(events) == 1
+    emit_timing(lambda n, m: events.append((n, m)), "round", 0.123456)
+    assert json.loads(events[1][1]) == {"stage": "round", "seconds": 0.12}

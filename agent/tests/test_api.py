@@ -136,6 +136,27 @@ def test_plan_stream_progress_and_error(monkeypatch, tmp_path):
     err = next(data for ev, data in events if ev == "error")
     assert err["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
+def test_plan_stream_forwards_timing_events(monkeypatch, tmp_path):
+    """timing 事件桥接：worker 内 events("timing", json) → SSE `event: timing`
+    （data = {"stage", "seconds"}），与 progress 同流保序；前端对未知事件天然忽略。
+
+    会话须预置齐备（_preset_ready_session）：否则 worker 在 state.to_request()
+    就抛「核心需求未齐备」，fake_run 不会执行。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _preset_ready_session(app)
+    import trip_agent.pipeline as pipe_mod
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        events("timing", json.dumps({"stage": "collect", "seconds": 0.5}))
+        raise RuntimeError("boom")
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    r = client.post("/api/plan", json={"session_id": sid})
+    events = _parse_sse(r.text)
+    assert ("timing", {"stage": "collect", "seconds": 0.5}) in events
+    kinds = [ev for ev, _ in events]
+    assert kinds == ["progress", "progress", "timing", "error"]   # 同流保序，timing 不落 error 分支
+
 def test_plan_dir_traversal_blocked(tmp_path):
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)

@@ -31,9 +31,11 @@
   POST /api/kb/import → subprocess 跑 trip_agent.kb import-tour-operator
   （超时 60s，幂等 UPSERT）。每请求懒新建 KB 实例（连接不跨线程共享）。
 
-SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
+SSE 事件协议 7 种（data 均为 JSON）：message {role,text} / state {requirement
 要素（十字段，hotel 可选）,missing,session_id} / candidates {candidates 五键,reply} /
-progress {node,message} / result {plan_url,summary,detail{title,date_range,
+progress {node,message} / timing {stage,seconds}（深度模式 Task 3：管线各环节耗时，
+events("timing", json) 经 _bridge 独立 kind 转发；前端对未知事件天然忽略） /
+result {plan_url,summary,detail{title,date_range,
 days,travelers,total,per_person,weather_summary,budget_reliability_note,
 usage——UI 摘要卡数据源，无值字段省略；usage 为本次规划 LLM 总消耗
 {prompt_tokens,completion_tokens,total_tokens}，fake 路径全 0}} /
@@ -606,6 +608,9 @@ def create_app(db_path: Path, runs_dir: Path,
         # ThreadPoolExecutor / _default_llm 构造或 submit 失败），必须释放锁后
         # 重新抛出，否则该 sid 的锁被永久占用、后续同会话规划全被误拒。
         def _bridge(node: str, message: str) -> None:
+            if node == "timing":                 # 耗时打点：独立 kind，message 为 JSON 串
+                q.put(("timing", message))
+                return
             q.put(("progress", (node, message)))
 
         def _worker() -> None:
@@ -684,6 +689,9 @@ def create_app(db_path: Path, runs_dir: Path,
                     if kind == "progress":
                         node, message = payload
                         yield _sse("progress", {"node": node, "message": message})
+                        continue
+                    elif kind == "timing":
+                        yield _sse("timing", json.loads(payload))
                         continue
                     elif kind == "result":
                         td = payload.trip_data if isinstance(payload.trip_data, dict) else {}

@@ -44,6 +44,7 @@ from .distill import DigestCard, render_digest_text
 from .enhancements import Enhancements, normal_preset
 from .llm import LLM, LLMParseError
 from .models import TripRequest
+from .timing import EventFn, timed
 from .validate import Issue, validate_trip
 
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 结构类 issue_type（validate 侧同名常量语义一致）
@@ -519,7 +520,8 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     max_retries: int = 2, *,
                     insights: list[dict] | None = None,
                     history: list[dict] | None = None,
-                    enhancements: Enhancements | None = None) -> dict:
+                    enhancements: Enhancements | None = None,
+                    events: EventFn | None = None) -> dict:
     """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。
 
     insights（可选）：KB.rules_for 合并的偏好规则（全局在前），非空时注入 user prompt；
@@ -528,6 +530,8 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     注入后 N4 才能编排出与摘要/修正一致的行程；缺省 None 时 prompt 不含对话块。
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
     本任务只接受并忽略（appendix 注入 / link_check 由后续任务实现），prompt 与引入前一致。
+    events（可选，深度模式 Task 3）：每次 llm.complete_json 尝试退出时发 timing 事件
+    （stage=orchestrate.attempt<N>，N 从 1 起，解析失败那轮也发）；缺省 None 静默。
     """
     enhancements = enhancements or normal_preset()
     base_prompt = _base_user_prompt(req, digest, insights, history)
@@ -537,7 +541,8 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     attempt = 0
     for attempt in range(1, max_attempts + 1):
         try:
-            data = llm.complete_json(ORCHESTRATION_SYSTEM, base_prompt + retry_note)
+            with timed(events, f"orchestrate.attempt{attempt}"):
+                data = llm.complete_json(ORCHESTRATION_SYSTEM, base_prompt + retry_note)
         except LLMParseError as exc:
             if attempt >= max_attempts:
                 raise ItineraryError([], attempt,

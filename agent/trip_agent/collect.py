@@ -27,6 +27,7 @@ from typing import Callable
 from .enhancements import Enhancements, normal_preset
 from .kb import KB, LAYER_CURATED, LAYER_FACT
 from .models import TripRequest
+from .timing import timed
 from .tools import Tools
 
 EVENT_NODE = "n3"
@@ -179,6 +180,10 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
 
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
     本任务只接受并忽略（food / xhs_detail 两路采集由后续任务实现），行为与引入前一致。
+
+    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights 各路在池任务内
+    计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用 events）；
+    本地游不发 collect.flights。既有 n3 事件零变化。
     """
     enhancements = enhancements or normal_preset()
     events(EVENT_NODE, "开始采集")
@@ -199,14 +204,21 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     # 跳过 search_flights / 机票 web_search（查询词也不再拼"从X"），标本地游。
     is_local = req.origin is None or req.origin == req.destination
 
+    def _timed_task(stage: str, fn: Callable, *args):
+        """池任务包装：在 worker 线程内给可调用本体计时（而非主线程等 future 的时间）。"""
+        with timed(events, stage):
+            return fn(*args)
+
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        fut_hotels = pool.submit(_flyai_or_search, fly_hotels,
+        fut_hotels = pool.submit(_timed_task, "collect.hotels", _flyai_or_search, fly_hotels,
                                  (req.destination, req.start_date, check_out),
                                  f"{req.destination} 酒店 推荐 价格", web_fn)
-        fut_weather = pool.submit(_run_weather, weather_fn, req.destination, req.days)
-        fut_xhs = pool.submit(_run_xhs, xhs_fn, f"{req.destination} 旅游 攻略")
+        fut_weather = pool.submit(_timed_task, "collect.weather", _run_weather, weather_fn,
+                                  req.destination, req.days)
+        fut_xhs = pool.submit(_timed_task, "collect.xhs", _run_xhs, xhs_fn,
+                              f"{req.destination} 旅游 攻略")
         if not is_local:
-            fut_flights = pool.submit(_flyai_or_search, fly_flights,
+            fut_flights = pool.submit(_timed_task, "collect.flights", _flyai_or_search, fly_flights,
                                       (req.origin, req.destination, req.start_date),
                                       f"{req.origin} 到 {req.destination} 机票 价格", web_fn)
 
