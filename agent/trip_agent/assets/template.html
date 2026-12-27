@@ -845,7 +845,7 @@ function bindCopy(btnId, mdName, mode) {
     }
     if (!ok) {
       // 降级：沿用复制区同款人话提示（产物内联 UI 字典已固化 COPY_MANUAL 文案）
-      const manual = (typeof UI !== 'undefined' && UI.COPY_MANUAL) ? UI.COPY_MANUAL : '';
+      const manual = (window.UI && UI.COPY_MANUAL) ? UI.COPY_MANUAL : '';
       window.prompt(manual, share);
       return;
     }

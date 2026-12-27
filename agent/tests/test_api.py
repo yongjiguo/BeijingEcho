@@ -1,5 +1,6 @@
 # agent/tests/test_api.py
 import json
+from datetime import datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -1437,6 +1438,12 @@ def _seed_task(app, runs, sid_hint=None):
     return sid, workdir
 
 
+def _expected_default_title(created_at: str) -> str:
+    """默认标题期望值：「Plan:YYMMDD-HH:MM」，时间取会话创建时刻（2026-12-26 用户定稿）。"""
+    dt = datetime.fromisoformat(created_at)
+    return "Plan:%s-%s" % (dt.strftime("%y%m%d"), dt.strftime("%H:%M"))
+
+
 def test_sessions_list_detail_rename_and_soft_delete(tmp_path):
     """任务列表四能力：列表（含状态/自动标题）、详情（历史重放）、重命名、软删除。"""
     runs = tmp_path / "runs"
@@ -1450,7 +1457,9 @@ def test_sessions_list_detail_rename_and_soft_delete(tmp_path):
     assert len(tasks) == 1
     t = tasks[0]
     assert t["session_id"] == sid
-    assert t["title"] == "北京"                 # 无自定义标题 → 用目的地
+    # 无自定义标题 → 默认标题「Plan:YYMMDD-HH:MM」（会话创建时刻）；目的地不参与标题，单独给
+    assert t["title"] == _expected_default_title(t["created_at"])
+    assert t["destination"] == "北京"
     assert t["status"] == "review" and t["status_label"] == "评审中"
     assert t["last_message"] == "去北京玩三天"
     assert t["review_version"] == 2 and t["finalized"] is False
@@ -1460,12 +1469,13 @@ def test_sessions_list_detail_rename_and_soft_delete(tmp_path):
     assert d["review_url"] == "/t/%s/review" % workdir.name
     assert d["plan_url"] is None                # 未定版 → 正式页门禁，不给 URL
 
-    # 重命名：自定义标题优先于目的地；空串则回到自动标题
+    # 重命名：自定义标题优先于默认标题；空串则回到默认标题
     assert client.post("/api/sessions/%s/title" % sid,
                        json={"title": "北京亲子三日"}).status_code == 200
     assert client.get("/api/sessions").json()["sessions"][0]["title"] == "北京亲子三日"
     client.post("/api/sessions/%s/title" % sid, json={"title": ""})
-    assert client.get("/api/sessions").json()["sessions"][0]["title"] == "北京"
+    t2 = client.get("/api/sessions").json()["sessions"][0]
+    assert t2["title"] == _expected_default_title(t2["created_at"])
 
     # 定版后：状态 → 已定版，正式页 URL 出现
     (workdir / "plan.html").write_text("<html></html>", encoding="utf-8")
@@ -1496,15 +1506,16 @@ def test_sessions_rejects_bad_or_unknown_id(tmp_path):
                        json={"title": "x"}).status_code == 404
 
 
-def test_sessions_list_title_falls_back_to_first_message(tmp_path):
-    """没有目的地也没有自定义标题 → 标题取首条用户消息前 16 字；状态为「对话中」。"""
+def test_sessions_list_title_defaults_to_plan_timestamp(tmp_path):
+    """没有目的地也没有自定义标题 → 标题取默认「Plan:YYMMDD-HH:MM」（会话创建时刻）；
+    首条消息前 16 字只在 created_at 解析失败时兜底，正常会话走不到。状态为「对话中」。"""
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
     sid = app.state.store.create_session()
     app.state.store.add_message(sid, "user", "帮我看看下个月去哪玩比较好呢")
     t = client.get("/api/sessions").json()["sessions"][0]
-    assert t["title"] == "帮我看看下个月去哪玩比较好呢"[:16]
+    assert t["title"] == _expected_default_title(t["created_at"])
     assert t["status"] == "chatting" and t["plan_dir"] is None
 
 
