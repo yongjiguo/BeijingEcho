@@ -255,3 +255,23 @@ def test_open_meteo_network_failure_returns_empty(monkeypatch):
     from trip_agent.tools import weather as m
     monkeypatch.setattr(m, "_http_get", lambda url, *a, **k: None)
     assert WeatherClient().get_forecast("北京", days=5) == []
+
+def test_open_meteo_geo_missing_coords_no_forecast(monkeypatch):
+    # geocoding 命中但 latitude/longitude 缺失 → [] 且不请求 forecast（免 latitude=None 无效请求）
+    from trip_agent.tools import weather as m
+    seen = []
+    def fake_get(url, *a, **k):
+        seen.append(url)
+        if "geocoding-api" in url:
+            return '{"results": [{"name": "北京"}]}'
+        return (FIX / "wttr_beijing.json").read_text(encoding="utf-8")
+    monkeypatch.setattr(m, "_http_get", fake_get)
+    assert WeatherClient().get_forecast("北京", days=5)[0]["condition"] == "Sunny"
+    assert not any("api.open-meteo.com/v1/forecast" in u for u in seen)
+
+def test_wmo_text_covers_brief_ranges():
+    # 契约区间逐字锁定（审查 R2）：52/54 毛毛雨、72/74/76 雪、97/98 雷阵雨
+    from trip_agent.tools.weather import WMO_TEXT
+    assert WMO_TEXT[52] == "毛毛雨" and WMO_TEXT[54] == "毛毛雨"
+    assert WMO_TEXT[72] == "雪" and WMO_TEXT[74] == "雪" and WMO_TEXT[76] == "雪"
+    assert WMO_TEXT[97] == "雷阵雨" and WMO_TEXT[98] == "雷阵雨"

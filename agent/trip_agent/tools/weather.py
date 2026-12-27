@@ -33,13 +33,13 @@ WMO_TEXT: dict[int, str] = {
     1: "多云", 2: "多云",
     3: "阴",
     45: "雾", 48: "雾",
-    51: "毛毛雨", 53: "毛毛雨", 55: "毛毛雨", 56: "毛毛雨", 57: "毛毛雨",
+    51: "毛毛雨", 52: "毛毛雨", 53: "毛毛雨", 54: "毛毛雨", 55: "毛毛雨", 56: "毛毛雨", 57: "毛毛雨",
     61: "小雨",
     63: "中雨",
     65: "大雨", 80: "大雨", 81: "大雨", 82: "大雨",
     66: "冻雨", 67: "冻雨",
-    71: "雪", 73: "雪", 75: "雪", 77: "雪", 85: "雪", 86: "雪",
-    95: "雷阵雨", 96: "雷阵雨", 99: "雷阵雨",
+    71: "雪", 72: "雪", 73: "雪", 74: "雪", 75: "雪", 76: "雪", 77: "雪", 85: "雪", 86: "雪",
+    95: "雷阵雨", 96: "雷阵雨", 97: "雷阵雨", 98: "雷阵雨", 99: "雷阵雨",
 }
 
 
@@ -112,6 +112,8 @@ def _open_meteo(city: str, days: int) -> list[dict]:
     if not isinstance(loc, dict):
         return []
     lat, lon = loc.get("latitude"), loc.get("longitude")
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        return []  # 坐标缺失/非法 → 免无效请求，落 wttr 兜底
     fc_url = (f"{OM_FORECAST_URL}?latitude={lat}&longitude={lon}"
               f"&daily=weather_code,temperature_2m_max,temperature_2m_min"
               f"&forecast_days={min(max(days, 0), 16)}&timezone=Asia/Shanghai")

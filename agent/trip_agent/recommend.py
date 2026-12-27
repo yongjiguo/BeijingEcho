@@ -33,8 +33,10 @@ from .llm import LLM
 from .requirement import RequirementState
 from .tools import Tools
 
-# 降雨判定关键词：condition 小写后包含任一即计为雨天
-RAIN_KEYWORDS = ("rain", "drizzle", "thunder", "showers")
+# 降雨判定关键词：condition 小写后包含任一即计为雨天。
+# 中文词覆盖 Open-Meteo 主路径（小雨/中雨/大雨/毛毛雨/冻雨→「雨」，雷阵雨→「雷」）；
+# 英文词兼容 wttr.in 兜底（rain/drizzle/thunder/showers）。
+RAIN_KEYWORDS = ("rain", "drizzle", "thunder", "showers", "雨", "雷")
 WEATHER_UNAVAILABLE = "天气数据暂不可用"
 MAX_CANDIDATES = 5  # Phase A 上限（prompt 要求 3-5 个，超出的机械截断）
 WEATHER_WORKERS = 4

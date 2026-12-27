@@ -1,5 +1,5 @@
 # agent/tests/test_recommend.py
-from trip_agent.recommend import recommend_destinations, CandidateCard
+from trip_agent.recommend import recommend_destinations, CandidateCard, _rain_days_of
 from trip_agent.requirement import RequirementState
 from trip_agent.llm import LLM
 
@@ -16,6 +16,12 @@ def LLM_with(responses):
     seq = iter(responses)
     llm._chat = lambda s, u, mt: next(seq)
     return llm
+
+def test_rain_days_of_chinese_conditions():
+    # Open-Meteo 主路径中文 condition（小雨/雷阵雨/大雨/毛毛雨计雨；晴/多云/雪不计）
+    days = [{"condition": c} for c in ("小雨", "晴", "雷阵雨", "多云", "大雨", "毛毛雨", "雪", "阴")]
+    assert _rain_days_of(days) == 4
+    assert _rain_days_of([{"condition": "Sunny"}]) == 0
 
 def test_candidate_card_full_flow():
     llm = LLM_with([
