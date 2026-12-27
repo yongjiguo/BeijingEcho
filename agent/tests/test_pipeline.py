@@ -36,14 +36,15 @@ class FT:  # 同 test_collect.FakeTools（weather 假件防 wttr.in 真实外呼
     def get_forecast(self, city, days): return [{"condition": "sunny", "high": 3, "low": -5}] * days
 
 
-def _counting_llm(llm: LLM, zh_first: bool = True):
-    """计数式 _chat：第 1 次返回中文 fixture（N4 编排），其后返回英文翻译样稿。"""
+def _counting_llm(llm: LLM, zh_first: bool = True, zh_text: str | None = None):
+    """计数式 _chat：第 1 次返回中文 fixture（N4 编排；zh_text 可替换编排响应文本），其后返回英文翻译样稿。"""
     calls = {"n": 0}
+    first = zh_text if zh_text is not None else FIXTURE.read_text(encoding="utf-8")
 
     def _chat(s, u, m):
         calls["n"] += 1
         if calls["n"] == 1 and zh_first:
-            return FIXTURE.read_text(encoding="utf-8")
+            return first
         return json.dumps(_en_tripdata(), ensure_ascii=False)
 
     llm._chat = _chat
@@ -321,11 +322,12 @@ def test_pipeline_accepts_enhancements_without_behavior_change(tmp_path, monkeyp
     assert "generationMode" not in result.trip_data      # 仅贯穿：其余增强项尚未实现
 
 
-def _run_recording(out_dir: pathlib.Path, **kw):
-    """跑一遍管线，返回 (PipelineResult, 每次 LLM 调用的 (system, user) 入参)。"""
+def _run_recording(out_dir: pathlib.Path, zh_text: str | None = None, **kw):
+    """跑一遍管线，返回 (PipelineResult, 每次 LLM 调用的 (system, user) 入参)。
+    zh_text：第 1 次编排响应文本（缺省中文 fixture）。"""
     seen: list = []
     llm = LLM(api_key="test")
-    _counting_llm(llm)                      # 第 1 次编排回中文 fixture，其后回英文样稿
+    _counting_llm(llm, zh_text=zh_text)     # 第 1 次编排回中文（fixture 或 zh_text），其后回英文样稿
     inner = llm._chat
 
     def _chat(s, u, m):
@@ -356,6 +358,16 @@ def _strip_appendix(prompt: str) -> str:
     return prompt[:start - 2] + prompt[end:]
 
 
+def _link_ok_fixture_text() -> str:
+    """衔接合规的编排响应：原 fixture D6「18:00 晚餐 → 19:30 自驾赴机场」缓冲仅 1.5h（< 2h），
+    深度模式会触发 E4 衔接重排；把赴机场/值机推迟到 20:15/21:00（航班 00:40 起飞，仍满足
+    提前 4 小时到），其余逐字不变——供「深度 = 缺省」对照测试隔离 E4 的重排分支。"""
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    last = raw["days"][-1]["activities"]
+    last[-2]["time"], last[-1]["time"] = "20:15", "21:00"
+    return json.dumps(raw, ensure_ascii=False)
+
+
 def test_pipeline_deep_preset_identical_to_default(tmp_path):
     """零行为变化硬标准：deep_preset（全开）与缺省（全关）的编排 prompt、sources 采集落盘
     逐字一致；tripData 与翻译输入仅多出 E7 声明两键（Task 4 起 declare 已实现：
@@ -363,15 +375,22 @@ def test_pipeline_deep_preset_identical_to_default(tmp_path):
     剔除两键后逐字一致。
 
     Task 7（E1）起编排 user prompt 另有恰一段附录块（APPENDIX_OPEN…APPENDIX_CLOSE，
-    UGC 边界内），剔除后与缺省逐字一致；system prompt、调用次数不变。
+    UGC 边界内），剔除后与缺省逐字一致。
+    Task 8（E4）起深度 system prompt 末尾恰追加 LINK_RULES_BLOCK（普通模式不变），两侧都用
+    衔接合规的编排响应（_link_ok_fixture_text），隔离「LINK_CHECK 重排 1 次后降级」分支后
+    调用次数不变、tripData 一致（无衔接提示）；衔接重排/降级本身由 test_plan 锁定。
     本文件 FT 假件没有 search_notes/fetch_detail → xhs_details 为空，search_poi 回 None
     → poi_facts 为空，food 为空，但 search_hotels 回 1 家 → 附录只含「酒店详情」一节
     （非空，剔除路径真实生效）；若假件材料全空则附录为 ""、prompt 本就一致，剔除为恒等。"""
     from trip_agent.pipeline import deep_preset
-    base, base_seen = _run_recording(tmp_path / "base")
-    deep, deep_seen = _run_recording(tmp_path / "deep", enhancements=deep_preset())
+    from trip_agent.plan import LINK_RULES_BLOCK, ORCHESTRATION_SYSTEM
+    zh = _link_ok_fixture_text()
+    base, base_seen = _run_recording(tmp_path / "base", zh_text=zh)
+    deep, deep_seen = _run_recording(tmp_path / "deep", zh_text=zh, enhancements=deep_preset())
     assert base_seen and len(deep_seen) == len(base_seen)
-    assert deep_seen[0][0] == base_seen[0][0]                     # system prompt 逐字一致
+    assert base_seen[0][0] == ORCHESTRATION_SYSTEM                        # 普通 system 不变
+    assert deep_seen[0][0] == ORCHESTRATION_SYSTEM + "\n\n" + LINK_RULES_BLOCK  # 深度恰追加衔接规则块
+    assert not any("【衔接提示" in t for t in deep.trip_data["tips"])     # 合规数据不降级
     assert base.digest.appendix == "" and deep.digest.appendix   # 普通无附录、深度有附录（酒店节）
     assert _strip_appendix(deep_seen[0][1]) == base_seen[0][1]    # 剔除附录块后编排 user prompt 逐字一致
     en_in = json.loads(deep_seen[1][1])                     # 翻译输入 = tripData JSON，随数据多出声明两键（spec D7）

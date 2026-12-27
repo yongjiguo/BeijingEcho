@@ -745,3 +745,88 @@ def test_build_itinerary_sends_appendix_within_boundary_on_every_attempt():
     llm2._chat = lambda s, u, mt: (plain.append(u), fake2.next())[1]
     build_itinerary(REQ, _material_digest(), llm2)
     assert APPENDIX_OPEN not in plain[0] and UGC_TEXT not in plain[0]
+
+# ---- 深度模式 Task 8：E4 衔接验证——LINK_CHECK 只重排 1 次，再失败降级为 tips 衔接提示 ----
+
+
+def _link_ok_fixture() -> dict:
+    """衔接合规的 fixture 变体：原 D6「18:00 晚餐 → 19:30 自驾赴机场」缓冲仅 1.5h（< 2h），
+    把赴机场/值机推迟到 20:15/21:00（航班 00:40 起飞，仍满足提前 4 小时到）；其余逐字不变。
+    D0 本身合规：14:45 落地 → 取车/入住（转场）→ 17:15 首个真实活动 ≥ 16:15。"""
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    last = raw["days"][-1]["activities"]
+    last[-2]["time"], last[-1]["time"] = "20:15", "21:00"
+    return raw
+
+
+def _link_bad_fixture() -> dict:
+    """到达日衔接违规：落地 14:45 后 15:45 直接排首个真实活动（< 16:15）；其余同 _link_ok_fixture。"""
+    raw = _link_ok_fixture()
+    raw["days"][0]["activities"][1] = {"time": "15:45", "name": "三里屯太古里", "duration": "1h",
+                                       "cost": 0, "transport": "", "note": ""}
+    return raw
+
+
+_LINK_TIP = ("【衔接提示】落地 14:45 后首个活动 15:45 开始，缓冲不足 1.5 小时"
+             "（取行李+进城）；首个活动最早 16:15 开始")
+
+
+def _recording_llm(fake: FakeLLM):
+    """记录每次 LLM 调用 (system, user) 的 _chat；返回 (llm, systems, users)。"""
+    systems: list[str] = []
+    users: list[str] = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, mt: (systems.append(s), users.append(u), fake.next())[2]
+    return llm, systems, users
+
+
+def test_build_itinerary_link_retry_once_then_degrades():
+    """两轮均衔接违规 → 只重排 1 次（calls == 2 而非 3），第 2 轮丢弃 LINK_CHECK、tips 追加
+    「【衔接提示】+ message」，结果正常返回且过终检（终检不传 link_check，降级结果不被打回）。"""
+    from trip_agent.enhancements import deep_preset
+    fake = FakeLLM([json.dumps(_link_bad_fixture(), ensure_ascii=False)] * 2)
+    llm, systems, users = _recording_llm(fake)
+    data = build_itinerary(REQ, DIGEST, llm, enhancements=deep_preset())
+    assert fake.used == 2                                   # 首次编排 + 1 次衔接重排；第 2 次违规不再重排
+    assert validate_trip(data) == []                        # 降级结果可出稿
+    assert data["tips"][-1] == _LINK_TIP                    # 衔接提示追加在 tips 末尾
+    assert "[LINK_CHECK]" in users[1] and "16:15" in users[1]  # 首次违规照常回灌重排（含 fix_hint 时间点）
+    assert users[1].count("[LINK_CHECK]") == 1
+
+
+def test_build_itinerary_link_retry_fixes():
+    """首轮违规、重排后合规 → calls == 2 正常返回，tips 无衔接提示；重试 prompt 含 LINK_CHECK 与 fix_hint。"""
+    from trip_agent.enhancements import deep_preset
+    fake = FakeLLM([json.dumps(_link_bad_fixture(), ensure_ascii=False),
+                    json.dumps(_link_ok_fixture(), ensure_ascii=False)])
+    llm, systems, users = _recording_llm(fake)
+    data = build_itinerary(REQ, DIGEST, llm, enhancements=deep_preset())
+    assert fake.used == 2
+    assert not any("【衔接提示" in t for t in data["tips"])
+    assert data["days"][0]["activities"][1]["name"] == "自驾出发（机场取车后）"   # 第 2 轮（修复版）胜出
+    assert "[LINK_CHECK]" in users[1]
+    assert "将 days[0] 首个活动推迟到 16:15 之后，或移到次日" in users[1]      # fix_hint 回灌
+
+
+def test_build_itinerary_link_rules_only_when_enabled():
+    """deep：system 在 ORCHESTRATION_SYSTEM 末尾恰追加 LINK_RULES_BLOCK（首行「【衔接缓冲】」）；
+    normal：system 逐字不变，且对衔接违规数据 calls == 1 直接返回（不校验、不重排、不写衔接提示）。"""
+    from trip_agent.enhancements import deep_preset
+    from trip_agent.plan import LINK_RULES_BLOCK
+    assert LINK_RULES_BLOCK.splitlines()[0] == "【衔接缓冲】"
+    assert "至少预留 1.5 小时" in LINK_RULES_BLOCK and "至少预留 2 小时" in LINK_RULES_BLOCK
+    assert "【衔接缓冲】" not in ORCHESTRATION_SYSTEM               # 普通模式 prompt 零变化
+    # deep：合规数据一次通过，system 恰为 ORCHESTRATION_SYSTEM + "\n\n" + LINK_RULES_BLOCK
+    fake = FakeLLM([json.dumps(_link_ok_fixture(), ensure_ascii=False)])
+    llm, systems, users = _recording_llm(fake)
+    data = build_itinerary(REQ, DIGEST, llm, enhancements=deep_preset())
+    assert fake.used == 1
+    assert systems == [ORCHESTRATION_SYSTEM + "\n\n" + LINK_RULES_BLOCK]
+    assert not any("【衔接提示" in t for t in data["tips"])
+    # normal：同一份违规数据不触发衔接校验 → 单次调用直接返回
+    fake = FakeLLM([json.dumps(_link_bad_fixture(), ensure_ascii=False)])
+    llm, systems, users = _recording_llm(fake)
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert fake.used == 1 and systems == [ORCHESTRATION_SYSTEM]
+    assert data["days"][0]["activities"][1]["name"] == "三里屯太古里"       # 违规数据原样放行
+    assert not any("【衔接提示" in t for t in data["tips"])

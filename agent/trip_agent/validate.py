@@ -2,9 +2,11 @@
 
 接口契约（Task 7 编排重试循环消费 Issue.fix_hint 让 LLM 自修）：
 - Issue(issue_type, path, message, fix_hint)
-- validate_trip(data: dict, expected_party=None) -> list[Issue]，空列表 = 通过；
+- validate_trip(data: dict, expected_party=None, link_check=False) -> list[Issue]，空列表 = 通过；
   expected_party 为 (adults, children, elders) 三元组，非 None 时校验顶层人数一致性
-  （PARTY_MISMATCH）——期望值经参数传入而非塞进 tripData，不污染对外形状
+  （PARTY_MISMATCH）——期望值经参数传入而非塞进 tripData，不污染对外形状；
+  link_check（深度模式 E4，Task 8）为 True 时额外做落地/返程衔接缓冲校验（LINK_CHECK），
+  缺省 False 时行为与引入前逐字一致
 
 规则口径与 skill-patches/travel-planner 的 normalize/lint 对齐：
 - 合计不手填：各分类 subtotal 由 items 求和；total 由各分类求和；
@@ -16,6 +18,9 @@
 - dayLabel 统一 D<序号>，到达日为 D0
 - 日编号（D3 / Day 3）只出现在 dayLabel，正文一律写日期（MM/DD）
 - weather.icon 取值限定枚举；meal 活动必须有 meal.name / meal.perPerson
+- 衔接缓冲（link_check=True 时）：到达日首个真实活动 ≥ 落地 + 90 分钟；
+  返程日末个真实活动结束 ≤ 前往机场 − 120 分钟。tripData 无结构化起降时间字段，
+  落地/返程靠活动名正则识别，时间靠活动 time/duration 推算
 """
 from __future__ import annotations
 
@@ -31,12 +36,23 @@ WEATHER_ICON = "WEATHER_ICON"
 MEAL_FIELDS = "MEAL_FIELDS"
 PARTY_MISMATCH = "PARTY_MISMATCH"  # 顶层人数与需求（期望值）不一致（M2b Task 6）
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 形状门（days / budget / weather 形态、hotels 项 name、budget 五分类），语义同 plan.py
+LINK_CHECK = "LINK_CHECK"  # 衔接缓冲不足（深度模式 E4）：落地后首个活动过早 / 返程前末个活动过晚
+
+# 衔接缓冲（E4）：落地 → 首个真实活动（取行李 + 进城）；末个真实活动结束 → 前往机场（转场 + 值机）
+ARRIVAL_BUFFER_MIN = 90
+DEPARTURE_BUFFER_MIN = 120
+# 活动名特征词（航班在 tripData 里只以活动名自由文本出现，无结构化起降字段）
+ARRIVAL_RE = re.compile(r"落地|到达|抵达")
+DEPART_RE = re.compile(r"起飞|航班|前往机场|机场|返程|离港|送机")
+TRANSFER_RE = re.compile(r"落地|到达|抵达|入住|取行李|取车|出发|前往|回酒店|返回|接驳")
 
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
 DAY_LABEL_RE = re.compile(r"D\d+$")
 WEATHER_ICONS = {"sunny", "cloudy", "overcast", "rainy", "stormy", "snowy", "partlyCloudy"}
 _BUDGET_CATS = ("transport", "accommodation", "food", "tickets", "other")
 _EPS = 0.01  # 金额浮点容差
+_HM_RE = re.compile(r"(\d{1,2}):(\d{2})")
+_DURATION_RE = re.compile(r"(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+(?:\.\d+)?)\s*m)?")
 
 
 @dataclass
@@ -272,6 +288,117 @@ def _check_days(data: dict, issues: list[Issue]) -> None:
                 ))
 
 
+def _parse_hm(value) -> int | None:
+    """活动 time "HH:MM" → 当日分钟数；非法/缺失 → None（调用方据此跳过该条规则）。"""
+    if not isinstance(value, str):
+        return None
+    m = _HM_RE.fullmatch(value.strip())
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        return None
+    return h * 60 + mi
+
+
+def _fmt_hm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _duration_hours(value) -> float:
+    """活动 duration → 小时："1.5h" / "45m" / "1h30m"；空或非法 → 0（餐点活动常无 duration）。"""
+    if not isinstance(value, str):
+        return 0.0
+    m = _DURATION_RE.fullmatch(value.strip().lower())
+    if not m or not any(m.groups()):
+        return 0.0
+    hours, minutes = m.group(1), m.group(2)
+    return (float(hours) if hours else 0.0) + (float(minutes) if minutes else 0.0) / 60
+
+
+def _acts(day) -> list[dict]:
+    acts = day.get("activities") if isinstance(day, dict) else None
+    return [a for a in acts if isinstance(a, dict)] if isinstance(acts, list) else []
+
+
+def _name(a: dict) -> str:
+    return str(a.get("name") or "")
+
+
+def _check_arrival_link(day, issues: list[Issue]) -> None:
+    """规则①（到达日 days[0]）：首个 name 匹配 ARRIVAL_RE 的活动 = 落地；其后首个 name
+    不匹配 TRANSFER_RE 的活动 = 首个真实活动（取车/入住等转场活动跳过），须满足
+    time ≥ 落地 time + ARRIVAL_BUFFER_MIN。找不到落地/真实活动或 time 非 HH:MM → 沉默。
+    """
+    acts = _acts(day)
+    land_idx = next((i for i, a in enumerate(acts) if ARRIVAL_RE.search(_name(a))), None)
+    if land_idx is None:
+        return
+    real = next((a for a in acts[land_idx + 1:] if not TRANSFER_RE.search(_name(a))), None)
+    if real is None:
+        return
+    land = acts[land_idx]
+    land_t, real_t = _parse_hm(land.get("time")), _parse_hm(real.get("time"))
+    if land_t is None or real_t is None:
+        return
+    earliest = land_t + ARRIVAL_BUFFER_MIN
+    if real_t >= earliest:
+        return
+    issues.append(Issue(
+        LINK_CHECK,
+        "days[0].activities",
+        f"落地 {land.get('time')} 后首个活动 {real.get('time')} 开始，"
+        f"缓冲不足 1.5 小时（取行李+进城）；首个活动最早 {_fmt_hm(earliest)} 开始",
+        f"将 days[0] 首个活动推迟到 {_fmt_hm(earliest)} 之后，或移到次日",
+    ))
+
+
+def _check_departure_link(day, issues: list[Issue]) -> None:
+    """规则②（返程日 days[-1]）：最后一个 name 匹配 DEPART_RE 的活动 = 走向机场；其前最后一个
+    name 不匹配 TRANSFER_RE|DEPART_RE 的活动 = 末个真实活动（餐点活动亦视为真实活动），
+    须满足 time + duration ≤ 走向机场 time − DEPARTURE_BUFFER_MIN。找不到或 time 非 HH:MM → 沉默。
+    """
+    acts = _acts(day)
+    depart_idx = next((i for i in range(len(acts) - 1, -1, -1) if DEPART_RE.search(_name(acts[i]))), None)
+    if depart_idx is None:
+        return
+    real = next((a for a in reversed(acts[:depart_idx])
+                 if not TRANSFER_RE.search(_name(a)) and not DEPART_RE.search(_name(a))), None)
+    if real is None:
+        return
+    depart = acts[depart_idx]
+    depart_t, real_t = _parse_hm(depart.get("time")), _parse_hm(real.get("time"))
+    if depart_t is None or real_t is None:
+        return
+    end_t = real_t + round(_duration_hours(real.get("duration")) * 60)
+    latest_end = depart_t - DEPARTURE_BUFFER_MIN
+    if end_t <= latest_end:
+        return
+    earliest_depart = end_t + DEPARTURE_BUFFER_MIN
+    issues.append(Issue(
+        LINK_CHECK,
+        "days[-1].activities",
+        f"末个活动 {_fmt_hm(end_t)} 结束，距前往机场 {depart.get('time')} 不足 2 小时"
+        f"（转场+值机）；末个活动最晚 {_fmt_hm(latest_end)} 结束，或前往机场不早于 {_fmt_hm(earliest_depart)}",
+        f"将返程日最后一个活动提前到 {_fmt_hm(latest_end)} 前结束，"
+        f"或推迟前往机场到 {_fmt_hm(earliest_depart)} 之后",
+    ))
+
+
+def _check_links(data: dict, issues: list[Issue]) -> None:
+    """衔接缓冲（深度模式 E4）：到达日落地 → 首个真实活动 ≥ 90 分钟；返程日末个真实活动
+    结束 → 前往机场 ≥ 120 分钟。days 非列表/为空、单日行程（无返程日）或识别不到落地/
+    返程活动时对应规则沉默；只有 validate_trip(link_check=True) 才调用（普通模式零变化）。
+    """
+    days = data.get("days")
+    if not isinstance(days, list):
+        return
+    if days and isinstance(days[0], dict):
+        _check_arrival_link(days[0], issues)
+    if len(days) >= 2 and isinstance(days[-1], dict):
+        _check_departure_link(days[-1], issues)
+
+
 def _iter_strings(obj, path: str):
     if isinstance(obj, str):
         yield path, obj
@@ -373,11 +500,14 @@ def _check_structure(data: dict, issues: list[Issue]) -> tuple[bool, bool]:
     return days_ok, budget_ok
 
 
-def validate_trip(data: dict, expected_party: tuple | None = None) -> list[Issue]:
+def validate_trip(data: dict, expected_party: tuple | None = None,
+                  link_check: bool = False) -> list[Issue]:
     """校验 tripData，返回问题列表；空列表 = 通过。
 
     expected_party（可选，M2b Task 6）：(adults, children, elders) 三元组，非 None
     时额外校验顶层人数一致性（PARTY_MISMATCH）；缺省 None 时行为与旧版逐字一致。
+    link_check（可选，深度模式 E4）：True 时额外做落地/返程衔接缓冲校验（LINK_CHECK，
+    由编排侧决定重排 1 次后降级为 tips）；缺省 False 时不校验衔接，行为与旧版逐字一致。
     """
     issues: list[Issue] = []
     days_ok, budget_ok = _check_structure(data, issues)
@@ -387,5 +517,7 @@ def validate_trip(data: dict, expected_party: tuple | None = None) -> list[Issue
     if days_ok:
         _check_days(data, issues)
         _check_day_refs(data, issues)
+        if link_check:
+            _check_links(data, issues)
     _check_party(data, issues, expected_party)
     return issues

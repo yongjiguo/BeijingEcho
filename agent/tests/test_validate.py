@@ -137,3 +137,119 @@ def test_validate_party_mismatch():
     assert not any(i.issue_type == "PARTY_MISMATCH"
                    for i in validate_trip(d2, expected_party=(2, 1, 0)))
 
+# ---- 深度模式 Task 8：E4 衔接验证 LINK_CHECK（落地/返程缓冲；仅 link_check=True 时启用） ----
+
+from trip_agent.validate import (  # noqa: E402
+    LINK_CHECK, _check_links, _duration_hours, _parse_hm)
+
+
+def _day(acts, label="D0"):
+    return {"dayLabel": label, "date": "12/19", "weekday": "五", "theme": "t",
+            "weather": {"icon": "sunny", "high": 1, "low": 0}, "activities": acts}
+
+
+def _act(time, name, duration="1h", **kw):
+    return {"time": time, "name": name, "duration": duration,
+            "cost": 0, "transport": "", "note": "", **kw}
+
+
+def _two_days(first, last):
+    return {"days": [_day(first), _day(last, "D1")]}
+
+
+_SIGHTSEEING = [_act("09:00", "故宫博物院", "3h")]
+# 到达日形状同 beijing fixture D0：落地 → 取车（转场）→ 入住（转场）→ 首个真实活动
+_ARRIVAL_OK = [_act("14:45", "落地首都机场 T3（EK306）"), _act("15:45", "自驾出发（机场取车后）"),
+               _act("17:00", "建国门索菲特大酒店入住"), _act("17:15", "王府井步行街", "0.75h")]
+_ARRIVAL_BAD = [_act("14:45", "落地首都机场 T3（EK306）"), _act("15:30", "王府井步行街")]
+
+
+def test_check_links_arrival_ok():
+    # 落地 14:45；取车/入住均为转场活动跳过；首个真实活动 17:15 ≥ 16:15 → 通过；末日无航班 → 规则②沉默
+    issues: list = []
+    _check_links(_two_days(_ARRIVAL_OK, _SIGHTSEEING), issues)
+    assert issues == []
+
+
+def test_check_links_arrival_violated():
+    # 落地 14:45 后 15:30 直接排首个活动（< 落地 + 90 分钟 = 16:15）→ 1 条 LINK_CHECK
+    issues: list = []
+    _check_links(_two_days(_ARRIVAL_BAD, _SIGHTSEEING), issues)
+    assert [i.issue_type for i in issues] == [LINK_CHECK]
+    assert issues[0].path == "days[0].activities"
+    assert issues[0].message.startswith("落地 14:45 后首个活动 15:30 开始，缓冲不足 1.5 小时")
+    assert "16:15" in issues[0].message                  # 降级 tips 只带 message，须含可执行的最早时间
+    assert issues[0].fix_hint == "将 days[0] 首个活动推迟到 16:15 之后，或移到次日"
+
+
+def test_check_links_departure_violated():
+    # 末个活动 10:00 + 1.5h = 11:30 结束，距 11:30 前往机场不足 2 小时 → 1 条 LINK_CHECK
+    issues: list = []
+    _check_links(_two_days(_SIGHTSEEING, [_act("10:00", "北海公园", "1.5h"), _act("11:30", "前往机场 T3")]), issues)
+    assert [i.issue_type for i in issues] == [LINK_CHECK]
+    assert issues[0].path == "days[-1].activities"
+    assert issues[0].message.startswith("末个活动 11:30 结束，距前往机场 11:30 不足 2 小时")
+    assert "13:30" in issues[0].message                  # 前往机场不早于 末活动结束 + 120 分钟
+    assert "09:30" in issues[0].fix_hint and "13:30" in issues[0].fix_hint
+
+
+def test_check_links_departure_ok():
+    # 同上但 14:00 才前往机场：11:30 ≤ 14:00 − 120 分钟 → 通过
+    issues: list = []
+    _check_links(_two_days(_SIGHTSEEING, [_act("10:00", "北海公园", "1.5h"), _act("14:00", "前往机场 T3")]), issues)
+    assert issues == []
+
+
+def test_check_links_boundaries_pass():
+    # 边界：首个活动恰在落地 + 90 分钟、末活动结束恰在前往机场 − 120 分钟 → 均通过（≥ / ≤）
+    issues: list = []
+    _check_links(_two_days([_act("14:45", "落地首都机场 T3"), _act("16:15", "王府井步行街")],
+                           [_act("10:00", "北海公园", "1.5h"), _act("13:30", "前往机场 T3")]), issues)
+    assert issues == []
+
+
+def test_check_links_silent_without_arrival_or_departure():
+    # 两日都无落地/起飞活动 → 两条规则都沉默
+    issues: list = []
+    _check_links(_two_days(_SIGHTSEEING, [_act("10:00", "天坛公园")]), issues)
+    assert issues == []
+
+
+def test_check_links_silent_on_single_day_or_missing_times():
+    # 单日行程无返程日 → 规则②沉默（到达日规则①照常，此处合规）；time 非 HH:MM → 规则①沉默（不抛异常）
+    issues: list = []
+    _check_links({"days": [_day(_ARRIVAL_OK)]}, issues)
+    assert issues == []
+    issues = []
+    _check_links(_two_days([_act("落地后", "落地首都机场 T3"), _act("15:30", "王府井步行街")], _SIGHTSEEING), issues)
+    assert issues == []
+
+
+def test_check_links_departure_treats_meal_as_real_activity():
+    # 餐点活动视为真实活动（brief 裁定）：末个真实活动是 18:00 晚餐（无 duration → 18:00 结束），
+    # 19:30 前往机场 → 18:00 > 17:30 → 报 LINK_CHECK
+    issues: list = []
+    _check_links(_two_days(_SIGHTSEEING, [
+        _act("15:00", "后海", "2h"), _act("17:15", "回酒店取行李"),
+        {"time": "18:00", "name": "晚餐", "meal": {"name": "简餐", "perPerson": 60}},
+        _act("19:30", "自驾赴首都机场 T3", "1.2h")]), issues)
+    assert [i.issue_type for i in issues] == [LINK_CHECK]
+    assert issues[0].message.startswith("末个活动 18:00 结束，距前往机场 19:30 不足 2 小时")
+
+
+def test_parse_hm_and_duration_hours():
+    assert _parse_hm("14:45") == 885 and _parse_hm("9:05") == 545
+    assert _parse_hm("") is None and _parse_hm("落地后") is None
+    assert _parse_hm("25:00") is None and _parse_hm("12:60") is None and _parse_hm(None) is None
+    assert _duration_hours("1.5h") == 1.5 and _duration_hours("45m") == 0.75
+    assert _duration_hours("1h30m") == 1.5 and _duration_hours("1h") == 1.0
+    assert _duration_hours("") == 0 and _duration_hours("半天") == 0 and _duration_hours(None) == 0
+
+
+def test_validate_trip_link_check_off_by_default():
+    """缺省不校验衔接（普通模式零变化）；link_check=True 时报 LINK_CHECK。"""
+    data = _two_days(_ARRIVAL_BAD, _SIGHTSEEING)
+    assert validate_trip(data) == []
+    issues = validate_trip(data, link_check=True)
+    assert [i.issue_type for i in issues] == [LINK_CHECK]
+

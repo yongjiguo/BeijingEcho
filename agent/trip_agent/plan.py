@@ -31,7 +31,8 @@ highlights/area/rating 缺失/None 补 ""，页面 JS 对空串安全，同样�
 issue（TIME_ORDER/DAY_REF_IN_TEXT/WEATHER_ICON/MEAL_FIELDS/
 TICKETS_ACTIVITY_MISMATCH/STRUCTURE；expected_party=req 三人数，期望值经
 参数传入不写进 tripData）→ issues 为空返回，非空拼进下一轮
-user prompt。
+user prompt。深度模式 link_check 开启时另校验衔接缓冲（LINK_CHECK，Task 8 E4）：
+LINK_CHECK 只触发 1 次重排，再出现则丢弃并降级为 tips「【衔接提示】」，不阻塞出稿。
 LLMParseError 捕获后同样作为一轮失败继续重试；LLMError 直接上抛（放弃）。
 """
 from __future__ import annotations
@@ -45,7 +46,7 @@ from .enhancements import Enhancements, normal_preset
 from .llm import LLM, LLMParseError
 from .models import TripRequest
 from .timing import EventFn, timed
-from .validate import Issue, validate_trip
+from .validate import LINK_CHECK, Issue, validate_trip
 
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 结构类 issue_type（validate 侧同名常量语义一致）
 # budget 五分类键（与 validate._BUDGET_CATS 口径一致，双实现不互相 import 私有名；
@@ -112,6 +113,12 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 - hotels[i]：{name(str), area(str), pricePerNight(num), highlights(str), rating(str)}
 - budget：{transport, accommodation, food, tickets, other} 五分类（每类 {items:[{name(str), cost(num)}], subtotal(num)}）＋ total(num) ＋ perPerson(num)；除五分类与 total/perPerson 外不得新增任何 budget 顶层键
 - tips[i]：str"""
+
+# 衔接缓冲规则（深度模式 E4，Task 8）：enhancements.link_check 为真时追加在 ORCHESTRATION_SYSTEM
+# 末尾（普通模式 system prompt 逐字不变），与 validate._check_links 的两条规则同口径
+LINK_RULES_BLOCK = """【衔接缓冲】
+- 到达日：落地后至少预留 1.5 小时（取行李+进城）再安排首个活动
+- 返程日：末个活动结束到前往机场/起飞至少预留 2 小时（转场+值机）"""
 
 
 class ItineraryError(Exception):
@@ -536,20 +543,26 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     注入后 N4 才能编排出与摘要/修正一致的行程；缺省 None 时 prompt 不含对话块。
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
     附录注入（Task 7，E1）不经此开关：distill 已按 enhancements.appendix 把附录写进
-    digest.appendix，_base_user_prompt 据此注入；link_check 由后续任务实现。
+    digest.appendix，_base_user_prompt 据此注入。
+    link_check（Task 8，E4）：为真时 system 追加 LINK_RULES_BLOCK、validate_trip 开启衔接
+    校验；LINK_CHECK 问题只触发 1 次重排，再出现则丢弃并把「【衔接提示】+ message」追加进
+    data["tips"]（降级不阻塞出稿；其余 issue 的重试逻辑不变）。普通模式不校验衔接，零变化。
     events（可选，深度模式 Task 3）：每次 llm.complete_json 尝试退出时发 timing 事件
     （stage=orchestrate.attempt<N>，N 从 1 起，解析失败那轮也发）；缺省 None 静默。
     """
     enhancements = enhancements or normal_preset()
+    link_check = bool(enhancements and enhancements.link_check)
+    system = ORCHESTRATION_SYSTEM + ("\n\n" + LINK_RULES_BLOCK if link_check else "")
     base_prompt = _base_user_prompt(req, digest, insights, history)
     max_attempts = 1 + max_retries
     issues: list[Issue] = []
     retry_note = ""
+    link_retry_used = False  # LINK_CHECK 只重排 1 次（重排 = 完整编排重跑 60-90s，D5 时间预算）
     attempt = 0
     for attempt in range(1, max_attempts + 1):
         try:
             with timed(events, f"orchestrate.attempt{attempt}"):
-                data = llm.complete_json(ORCHESTRATION_SYSTEM, base_prompt + retry_note)
+                data = llm.complete_json(system, base_prompt + retry_note)
         except LLMParseError as exc:
             if attempt >= max_attempts:
                 raise ItineraryError([], attempt,
@@ -592,9 +605,24 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                 # .split() 崩溃源），同为确定性修正不消耗重试。
                 _repair_display_strings(data)
                 # 期望人数经参数传入 validate（不写进 tripData 污染对外形状）；
-                # reconcile 已对齐顶层人数，此处为兜底防线。
+                # reconcile 已对齐顶层人数，此处为兜底防线。link_check 仅深度模式开启。
                 issues = validate_trip(
-                    data, expected_party=(req.adults, req.children, req.elders))
+                    data, expected_party=(req.adults, req.children, req.elders),
+                    link_check=link_check)
+                if link_check and any(i.issue_type == LINK_CHECK for i in issues):
+                    if link_retry_used:
+                        # 降级（E4 D5）：衔接重排额度已用完仍违规 → 丢弃 LINK_CHECK，把警示写进
+                        # tips 供用户自行调整，不阻塞出稿；剩余 issue（若有）照常回灌重试。
+                        if not isinstance(data.get("tips"), list):
+                            data["tips"] = []
+                        for iss in issues:
+                            if iss.issue_type == LINK_CHECK:
+                                tip = "【衔接提示】" + iss.message
+                                if tip not in data["tips"]:
+                                    data["tips"].append(tip)
+                        issues = [i for i in issues if i.issue_type != LINK_CHECK]
+                    else:
+                        link_retry_used = True  # 首次出现：照常回灌重排（额度 1 次）
                 if not issues:
                     return data
         retry_note = _retry_suffix(issues)
