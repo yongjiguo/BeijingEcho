@@ -243,6 +243,9 @@
   .tag-cost { background: var(--accent-light); color: var(--accent-dark); }
   .tag-transport { background: var(--success-light); color: #047857; }
   .tag-free { background: var(--primary-light); color: var(--primary-dark); }
+  .family-tag { display: inline-block; font-size: 0.78rem; color: #B45309;
+    background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 8px;
+    padding: 3px 10px; margin-top: 6px; }
 
   /* ---- Meal Card ---- */
   .meal-card {
@@ -654,6 +657,7 @@ function renderDays(days) {
       html += `<div class="tl-time">${a.time}${a.duration ? ' · ' + a.duration : ''}</div><div class="tl-content">`;
       html += `<h4>${a.name}</h4>`;
       if (a.note) html += `<p>${a.note}</p>`;
+      if (a.familyNote) html += '<div class="family-tag">' + (tripData.children ? '👶 ' : '🧓 ') + a.familyNote + '</div>';
       if (a.meal) {
         html += `<div class="meal-card">
           <div class="meal-icon"><span class="icon">${SVG.utensils}</span></div>

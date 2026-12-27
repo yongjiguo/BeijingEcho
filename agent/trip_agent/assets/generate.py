@@ -87,7 +87,8 @@ UI = {
         "SEC_RELIABILITY": "数据可靠度",
         "DEEP_BADGE": "深度思考",
         "REL_DIM": {"flights": "大交通", "hotels": "住宿", "poi_facts": "景点",
-                    "weather": "天气", "xhs_notes": "小红书攻略", "food": "美食", "xhs_detail": "笔记详情"},
+                    "weather": "天气", "xhs_notes": "小红书攻略", "food": "美食", "xhs_detail": "笔记详情",
+                    "crowd": "人群适配"},
         "REL_LEVEL": {"实查": "实时查询", "实查(区间)": "实时查询(价格区间)", "实查(缓存)": "知识库缓存", "参考": "网络参考",
                       "估算": "估算", "本地游": "本地出行"},
     },
@@ -144,7 +145,8 @@ UI = {
         "SEC_RELIABILITY": "Data Reliability",
         "DEEP_BADGE": "Deep Research",
         "REL_DIM": {"flights": "Transport", "hotels": "Hotels", "poi_facts": "Attractions",
-                    "weather": "Weather", "xhs_notes": "Xiaohongshu guides", "food": "Food", "xhs_detail": "Note details"},
+                    "weather": "Weather", "xhs_notes": "Xiaohongshu guides", "food": "Food", "xhs_detail": "Note details",
+                    "crowd": "Family access"},
         "REL_LEVEL": {"实查": "Live lookup", "实查(区间)": "Live lookup (price range)", "实查(缓存)": "KB cache", "参考": "Web reference",
                       "估算": "Estimated", "本地游": "Local trip"},
     },
@@ -230,6 +232,16 @@ def normalize(data, warnings, weather_daily=None):
         if label != raw:
             warnings.append("dayLabel 归一化 %s: %r → %r" % (day.get("date", i), raw, label))
         day["dayLabel"] = label
+
+        # 人群适配（批C Task 9）：familyNote 机械清理（非 str 删、超 120 字截断）——
+        # 放在 days 循环内、budget 段 early return 之前，budget 空的路径也能清理
+        acts = day.get("activities")
+        for act in acts if isinstance(acts, list) else []:
+            note = act.get("familyNote") if isinstance(act, dict) else None
+            if note is not None and not isinstance(note, str):
+                act.pop("familyNote", None)      # 非 str（LLM 杂数）→ 删除
+            elif isinstance(note, str) and len(note) > 120:
+                act["familyNote"] = note[:120]   # 超长 → 截断
 
     if weather_daily is not None:                 # 缺省 None → 完全不动温度键（向后兼容）
         for i, day in enumerate(data.get("days", [])):

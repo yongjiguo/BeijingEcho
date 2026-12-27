@@ -121,6 +121,11 @@ LINK_RULES_BLOCK = """【衔接缓冲】
 - 到达日：落地后至少预留 1.5 小时（取行李+进城）再安排首个活动
 - 返程日：末个活动结束到前往机场/起飞至少预留 2 小时（转场+值机）"""
 
+# 人群适配规则（深度模式 B3）：enhancements.crowd 且有儿童/老人时追加在 system 末尾
+# （与 LINK_RULES_BLOCK 同款机制）；familyNote 只依据附录「人群适配资料」节
+CROWD_RULES_BLOCK = """【人群适配】
+- 活动可选字段 familyNote（str，一句话）：只依据「人群适配资料」节写推车/母婴室/无障碍信息，无资料不写该字段"""
+
 
 class ItineraryError(Exception):
     """重试耗尽仍未产出通过校验的 tripData。"""
@@ -562,12 +567,17 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     校验；LINK_CHECK 问题只触发 1 次重排，再出现或首现于末轮（无剩余重试）则丢弃并把
     「【衔接提示】+ message」追加进 data["tips"]（降级不阻塞出稿；其余 issue 的重试逻辑不变）。
     普通模式不校验衔接，零变化。
+    crowd（批C Task 9，B3）：enhancements.crowd 且 req 有儿童/老人时 system 追加
+    CROWD_RULES_BLOCK，允许 LLM 给活动写 familyNote（normalize 机械清理非 str/超长）。
     events（可选，深度模式 Task 3）：每次 llm.complete_json 尝试退出时发 timing 事件
     （stage=orchestrate.attempt<N>，N 从 1 起，解析失败那轮也发）；缺省 None 静默。
     """
     enhancements = enhancements or normal_preset()
     link_check = bool(enhancements and enhancements.link_check)
+    crowd_check = bool(enhancements and enhancements.crowd) and bool(req.children or req.elders)
     system = ORCHESTRATION_SYSTEM + ("\n\n" + LINK_RULES_BLOCK if link_check else "")
+    if crowd_check:
+        system += "\n\n" + CROWD_RULES_BLOCK
     base_prompt = _base_user_prompt(req, digest, insights, history)
     max_attempts = 1 + max_retries
     issues: list[Issue] = []

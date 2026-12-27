@@ -395,3 +395,33 @@ def test_imperial_block_nine_vars():
         assert token in block
     assert "#0EA5E9" not in block  # 不残留 classic 蓝
 
+# ---- 批C Task 9：familyNote 机械清理 + .family-tag 渲染 + 声明区「人群适配」 ----
+
+def test_family_note_rendered_and_cleaned(tmp_path):
+    from playwright.sync_api import sync_playwright
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["children"] = 1
+    day = next(d for d in data["days"] if len(d.get("activities", [])) >= 2)
+    acts = day["activities"]
+    acts[0]["familyNote"] = "午门有无障碍坡道，可全程推车"
+    acts[1]["familyNote"] = 123                       # 非 str → normalize 删除
+    acts[1].setdefault("name", "占位活动")
+    long_note = "长" * 130
+    acts[-1]["familyNote"] = long_note                # 超 120 → 截断（与 acts[0] 不同条时生效）
+    data["reliability"] = {"crowd": "参考"}
+    out = render_html(data, tmp_path / "plan.html")
+    assert acts[0]["familyNote"] == "午门有无障碍坡道，可全程推车"
+    assert "familyNote" not in acts[1]
+    if acts[-1] is not acts[0]:
+        assert acts[-1]["familyNote"] == long_note[:120]
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        page.goto(out.resolve().as_uri())
+        page.wait_for_selector(".family-tag", timeout=10_000)
+        dom = page.content()
+        tag = page.inner_text(".family-tag").strip()
+        browser.close()
+    assert tag.startswith("👶") and "午门有无障碍坡道" in tag
+    assert "人群适配" in dom
+

@@ -875,3 +875,24 @@ def test_theme_hint_ignores_other_cities():
     req = TripRequest("成都", "青岛", "2026-12-19", 7, 2, 0, 0, None, [])
     data = build_itinerary(req, DIGEST, llm)
     assert data["theme"] == "seaside"
+
+# ---- 批C Task 9：CROWD_RULES_BLOCK 仅在 crowd=True 且有儿童/老人时追加 system ----
+
+def test_crowd_block_only_when_children_or_elders():
+    from trip_agent.enhancements import Enhancements
+    good = FIXTURE.read_text(encoding="utf-8")
+    seen = {}
+    def _llm():
+        llm = LLM(api_key="test")
+        llm._chat = lambda s, u, m: (seen.setdefault("system", s), good)[1]
+        return llm
+    req_child = TripRequest("成都", "北京", "2026-12-19", 7, 2, 1, 0, None, [])
+    build_itinerary(req_child, DIGEST, _llm(), enhancements=Enhancements(crowd=True))
+    assert "【人群适配】" in seen["system"] and "familyNote" in seen["system"]
+    seen.clear()
+    req_alone = TripRequest("成都", "北京", "2026-12-19", 7, 2, 0, 0, None, [])
+    build_itinerary(req_alone, DIGEST, _llm(), enhancements=Enhancements(crowd=True))
+    assert "【人群适配】" not in seen["system"]
+    seen.clear()
+    build_itinerary(req_child, DIGEST, _llm(), enhancements=Enhancements())
+    assert "【人群适配】" not in seen["system"]
