@@ -17,8 +17,14 @@ _NESTED_KEYS，本模块按需解包。
 from __future__ import annotations
 
 import json
+import threading
 
 from .flyai import _NESTED_KEYS, _parse_items, _run_cli
+
+# 进程内互斥：collect 并行池的 food 路与 xhs 路会同时调 search_notes（两个 Chrome
+# 并发拉起互扰、双双失败——2026-12-28 生产实测 36.5s 双估算 vs 单路 17s 成功）。
+# CLI 调用串行化；xhs_detail 路本就串行（E3 顺序保证），锁不改变其时序。
+_CLI_LOCK = threading.Lock()
 
 # 笔记引用键名：搜索结果里笔记 id 的常见别名（按序取首个非空字符串值）
 FEED_ID_KEYS = ("id", "noteId", "note_id", "feedId")
@@ -70,10 +76,11 @@ class XhsClient:
         self.cmd = cmd
 
     def search_notes(self, keyword: str, limit: int = 5) -> list[dict] | None:
-        notes = _parse_items(_run_cli([
-            self.cmd, "call", "xiaohongshu.xhs_search_feeds", f"keyword={keyword}",
-            "--timeout", _MCPORTER_TIMEOUT_MS,
-        ], timeout=XHS_CLI_TIMEOUT))
+        with _CLI_LOCK:
+            notes = _parse_items(_run_cli([
+                self.cmd, "call", "xiaohongshu.xhs_search_feeds", f"keyword={keyword}",
+                "--timeout", _MCPORTER_TIMEOUT_MS,
+            ], timeout=XHS_CLI_TIMEOUT))
         if notes is None:
             return None
         return notes[:max(limit, 0)]
@@ -88,4 +95,5 @@ class XhsClient:
         if xsec_token:
             args.append(f"xsecToken={xsec_token}")
         args += ["--timeout", _MCPORTER_TIMEOUT_MS]
-        return _parse_detail(_run_cli(args, timeout=XHS_CLI_TIMEOUT))
+        with _CLI_LOCK:
+            return _parse_detail(_run_cli(args, timeout=XHS_CLI_TIMEOUT))
