@@ -11,7 +11,7 @@ export default function ErrorCard({ message, usage }) {
   return (
     <div className="error-card">
       {"出了点问题：" + (message || "未知错误")}
-      <span className="retry-hint">请重试：重新发送消息，或点击「🚀 开始规划」再试一次</span>
+      <span className="retry-hint">请重试：重新发送消息，或点击「生成行程页面初稿」再试一次</span>
       {usageText && <span className="usage-note">{usageText}</span>}
     </div>
   );

@@ -9,7 +9,9 @@
 规则口径与 skill-patches/travel-planner 的 normalize/lint 对齐：
 - 合计不手填：各分类 subtotal 由 items 求和；total 由各分类求和；
   perPerson = total ÷ 总人数（adults+children+elders，与 assets/generate.normalize 同口径）
-- tickets 一景点一条，与 activities 非餐活动 cost 标签交叉核对（两者之和须一致）
+- tickets 一景点一条，只收景点门票；交叉核对基准为「排除交通/住宿类活动后的
+  activities cost 合计」（2026-12-26 修：机票/接驳/包车等交通活动的 cost 属
+  transport 分类，不得计入 tickets，否则重复记账）
 - 同一天 activities 的 time（HH:MM）须升序
 - dayLabel 统一 D<序号>，到达日为 D0
 - 日编号（D3 / Day 3）只出现在 dayLabel，正文一律写日期（MM/DD）
@@ -164,12 +166,26 @@ def _check_budget(data: dict, issues: list[Issue]) -> None:
 
 
 def _check_tickets(data: dict, issues: list[Issue]) -> None:
+    # 交通/住宿特征词（2026-12-26 修）：活动名命中即视为交通/住宿类活动，其 cost 属
+    # transport/accommodation 分类，不参与门票交叉核对——旧口径
+    # 「tickets = 所有非餐 activity cost 之和」会把机票/接驳/包车逼进 tickets 造成
+    # 重复记账（19:23 会话实测：总预算虚高一倍，机票在 transport 与 tickets 各计一次）。
+    # 特征词只匹配活动名（2026-12-27 修：此前连 transport 一起匹配，景点写「地铁/网约车
+    # 怎么去」就被整条误伤——故宫/景山门票漏计（10:33 会话实测）；纯交通活动的名字
+    # 本身含「飞往/返回/接驳」等词，只匹配名字足够拦截防重复计）。
+    _NON_TICKET_KW = ("飞机", "航班", "飞往", "返回", "机场", "火车站", "高铁", "动车",
+                      "接驳", "包车", "网约车", "出租车", "地铁", "直通车", "入住", "酒店")
+    def _is_non_ticket(a: dict) -> bool:
+        hay = f"{a.get('name', '')}"
+        return any(k in hay for k in _NON_TICKET_KW)
     act_sum = 0.0
     for di, day in enumerate(data.get("days", [])):
         if not isinstance(day, dict):
             continue
         for ai, a in enumerate(day.get("activities", [])):
             if not isinstance(a, dict) or a.get("meal"):
+                continue
+            if _is_non_ticket(a):
                 continue
             c = a.get("cost", 0)
             if isinstance(c, (int, float)):
@@ -203,8 +219,9 @@ def _check_tickets(data: dict, issues: list[Issue]) -> None:
             TICKETS_ACTIVITY_MISMATCH,
             "budget.tickets.items",
             f"门票交叉核对: budget.tickets.items 分项合计 {_fmt(t_sum)}"
-            f" ≠ activities 非餐活动 cost 标签合计 {_fmt(act_sum)}",
-            f"tickets 一景点一条且与对应 activity cost 同数：调整 budget.tickets.items"
+            f" ≠ 景点门票类活动 cost 合计 {_fmt(act_sum)}（交通/住宿类活动已排除）",
+            f"tickets 只收景点门票，交通（机票/接驳/包车/市内）与住宿费用计入 "
+            f"transport/accommodation、不进 tickets：调整 budget.tickets.items"
             f" 使分项合计等于 {_fmt(act_sum)}，并同步 budget.tickets.subtotal",
         ))
 

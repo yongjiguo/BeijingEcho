@@ -148,7 +148,7 @@ def test_tripdata_json_written_normalized(tmp_path):
     assert on_disk["budget"]["tickets"]["subtotal"] == 504
 
 def test_load_request_fills_defaults(tmp_path):
-    """CLI req.json：TripRequest 九字段 asdict 形状，缺字段给默认值（fields 反射构造）。"""
+    """CLI req.json：TripRequest asdict 形状（hotel 可选），缺字段给默认值（fields 反射构造）。"""
     from trip_agent.pipeline import load_request
     req_json = tmp_path / "req.json"
     req_json.write_text(json.dumps({
@@ -168,6 +168,22 @@ def test_load_request_omits_origin_defaults_none(tmp_path):
     req = load_request(req_json)
     assert req.origin is None
     assert (req.children, req.elders, req.budget, req.preferences) == (0, 0, None, [])
+
+
+def test_load_request_hotel_defaults_none_and_passthrough(tmp_path):
+    """酒店为可选要素：req.json 省略 → hotel=None；给出 → 原样透传。"""
+    from trip_agent.pipeline import load_request
+    omitted = tmp_path / "req_omit.json"
+    omitted.write_text(json.dumps({
+        "destination": "北京", "start_date": "2026-12-19", "days": 7, "adults": 2,
+    }, ensure_ascii=False), encoding="utf-8")
+    assert load_request(omitted).hotel is None
+    given = tmp_path / "req_hotel.json"
+    given.write_text(json.dumps({
+        "destination": "北京", "start_date": "2026-12-19", "days": 7, "adults": 2,
+        "hotel": "北京王府井希尔顿",
+    }, ensure_ascii=False), encoding="utf-8")
+    assert load_request(given).hotel == "北京王府井希尔顿"
 
 def test_cli_missing_req_file_exits_1(tmp_path, capsys):
     """CLI 退出码：异常 → 1，错误打印到 stderr。"""

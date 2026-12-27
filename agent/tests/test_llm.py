@@ -30,6 +30,26 @@ def test_retry_once_then_raise(monkeypatch):  # Review Focus #1 的一半：解�
         llm.complete_json("sys", "user")
     assert fake.used == 2
 
+def test_resend_carries_json_syntax_hint(monkeypatch):
+    """语法层加固（2026-12-19）：解析失败后的第二次调用不再“原样重发”。
+
+    实测两次独立失败（`"duration":120分钟"` 缺左引号 / 长输出整段坏）证明
+    盲掷式重发的命中率不足——第二次必须带上出错位置、错误类型与出错原文，
+    并要求字符串值用双引号。
+    """
+    bad = '{"a": 1, "b": 2分钟"}'      # 值缺左引号 → JSONDecodeError
+    good = '{"a": 1, "b": "2分钟"}'
+    seen: list[str] = []
+    fake = FakeLLM([bad, good])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: (seen.append(user), fake.next())[1])
+    assert llm.complete_json("sys", "原始需求") == {"a": 1, "b": "2分钟"}
+    assert seen[0] == "原始需求"                     # 首次调用不夹带任何提示
+    assert seen[1].startswith("原始需求")             # 原 user 内容保留
+    assert "Expecting" in seen[1]                    # 带 json 的错误类型
+    assert "2分钟" in seen[1]                        # 带出错位置原文
+    assert "双引号" in seen[1]                        # 带明确的修正要求
+
 # ---- 以下为接口契约中上述 brief 用例未覆盖行为的补充锁定（全部不真实外呼） ----
 
 class _FakeResponse:
@@ -91,10 +111,10 @@ def test_chat_posts_contract_and_extracts_content(monkeypatch):
     assert captured["headers"]["authorization"] == "Bearer test"
     assert captured["headers"]["content-type"] == "application/json"
     assert captured["timeout"] == 300
-    assert captured["body"]["model"] == "MiniMax-M4"
+    assert captured["body"]["model"] == "MiniMax-M3.1-Flash"
     assert "response_format" not in captured["body"]  # MiniMax 端点支持不明确，默认不发
-    assert captured["body"]["reasoning_effort"] == "low"  # M4 thinking 不可关闭，压到 low 档防 reasoning 吃满 token 预算
-    assert captured["body"]["temperature"] == 1.0
+    assert captured["body"]["reasoning_effort"] == "low"  # thinking 不可关闭，压到 low 档防 reasoning 吃满 token 预算
+    assert captured["body"]["temperature"] == 0.2  # 降温度降采样方差（原 1.0，见 llm.TEMPERATURE 注释）
     assert captured["body"]["max_completion_tokens"] == 512
     assert captured["body"]["messages"] == [
         {"role": "system", "content": "sys"},
@@ -138,6 +158,41 @@ def test_complete_json_fence_wrapped_output(monkeypatch):
     monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
     assert llm.complete_json("sys", "user") == {"ok": 7}
     assert fake.used == 1  # 剥围栏后首次即成功，不重发
+
+# ---- 括号兜底（2026-12-19 根因：days→hotels 边界偶发多吐一个 `}`） ----
+# 实测 7 次真实输出中 4 次尾部为 `..."}}]}],` 而非 `..."}}]}],`（多一个 `}`），
+# pos 恒为 6125——整段 ~6.5KB 输出作废并触发 LLMParseError → 评审提交 503。
+# 该手误是单字符级的，故在"两次解析都失败"后做确定性有界最小编辑，能救回就不抛错。
+
+def test_complete_json_repairs_extra_closing_brace(monkeypatch):
+    """days→hotels 边界多一个 `}`：对称夹具，两次输出都坏也救回，不再抛 LLMParseError。"""
+    bad = '{"days":[{"activities":[{"a":1}]}}],"hotels":[]}'
+    fake = FakeLLM([bad, bad])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
+    assert llm.complete_json("sys", "user") == {
+        "days": [{"activities": [{"a": 1}]}], "hotels": []}
+    assert fake.used == 2
+
+def test_complete_json_repairs_missing_closing_brackets(monkeypatch):
+    """截断形态（`{` / `[` 未闭合）→ 按未闭合栈补齐右括号救回。"""
+    bad = '{"a": [1, 2'
+    fake = FakeLLM([bad, bad])
+    llm = LLM(api_key="test")
+    monkeypatch.setattr(llm, "_chat", lambda system, user, mt: fake.next())
+    assert llm.complete_json("sys", "user") == {"a": [1, 2]}
+    assert fake.used == 2
+
+def test_repair_json_returns_none_when_unfixable():
+    """有界最小编辑救不回的坏文本 → None（调用方仍抛 LLMParseError）。"""
+    import json as _json
+    from trip_agent.llm import repair_json
+    text = "not json at all"
+    try:
+        _json.loads(text)
+        raise AssertionError("夹具本身就不是坏 JSON")
+    except _json.JSONDecodeError as exc:
+        assert repair_json(text, exc) is None
 
 # ---- token 用量记录（M1 审查欠账补齐：last_usage 单次 + total_usage 累计） ----
 

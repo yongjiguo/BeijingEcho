@@ -664,6 +664,7 @@ function renderState(req, missing) {
       ? "预算 ¥" + req.budget : "预算 " + req.budget]);
     if (Array.isArray(req.preferences) && req.preferences.length)
       identified.push(["⭐", req.preferences.join("、")]);
+    if (req.hotel) identified.push(["🏨", "酒店 " + req.hotel]);
   }
   if (identified.length) {
     const cap = document.createElement("div");

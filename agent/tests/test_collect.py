@@ -47,20 +47,36 @@ def test_collect_degrades_and_marks_reference(tmp_path):
     bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
     assert bundle.reliability["hotels"] == "参考" or bundle.reliability["hotels"] == "估算"
 
-def test_curated_layer_never_short_circuits_poi(tmp_path):
-    """I-1 裁决：curated 与 fact 同 dest+category 共存时，collect 只认 fact 层——
-    curated 恒命中不得短路采集，search_poi 仍被调用、curated 数据不混入 poi_facts。"""
+def test_curated_merged_as_baseline_still_calls_tool(tmp_path):
+    """I-1 裁决修订：curated 作**基线**并入 poi_facts（用其中文名作 key），
+    但**不短路实时检索**——search_poi 仍被调用，实时结果同样并入。"""
     kb = KB(tmp_path / "kb.sqlite")
-    kb.put_fact("北京", "poi", "palace-museum", {"ticket": 60}, layer="curated",
-                verified_at=date.today().isoformat(), ttl_days=None)   # curated 恒新鲜
+    kb.put_fact("北京", "poi", "forbidden-city",
+                {"name": {"zh": "故宫博物院", "en": "Palace Museum"},
+                 "ticket": {"items": [{"offSeason": 40}]}},
+                layer="curated", verified_at=date.today().isoformat(), ttl_days=None)
     kb.put_fact("北京", "poi", "jingshan-park", {"ticket": 2}, layer="fact",
                 verified_at="2000-01-01", ttl_days=30)                 # fact 已过期
     tools = FakeTools()
     req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
     bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
-    assert "poi" in tools.calls                          # search_poi 仍被调用
-    assert "palace-museum" not in bundle.poi_facts       # 只命中 fact，curated 不混入
-    assert bundle.poi_facts["景山公园"]["name"] == "景山公园"   # 来自实查回写
+    assert "poi" in tools.calls                                     # 不短路：实时检索仍被调用
+    assert bundle.poi_facts["故宫博物院"]["ticket"]["items"][0]["offSeason"] == 40  # curated 基线并入
+    assert bundle.poi_facts["景山公园"]["name"] == "景山公园"          # 实时结果同样并入
+
+def test_live_poi_overrides_curated_baseline(tmp_path):
+    """同名条目：实时检索结果覆盖 curated 基线（新鲜度优先）。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    kb.put_fact("北京", "poi", "jingshan-park",
+                {"name": {"zh": "景山公园"}, "ticket": {"items": [{"offSeason": 2}]}},
+                layer="curated", verified_at=date.today().isoformat(), ttl_days=None)
+    tools = FakeTools()
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, tools, tmp_path, lambda n, m: None)
+    got = bundle.poi_facts["景山公园"]
+    assert got.get("ticketInfo") == {"price": 2}                    # 实时结果胜出
+    assert "ticket" not in got                                      # curated 的 ticket 被覆盖
+    assert bundle.reliability["poi_facts"] == "实查"
 
 def test_collect_walks_nested_tools_clients(tmp_path):
     """I-2 保护网：真实 Tools dataclass（嵌套四客户端，注入假实现）也能走通嵌套分支。"""

@@ -10,6 +10,9 @@ class TripRequest:
 
     origin 可空（M2b Task 5 解禁）：本地游/同城出行无出发地，取 None；
     collect 据此跳过机票查询。其余字段语义与顺序不变。
+
+    hotel 可空（酒店要素）：客人已自订的入住酒店名，缺省 None 表示未自订。
+    N1 只问一次且不做必填校验；非空时编排层住宿以它为准且不计入预算。
     """
 
     origin: str | None
@@ -21,3 +24,4 @@ class TripRequest:
     elders: int
     budget: int | None
     preferences: list[str] = field(default_factory=list)
+    hotel: str | None = None

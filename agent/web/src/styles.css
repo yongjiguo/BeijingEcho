@@ -2,20 +2,44 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 以下样式逐块移植自行为基准 agent/api/static/index.html 的 <style>，
-   以保证 React 版与旧页视觉/交互观感逐项等价（青绿主题）。 */
+/* 以下样式逐块移植自行为基准 agent/api/static/index.html 的 <style>。
+   配色已由青绿统一为「天蓝 + 橙」，与行程页 / 评审页一致（见 :root 品牌色）。 */
 
 :root {
-  --primary: #0d9488;
-  --primary-dark: #0f766e;
-  --accent: #f59e0b;
-  --bg: #f6f8fa;
+  /* 品牌色：天蓝主色 + 橙色 CTA（与行程页 template.html、评审页 review-layer 统一） */
+  --primary: #0EA5E9;          /* 装饰层：描边 / 圆点 / 图标 / 浅底 / 渐变（不承载文字） */
+  --primary-ink: #0369A1;      /* 可读层：白底蓝字与蓝底白字均 5.93:1（达 WCAG AA 4.5:1） */
+  --primary-ink-dark: #075985; /* 可读层的 hover（白字 7.56:1） */
+  --primary-dark: #0284C7;
+  --primary-soft: #E0F2FE;   /* 主色浅底（替代原青绿 var(--primary-soft)/var(--primary-soft)） */
+  --primary-disabled: #BAE6FD;
+  --accent: #F97316;           /* 装饰层 */
+  --accent-ink: #C2410C;       /* 可读层：橙底白字 5.18:1（达 WCAG AA 4.5:1） */
+  --accent-dark: #EA580C;
+  --bg: #F8FAFC;
   --card: #ffffff;
-  --ink: #1e293b;
-  --muted: #64748b;
-  --ok: #16a34a;
-  --warn: #d97706;
-  --line: #e2e8f0;
+  --ink: #0F172A;
+  --muted: #64748B;
+  --ok: #10B981;
+  --warn: #D97706;
+  --line: #E2E8F0;
+
+  /* 圆角 3 档（原 7 种取值收敛） */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-pill: 999px;
+
+  /* 阴影 3 档（原 15 处硬编码 rgba） */
+  --sh-1: 0 1px 2px rgba(15,23,42,.06);
+  --sh-2: 0 1px 3px rgba(15,23,42,.08), 0 4px 16px rgba(15,23,42,.06);
+  --sh-3: 0 4px 12px rgba(15,23,42,.10), 0 10px 28px rgba(15,23,42,.08);
+
+  /* 间距基准（4 的倍数） */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px;
+
+  /* 字号 6 档（原 15 种取值收敛） */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14.5px;
+  --fs-md: 16px; --fs-lg: 19px; --fs-xl: 22px;
 }
 
 html, body, #root { height: 100%; }
@@ -47,6 +71,30 @@ body {
 }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
+/* ---- 可访问性：键盘可见焦点（此前 focus-visible 为 0 处）---- */
+:focus-visible {
+  outline: 2px solid var(--primary-ink);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+/* ---- 可访问性：尊重系统「减少动态效果」偏好 ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- 图标（内联 SVG，替代 emoji 当图标）---- */
+.i { flex-shrink: 0; vertical-align: -0.16em; }
+.brand-title, .preview-title, .review-title, .kb-title, .result-banner { display: inline-flex; align-items: center; gap: 6px; }
+.preview-open, .review-open, .r-label, .cand .line { display: inline-flex; align-items: center; gap: 5px; }
+.cta-card button, .welcome-chip { display: inline-flex; align-items: center; gap: 6px; }
+.avatar .i { color: var(--primary-dark); }
+
 /* ---- 应用骨架（旧页 body flex column；#main / .shell / .inputbar） ---- */
 .app-shell { display: flex; flex-direction: column; height: 100%; }
 .app-main { flex: 1; overflow-y: auto; }
@@ -59,18 +107,74 @@ body {
 /* ---- 顶栏 ---- */
 .topbar {
   position: sticky; top: 0; z-index: 10; flex-shrink: 0;
-  background: var(--card);
+  /* 非滚动区分层效果（2026-12-25 用户需求）：白色半透明 + 毛玻璃 + 下投影，
+     对话内容滚动穿过条幅下方时有磨砂层次，与滚动区明确区分 */
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
-  box-shadow: 0 1px 3px rgba(0,0,0,.05);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.07);
 }
 .topbar-inner {
   max-width: 860px; margin: 0 auto; padding: 12px 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
-.brand { display: flex; align-items: baseline; gap: 10px; }
-.brand-title { font-size: 16px; font-weight: 700; color: var(--ink); }
-.brand-sub { font-size: 12px; color: var(--muted); }
+.topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* 返回 echo 主页按钮（2026-12-25）：顶栏品牌左侧圆形 ghost 钮 */
+.back-home {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  cursor: pointer; text-decoration: none;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.back-home:hover { background: var(--primary-soft); color: var(--primary-ink); border-color: var(--primary-ink); }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+/* 有任务名时品牌行改垂直居中（2026-12-26 视觉修正）：胶囊徽章 baseline 对齐会偏位 */
+.brand.has-task { align-items: center; }
+/* 顶栏文案一律不折行（2026-12-25 用户反馈：窄屏「行程管家/AI 旅行规划/就绪」被挤成两行） */
+.brand-title, .brand-sub, .conn, .new-task { white-space: nowrap; }
+.brand-title { font-size: 18.4px; font-weight: 700; color: var(--ink); }
+/* 标题+图标调大 15%（2026-12-26 用户定值）：16→18.4px，配套图标 20→23（TopBar.jsx） */
+/* 副标题位（2026-12-26 动态化）：无会话=「AI 旅行规划」纯文字；有会话=当前任务名
+   （重命名 > 目的地 > 首条消息前16字），浅蓝胶囊徽章（与任务列表状态徽章同语言），
+   超长省略、悬停看全名 */
+.brand-sub {
+  font-size: 12px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; max-width: 360px;
+}
+.brand-sub.has-session {
+  flex-shrink: 1; min-width: 0;
+  padding: 3px 11px; border-radius: 16px;
+  /* 圆角 99px→16px（2026-12-26 用户定）：与对话气泡 16px 大圆角一致（气泡带 4px
+     指向小角，胶囊为四角同值 16px 不带指向角）；编辑态 input 同 class 一并生效 */
+  background: var(--primary-soft);
+  color: var(--primary-ink); font-weight: 600;
+}
+/* 顶栏对话名可编辑（2026-12-26 用户需求）：可编辑态指针+悬停描边提示「点我改名」；
+   编辑态 input 复用胶囊外观（同 class 命中 .brand-sub 字号/配色），去默认边框底色，
+   描边示意激活；宽度随视口弹性，居中文字与胶囊一致 */
+.brand-sub-editable { cursor: pointer; }
+.brand-sub-editable:hover { box-shadow: inset 0 0 0 1.5px var(--primary-ink); }
+.brand-sub-editing {
+  appearance: none; -webkit-appearance: none;
+  font-family: inherit; text-align: center;
+  background: var(--card); cursor: text;
+  border: 1.5px solid var(--primary-ink);
+  padding: 1.5px 9.5px; outline: none;
+  width: clamp(110px, 30vw, 360px);
+}
 .topbar-right { display: flex; align-items: center; gap: 12px; }
+/* 对话名中间区（2026-12-26 用户需求）：对话名从 .brand 拆出独立成区——
+   三段式布局（行程管家 | 对话名居中 | 按钮组），flex:1 占据中间全部剩余空间，
+   内容水平居中；padding 12px 与左右两方留距「不紧挨」；min-width:0 允许收缩，
+   超长对话名在中间区内 ellipsis（max-width:100% 约束在区内）。 */
+.topbar-center {
+  flex: 1 1 0; min-width: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0 12px;
+}
+.topbar-center .brand-sub { max-width: 100%; }
 .conn { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .conn .dot {
   width: 8px; height: 8px; border-radius: 50%;
@@ -83,15 +187,19 @@ body {
 .row.user { justify-content: flex-end; }
 .avatar {
   width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
-  background: #ccfbf1; display: flex; align-items: center; justify-content: center;
+  background: var(--primary-soft); display: flex; align-items: center; justify-content: center;
   font-size: 15px; box-shadow: 0 1px 2px rgba(0,0,0,.08);
+  overflow: hidden;
 }
+/* 智能体头像 img（2026-12-26 替换罗盘 Icon）：SVG 自带圆形蓝底，圆角裁剪保边缘光滑，
+   气泡头像 30px 满填充；顶栏品牌位 20px 同类引用 */
+.agent-avatar { border-radius: 50%; display: block; object-fit: cover; }
 .bubble {
   max-width: 76%; padding: 10px 14px; font-size: 14.5px;
   word-break: break-word; animation: slide-in .22s ease-out;
 }
 .bubble.user {
-  background: var(--primary); color: #fff;
+  background: var(--primary-ink); color: #fff;
   border-radius: 16px 16px 4px 16px;
 }
 .bubble.assistant {
@@ -100,6 +208,11 @@ body {
   box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.04);
   padding: 12px 15px;
   white-space: pre-wrap;
+}
+/* 文字摘要气泡（2026-12-25 用户口径）：橙色明显边框，与普通助手回复区分——
+   摘要是「确认后开工」的依据物，实时与刷新重放两条路径都带 summary variant。 */
+.bubble.assistant.summary-msg {
+  border: 2.5px solid var(--accent);
 }
 
 /* ---- 通用白卡 ---- */
@@ -116,9 +229,13 @@ body {
 .pill {
   font-size: 12.5px; padding: 4px 11px; border-radius: 999px; white-space: nowrap;
   animation: slide-in .22s ease-out;
+  display: inline-flex; align-items: center; gap: 4px;
 }
 .pill.ok { background: #dcfce7; color: #166534; }
 .pill.miss { background: #fef3c7; color: #92400e; }
+/* 长文本胶囊（偏好/酒店，2026-12-26 修）：全局 nowrap 下偏好拼接串撑破卡片右缘
+   （用户截图实锤）——此类胶囊允许内部折行，其余短胶囊保持 nowrap 不受影响 */
+.pill-wrap { white-space: normal; word-break: break-word; max-width: 100%; }
 
 /* ---- 候选卡 ---- */
 .cand-wrap { align-self: stretch; display: flex; flex-direction: column; gap: 10px; }
@@ -138,18 +255,18 @@ body {
 .cand .reason { font-size: 12.5px; color: var(--muted); }
 .cand button {
   margin-top: 8px; width: 100%; padding: 9px 0; border: none; cursor: pointer;
-  border-radius: 10px; background: var(--primary); color: #fff;
+  border-radius: 10px; background: var(--primary-ink); color: #fff;
   font-size: 13.5px; font-weight: 600; transition: background .15s ease;
 }
-.cand button:hover { background: var(--primary-dark); }
+.cand button:hover { background: var(--primary-ink-dark); }
 
 /* ---- 步骤时间线 ---- */
 .tl-card { align-self: flex-start; width: 100%; max-width: 520px; }
 .tl-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .tl-title { font-size: 14px; font-weight: 700; color: var(--ink); }
 .tl-count {
-  font-size: 12px; font-weight: 600; color: var(--primary);
-  background: #ccfbf1; border-radius: 999px; padding: 2px 10px;
+  font-size: 12px; font-weight: 600; color: var(--primary-ink);
+  background: var(--primary-soft); border-radius: 999px; padding: 2px 10px;
 }
 .tl-list { display: flex; flex-direction: column; }
 .tl-step { position: relative; display: flex; padding: 0 0 16px 0; }
@@ -163,23 +280,38 @@ body {
   position: absolute; left: 2px; top: 5px; z-index: 1;
   width: 14px; height: 14px; border-radius: 50%;
   background: var(--card); border: 2px solid var(--line);
+  display: flex; align-items: center; justify-content: center;
 }
 .tl-step.active .tl-dot {
   background: var(--primary); border-color: var(--primary);
   animation: pulse 1.6s ease-in-out infinite;
 }
-.tl-step.done .tl-dot { background: var(--ok); border-color: var(--ok); }
-.tl-step.done .tl-dot::after {
-  content: "✓"; position: absolute; inset: 0;
-  color: #fff; font-size: 9px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center;
-}
+.tl-step.done .tl-dot { background: var(--ok); border-color: var(--ok); color: #fff; }
 .tl-body { padding-left: 28px; min-width: 0; }
 .tl-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+/* 运行中阶段的滚动省略号（2026-12-25 用户需求；同日三点改五点）：阶段名后
+   "." → ".." → "..." → "...." → "....." 循环，每帧 400ms 节奏不变 */
+.tl-step.active .tl-name::after {
+  content: "";
+  display: inline-block;
+  animation: tl-dots 2.4s linear infinite;
+}
+@keyframes tl-dots {
+  0%     { content: ""; }
+  16.6%  { content: "."; }
+  33.3%  { content: ".."; }
+  50%    { content: "..."; }
+  66.6%  { content: "...."; }
+  83.3%  { content: "....."; }
+}
 .tl-msg { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- 结果摘要卡 ---- */
-.result-card { align-self: stretch; max-width: 560px; padding: 0; overflow: hidden; }
+.result-card {
+  align-self: stretch; max-width: 560px; padding: 0; overflow: hidden;
+  /* 终稿视觉（2026-12-25 用户口径）：蓝色明显边框，与预览卡同色同语义 */
+  border: 2.5px solid var(--primary-ink);
+}
 .result-banner {
   background: linear-gradient(90deg, #dcfce7, #d1fae5);
   color: #166534; font-weight: 700; font-size: 14.5px;
@@ -196,46 +328,96 @@ body {
 }
 .r-item b { display: block; color: var(--ink); font-weight: 600; font-size: 13.5px; }
 /* Step 3：出发日期 / 人均 强化（左侧主色条 + 高亮底色），确保清晰可辨 */
-.r-item.hl { background: #f0fdfa; border-left: 3px solid var(--primary); }
-.r-item.hl b { color: var(--primary-dark); }
+.r-item.hl { background: var(--primary-soft); border-left: 3px solid var(--primary); }
+.r-item.hl b { color: var(--primary-ink); }
 .r-note { font-size: 12.5px; color: var(--muted); }
 /* usage 低调单行（结果卡底部 / 错误卡内） */
 .usage-note { display: block; font-size: 12px; color: var(--muted); }
 .result-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+/* min-width 150（2026-12-26 用户要求红蓝主钮并排各半）：原 180px 在手机上放不下
+   两个钮被 flex-wrap 挤成上下堆叠；150px 时 360px 机型并排各半、超窄屏回退堆叠 */
 .btn-primary {
-  flex: 1; min-width: 180px; text-align: center; text-decoration: none;
-  background: var(--accent); color: #fff; border: none; cursor: pointer;
-  padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600;
+  flex: 1; min-width: 150px; text-align: center; text-decoration: none;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--accent-ink); color: #fff; border: none; cursor: pointer;
+  /* 高度 30px（2026-12-26 用户定值）：padding 8×2 + 行高 14；字号/颜色/图标均不变 */
+  padding: 8px 14px; line-height: 1;
+  border-radius: 10px; font-size: 14px; font-weight: 600;
   transition: filter .15s ease;
 }
 .btn-primary:hover { filter: brightness(.95); }
 .btn-secondary {
   flex: 1; min-width: 150px;
-  background: var(--card); color: var(--primary); cursor: pointer;
-  border: 1.5px solid var(--primary); padding: 10px 18px;
+  background: var(--card); color: var(--primary-ink); cursor: pointer;
+  /* 高度 30px 配套（2026-12-26）：padding 6.5×2 + 行高 14 + 边框 3 = 30 */
+  border: 1.5px solid var(--primary-ink); padding: 6.5px 18px; line-height: 1;
   border-radius: 10px; font-size: 14px; font-weight: 600;
   transition: background .15s ease;
 }
-.btn-secondary:hover { background: #f0fdfa; }
+.btn-secondary:hover { background: var(--primary-soft); }
+/* English Version 主钮（2026-12-25 第二轮用户口径）：与「打开完整行程页」同形态
+   的颜色填充主钮，但用蓝色（--primary-ink，与预览卡/终稿边框同色系），新标签打开英文页 */
+.btn-primary.btn-primary-blue {
+  background: var(--primary-ink);
+  color: #fff;
+}
+.btn-primary.btn-primary-blue:hover { filter: brightness(.95); }
+/* 中英成对按钮（2026-12-25）：每对独占一整行（flex-basis 100%），两个半钮各占
+   1/2——若与打开/English 同行会被挤压到最小宽度导致半钮文字截断（用户实测）。
+   接缝处外侧半钮不带内侧圆角与右边框，视觉上是一个按钮从中缝分开。 */
+.btn-pair { display: inline-flex; flex: 1 1 100%; min-width: 150px; }
+.btn-pair .btn-half { flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 6.5px 8px; }
+.btn-pair .btn-half:first-child { border-radius: 10px 0 0 10px; border-right: none; }
+.btn-pair .btn-half:last-child { border-radius: 0 10px 10px 0; }
+.btn-pair .btn-half:disabled { opacity: .45; cursor: not-allowed; background: var(--card); }
+.btn-pair .btn-half:disabled:hover { background: var(--card); }
+/* 预览卡底部双主钮行（2026-12-26）：与结果卡「打开完整行程页 / English Version」
+   同款按钮，置于 iframe 与复制区之间。底色/分隔线与复制区一致，视觉上同属卡片底部区 */
+.preview-openrow {
+  display: flex; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; background: var(--bg); border-top: 1px solid var(--line);
+}
+/* 预览卡底部复制区（定稿组末尾，2026-12-25）：接在 iframe 下方，收卡片底部圆角 */
+.preview-copy {
+  display: flex; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; background: var(--bg); border-top: 1px solid var(--line);
+  border-radius: 0 0 14px 14px;
+}
 
 /* ---- 行程预览 iframe 卡 ---- */
-.preview-card { align-self: stretch; max-width: 560px; padding: 0; overflow: hidden; }
+.preview-card {
+  align-self: stretch; max-width: 560px; padding: 0; overflow: hidden;
+  /* 终稿视觉（2026-12-25 用户口径）：蓝色明显边框，标识「定版后的正式行程」；
+     结果卡同为终稿形态，共用蓝色边框。 */
+  border: 2.5px solid var(--primary-ink);
+}
 .preview-head {
-  display: flex; align-items: center; justify-content: space-between;
+  /* 2026-12-26 用户调整：三列 grid——标题左、中英钮组居中、工具钮组右对齐 */
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   padding: 9px 14px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
-.preview-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
-.preview-open { font-size: 12.5px; font-weight: 600; color: var(--primary); text-decoration: none; }
-.preview-open:hover { text-decoration: underline; }
+.preview-head .preview-lang { justify-self: center; }
+.preview-head .preview-tools { justify-self: end; }
+/* 标题字号 ×1.2（2026-12-26 用户要求，13.5px→16.2px，「行程详情」） */
+.preview-title { font-size: 16.2px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+/* 新窗口钮按钮化（2026-12-26 用户调整）：与中文/English 同规格（同边框/底色/圆角/字级） */
+.preview-open {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1.5px solid var(--primary-ink); background: var(--card); color: var(--primary-ink);
+  padding: 3px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; text-decoration: none; transition: background .15s ease;
+}
+.preview-open:hover { background: var(--primary-soft); text-decoration: none; }
 /* Task 10：预览卡「中文 / English」页内切换钮 */
 .preview-lang { display: inline-flex; gap: 4px; }
 .lang-btn {
-  border: 1.5px solid var(--primary); background: var(--card); color: var(--primary);
+  border: 1.5px solid var(--primary-ink); background: var(--card); color: var(--primary-ink);
   padding: 3px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
-  cursor: pointer; transition: background .15s ease;
+  /* 无过渡（2026-12-26 用户要求）：点击后同帧变蓝，不做颜色渐变 */
+  cursor: pointer; touch-action: manipulation;
 }
-.lang-btn:hover:not(:disabled) { background: #f0fdfa; }
-.lang-btn.active { background: var(--primary); color: #fff; }
+.lang-btn:hover:not(:disabled) { background: var(--primary-soft); }
+.lang-btn.active { background: var(--primary-ink); color: #fff; }
 .lang-btn:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--muted); }
 .preview-body {
   position: relative;
@@ -244,6 +426,69 @@ body {
   animation: shimmer 1.4s linear infinite;
 }
 .preview-loading {
+  position: absolute; inset: 0; z-index: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 13px;
+}
+
+/* ---- 评审卡（对话内嵌评审页 iframe）----
+   规划完先在对话里出本卡，用户点「最终定版」后本卡被替换为结果卡 + 预览卡。 */
+.review-card {
+  align-self: stretch; max-width: 860px; padding: 0; overflow: hidden;
+  /* 初稿视觉（2026-12-25 用户口径）：橙色明显边框，标识「待评审的初稿」 */
+  border: 2.5px solid var(--accent);
+}
+/* 标题行橙色填充（2026-12-26 用户要求）：橙底白字，与「打开完整行程页」主钮同色系；
+   标题字号 ×1.3（13.5px→17.55px） */
+.review-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; background: #f97316; border-bottom: 1px solid #ea580c;
+}
+.review-title { font-size: 17.55px; font-weight: 700; color: #fff; white-space: nowrap; }
+.review-open { font-size: 12.5px; font-weight: 600; color: var(--primary-ink); text-decoration: none; }
+.review-open:hover { text-decoration: underline; }
+.review-note {
+  padding: 8px 14px; font-size: 12.5px; color: var(--ink);
+  background: #fffbeb; border-bottom: 1px solid var(--line);
+}
+/* 横幅折叠/展开钮（2026-12-26）：圆钮描边随 color 自适应（评审头橙底白描、
+   预览头浅底深描）；折叠只 display:none 隐藏 body——iframe DOM 保留不重载 */
+.fold-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; padding: 0;
+  border: 1.5px solid currentColor; background: transparent; color: inherit;
+  cursor: pointer; transition: opacity .15s ease;
+}
+.fold-btn:hover { opacity: .72; }
+.fold-btn .flip { transform: rotate(180deg); }
+/* 折叠态（2026-12-26 用户选择「露出条+渐隐」）：不完全隐藏，露 110px 内容预告
+   （初稿露横幅区/终稿露 hero 标题区），底部白色渐隐暗示内容被截断；露出条整体
+   可点击展开（.fold-catch 透明覆盖层）。展开态给足 max-height 使过渡平滑。 */
+.review-body { max-height: 780px; overflow: hidden; transition: max-height .3s ease; }
+.preview-body { max-height: 620px; overflow: hidden; transition: max-height .3s ease; }
+.review-body.folded, .preview-body.folded { max-height: 110px; }
+.review-body.folded::after, .preview-body.folded::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 48px;
+  background: linear-gradient(180deg, rgba(255,255,255,0), #fff);
+  z-index: 2; pointer-events: none;
+}
+.fold-catch {
+  position: absolute; inset: 0; z-index: 3;
+  background: transparent; border: 0; cursor: pointer; padding: 0;
+}
+.preview-tools { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+/* 评审失败（额度/限流等）用告警色，避免与普通提示混淆 */
+.review-note.err {
+  display: flex; align-items: center; gap: 6px;
+  background: #FEF2F2; color: #B91C1C; border-bottom-color: #FECACA;
+}
+.review-body {
+  position: relative;
+  background: linear-gradient(110deg, #f1f5f9 8%, #e2e8f0 18%, #f1f5f9 33%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.review-loading {
   position: absolute; inset: 0; z-index: 0;
   display: flex; align-items: center; justify-content: center;
   color: var(--muted); font-size: 13px;
@@ -273,20 +518,106 @@ body {
 /* ---- 确认开工 CTA ---- */
 .cta-card { align-self: flex-start; }
 .cta-card button {
-  background: var(--primary); color: #fff; border: none; cursor: pointer;
+  background: var(--primary-ink); color: #fff; border: none; cursor: pointer;
   padding: 11px 26px; border-radius: 10px;
   font-size: 14.5px; font-weight: 700;
-  box-shadow: 0 2px 8px rgba(13,148,136,.3);
+  box-shadow: 0 2px 8px rgba(14,165,233,.35);
   transition: background .15s ease;
 }
-.cta-card button:hover { background: var(--primary-dark); }
-.cta-card button:disabled { background: #99f6e4; cursor: not-allowed; box-shadow: none; }
+.cta-card button:hover { background: var(--primary-ink-dark); }
+.cta-card button:disabled { background: var(--primary-disabled); color: var(--primary-ink); cursor: not-allowed; box-shadow: none; }
+/* 「文字摘要」按钮（阶段一）：黄褐色（2026-12-24 用户指定），与蓝色「开始规划」区分；
+   2026-12-26 追加亮晶晶：金褐渐变 + 光晕 + 复用 cta-shine 扫光（disabled 不扫光） */
+.cta-card button.cta-summary-btn {
+  position: relative; overflow: hidden;
+  background: linear-gradient(135deg, #daa520, #b8860b 55%, #9a7209);
+  box-shadow: 0 2px 12px rgba(184, 134, 11, .45);
+}
+.cta-card button.cta-summary-btn::after {
+  content: ""; position: absolute; top: -50%; bottom: -50%; left: -80%;
+  width: 45%; pointer-events: none;
+  background: linear-gradient(105deg, transparent, rgba(255,255,255,.55), transparent);
+  transform: skewX(-20deg);
+  animation: cta-shine 2.8s ease-in-out infinite;
+}
+.cta-card button.cta-summary-btn:hover { background: linear-gradient(135deg, #b8860b, #9a7209 55%, #7a5c08); }
+.cta-card button.cta-summary-btn:disabled::after { display: none; }
+.cta-card button.cta-summary-btn:disabled {
+  background: #d9c27a; color: #7a5c08; cursor: not-allowed; box-shadow: none;
+}
+/* 「生成行程页面初稿」按钮（阶段二，2026-12-26 用户口径）：亮橙色 + 周期扫光。
+   须置于 .cta-card button:disabled 之后并显式补 disabled 态（同优先级按源序覆盖），
+   禁用时不扫光、退回默认禁用配色 */
+.cta-card button.cta-start-btn {
+  position: relative; overflow: hidden;
+  background: linear-gradient(135deg, #fb923c, #f97316 55%, #ea580c);
+  box-shadow: 0 2px 12px rgba(249,115,22,.45);
+}
+.cta-card button.cta-start-btn:hover {
+  background: linear-gradient(135deg, #f97316, #ea580c 55%, #c2410c);
+}
+.cta-card button.cta-start-btn::after {
+  content: ""; position: absolute; top: -50%; bottom: -50%; left: -80%;
+  width: 45%; pointer-events: none;
+  background: linear-gradient(105deg, transparent, rgba(255,255,255,.55), transparent);
+  transform: skewX(-20deg);
+  animation: cta-shine 2.8s ease-in-out infinite;
+}
+@keyframes cta-shine {
+  0% { left: -80%; }
+  55%, 100% { left: 130%; }
+}
+.cta-card button.cta-start-btn:disabled {
+  background: var(--primary-disabled); box-shadow: none; color: var(--primary-ink);
+  cursor: not-allowed;
+}
+.cta-card button.cta-start-btn:disabled::after { display: none; }
+/* 「开始规划」右侧提示（2026-12-26 用户口径）：告知可走下方输入框直接对话改摘要。
+   窄屏放不下时 flex-wrap 折到按钮下方，不挤压按钮 */
+.cta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cta-hint {
+  flex: 1 1 200px; min-width: 0;
+  font-size: 12.5px; color: var(--muted); line-height: 1.5;
+}
+/* 「新的摘要正在生成…」动效（2026-12-24）：自动重生成期间替代按钮的占位气泡，
+   三点波浪；新摘要追加时整块被移除（动效立即消失）。 */
+.summary-loading { display: inline-flex; align-items: center; gap: 8px; }
+.summary-loading .dots { display: inline-flex; gap: 4px; }
+.summary-loading .dots i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--primary-ink); opacity: .3;
+  animation: summary-dot 1.2s infinite ease-in-out;
+}
+.summary-loading .dots i:nth-child(2) { animation-delay: .15s; }
+.summary-loading .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes summary-dot {
+  0%, 60%, 100% { opacity: .25; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+/* 「正在生成摘要」按钮内五点波浪（2026-12-26 用户需求）：复用 summary-dot 波形，
+   金底上白色小圆点，五点依次起跳（生成中的过程感） */
+.btn-dots { display: inline-flex; align-items: center; gap: 3px; }
+.btn-dots i {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: #fff; opacity: .35;
+  animation: summary-dot 1.2s infinite ease-in-out;
+}
+.btn-dots i:nth-child(1) { animation-delay: 0s; }
+.btn-dots i:nth-child(2) { animation-delay: .12s; }
+.btn-dots i:nth-child(3) { animation-delay: .24s; }
+.btn-dots i:nth-child(4) { animation-delay: .36s; }
+.btn-dots i:nth-child(5) { animation-delay: .48s; }
 
 /* ---- 输入区 ---- */
 .inputbar {
   flex-shrink: 0; position: sticky; bottom: 0;
-  background: var(--bg);
+  /* 非滚动区分层效果（2026-12-25）：白色半透明 + 毛玻璃 + 上投影，
+     输入区浮在对话流之上，与滚动区明确区分 */
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06);
 }
 /* Step 3：规划进行中提示（输入区上方，告知仍可继续补充需求） */
 .plan-hint {
@@ -295,23 +626,55 @@ body {
 }
 .inputbar-inner {
   max-width: 860px; margin: 0 auto; padding: 12px 16px;
-  display: flex; gap: 10px;
+  /* 垂直居中（2026-12-26 用户口径）：placeholder 折两行使输入框高于按钮，居中让
+     按钮上下留白对称；单行时三者统一 46px 高完全平齐 */
+  display: flex; gap: 10px; align-items: center;
 }
+/* 单行起、最多 3 行自动增高的输入框（Shift+Enter 换行） */
 #chat-input {
   flex: 1; padding: 11px 16px; font-size: 14.5px; color: var(--ink);
+  font-family: inherit; line-height: 1.5;
   background: var(--card); border: 1.5px solid var(--line); border-radius: 12px;
-  outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+  outline: none; resize: none; overflow-y: auto; max-height: 96px;
+  min-height: 46px; /* 单行不低于两侧按钮（2026-12-26 对齐口径） */
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
-#chat-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13,148,136,.15); }
+#chat-input:focus { border-color: var(--primary-ink); box-shadow: 0 0 0 3px rgba(14,165,233,.18); }
 #chat-input::placeholder { color: #94a3b8; }
 #send-btn {
-  padding: 11px 22px; border: none; border-radius: 12px; cursor: pointer;
-  background: var(--primary); color: #fff; font-size: 14.5px; font-weight: 600;
-  display: flex; align-items: center; gap: 6px;
+  height: 46px; padding: 0 20px; /* 高度与 mic/输入框统一 46px；宽度自适应文字保持按钮形态 */
+  border: none; border-radius: 12px; cursor: pointer;
+  background: var(--primary-ink); color: #fff; font-size: 14.5px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  box-shadow: 0 2px 8px rgba(14, 165, 233, .35);
   transition: background .15s ease;
 }
-#send-btn:hover { background: var(--primary-dark); }
-#send-btn:disabled { background: #99f6e4; color: #0f766e; cursor: not-allowed; }
+#send-btn:hover { background: var(--primary-ink-dark); }
+#send-btn:disabled { background: var(--primary-disabled); color: var(--primary-ink); cursor: not-allowed; }
+/* 语音输入麦克风按钮（2026-12-26 方案B）：空闲=浅蓝底描边图标；录音中=红底白图标
+   + 波纹外扩动画；识别中 disabled 半透明（按钮宽度固定避免三态切换时输入框跳动） */
+.mic-btn {
+  flex-shrink: 0; width: 46px; height: 46px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer;
+  background: var(--card); color: var(--primary-ink);
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.mic-btn:hover { background: var(--primary-soft); border-color: var(--primary-ink); }
+.mic-btn.rec {
+  background: #ef4444; border-color: #ef4444; color: #fff;
+  animation: mic-pulse 1.2s ease-out infinite;
+}
+.mic-btn:disabled { opacity: .55; cursor: wait; }
+@keyframes mic-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .4); }
+  100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+}
+/* 语音错误提示条（输入区上方，3.2s 自动消失）：红字小条，不占稳定布局 */
+.mic-err {
+  max-width: 860px; margin: 0 auto; padding: 8px 16px 0;
+  font-size: 12.5px; color: #dc2626;
+}
 
 /* ---- 知识库设置抽屉 ---- */
 .kb-gear {
@@ -338,6 +701,8 @@ body {
   padding: 14px 18px; border-bottom: 1px solid var(--line); flex-shrink: 0;
 }
 .kb-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+/* 标题副段（2026-12-26 用户定）：「双击切换」操作提示小一号、不加粗、弱化色 */
+.kb-title-sub { font-size: 0.8em; font-weight: 400; color: var(--muted); }
 .kb-close {
   background: none; border: none; cursor: pointer; font-size: 15px;
   color: var(--muted); padding: 4px 8px; border-radius: 8px; line-height: 1;
@@ -350,22 +715,62 @@ body {
   font-size: 12.5px; word-break: break-all;
 }
 .kb-error.show { display: block; }
-.kb-tabs { display: flex; gap: 6px; padding: 12px 18px 0; flex-shrink: 0; }
+/* 次级小 tab（2026-12-27 改下划线式）：去掉灰底胶囊与深蓝填充，改为轻量文字 +
+   主色底部指示条——与贯通大 tab 拉开层次，不抢「上下贯通」的主戏。 */
+.kb-tabs { display: flex; gap: 22px; padding: 10px 24px 0; flex-shrink: 0; }
 .kb-tab {
-  flex: 1; padding: 8px 0; border: none; cursor: pointer; border-radius: 10px;
-  background: var(--bg); color: var(--muted); font-size: 13.5px; font-weight: 600;
-  transition: background .15s ease, color .15s ease;
+  position: relative; flex: none; padding: 5px 2px 8px; border: none; cursor: pointer;
+  border-radius: 0; background: none; color: var(--muted); font-size: 13.5px; font-weight: 600;
+  transition: color .15s ease;
 }
-.kb-tab.active { background: var(--primary); color: #fff; }
+.kb-tab.active { color: var(--primary-ink); font-weight: 700; }
+.kb-tab.active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  border-radius: 3px 3px 0 0; background: var(--primary-ink);
+}
 .kb-pane { flex: 1; overflow-y: auto; padding: 14px 18px 20px; }
 .kb-pane.hidden { display: none; }
+/* 顶层两大 tab（2026-12-27 方案三·贯通式）：顺序「使用指南在左、知识库在右」。
+   tab 栏浅灰底；选中 tab 白底浮起、脚下分隔线断开（::after 白块盖线）、与内容区
+   上下贯通——浏览器「打开一页」范式；未选中 tab 沉在灰底里，主次与贯通同时成立。 */
+.kb-maintabs {
+  display: flex; gap: 6px; padding: 10px 18px 0; flex-shrink: 0;
+  background: var(--bg); position: relative;
+}
+.kb-maintabs::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.5px;
+  background: var(--line);
+}
+.kb-maintab {
+  position: relative; z-index: 2; padding: 10px 24px 11px; border: none; cursor: pointer;
+  background: transparent; color: var(--muted); font-size: 14.5px; font-weight: 600;
+  border-radius: 10px 10px 0 0;
+  transition: background .15s ease, color .15s ease;
+}
+.kb-maintab:hover { color: var(--primary-ink); }
+.kb-maintab.active {
+  background: var(--card); color: var(--primary-ink); font-weight: 800;
+  box-shadow: 0 -2px 6px rgba(15,23,42,.05);
+}
+.kb-maintab.active:hover { color: var(--primary-ink); }
+/* 选中 tab 脚下补一块白盖住分隔线 → 与内容区上下贯通 */
+.kb-maintab.active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1.5px; height: 3px;
+  background: var(--card);
+}
+/* 指南 pane：iframe 填满抽屉剩余高度（.kb-drawer 是 flex column，flex:1 自动占满） */
+.kb-guide-pane { flex: 1; min-height: 0; padding: 12px 14px 14px; }
+.kb-guide-pane iframe {
+  width: 100%; height: 100%; border: 1px solid var(--line);
+  border-radius: 12px; background: #fff; display: block;
+}
 .kb-filters { display: flex; gap: 8px; margin-bottom: 12px; }
 .kb-filters select {
   flex: 1; min-width: 0; padding: 7px 6px; font-size: 12.5px; color: var(--ink);
   border: 1.5px solid var(--line); border-radius: 9px; background: var(--card);
   outline: none;
 }
-.kb-filters select:focus { border-color: var(--primary); }
+.kb-filters select:focus { border-color: var(--primary-ink); }
 .kb-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .kb-table th {
   text-align: left; color: var(--muted); font-weight: 600;
@@ -378,11 +783,11 @@ body {
 .badge.fact { background: #dbeafe; color: #1d4ed8; }
 .kb-op { display: flex; gap: 5px; }
 .kb-op button, .kb-mini-btn {
-  border: 1px solid var(--line); background: var(--card); color: var(--primary);
+  border: 1px solid var(--line); background: var(--card); color: var(--primary-ink);
   font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 8px;
   cursor: pointer; transition: background .15s ease; white-space: nowrap;
 }
-.kb-op button:hover:not(:disabled), .kb-mini-btn:hover { background: #f0fdfa; }
+.kb-op button:hover:not(:disabled), .kb-mini-btn:hover { background: var(--primary-soft); }
 .kb-op button:disabled { color: #94a3b8; cursor: not-allowed; opacity: .6; }
 .kb-del { color: #dc2626 !important; }
 .kb-del:hover:not(:disabled) { background: #fef2f2 !important; }
@@ -403,7 +808,7 @@ body {
   padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 10px;
   outline: none; resize: vertical; color: var(--ink); line-height: 1.5;
 }
-.kb-edit-card textarea:focus { border-color: var(--primary); }
+.kb-edit-card textarea:focus { border-color: var(--primary-ink); }
 .kb-edit-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
 .kb-edit-row input {
   width: 90px; padding: 6px 9px; border: 1.5px solid var(--line); border-radius: 9px;
@@ -414,9 +819,9 @@ body {
   flex: 1; padding: 9px 0; border-radius: 10px; font-size: 13.5px; font-weight: 600;
   cursor: pointer; border: none;
 }
-.kb-save { background: var(--primary); color: #fff; }
-.kb-save:hover { background: var(--primary-dark); }
-.kb-save:disabled { background: #99f6e4; cursor: not-allowed; }
+.kb-save { background: var(--primary-ink); color: #fff; }
+.kb-save:hover { background: var(--primary-ink-dark); }
+.kb-save:disabled { background: var(--primary-disabled); color: var(--primary-ink); cursor: not-allowed; }
 .kb-cancel { background: var(--bg); color: var(--muted); }
 .kb-form {
   display: flex; flex-direction: column; gap: 8px; background: var(--bg);
@@ -426,23 +831,23 @@ body {
   padding: 8px 11px; border: 1.5px solid var(--line); border-radius: 9px;
   font-size: 13px; outline: none; background: var(--card); color: var(--ink);
 }
-.kb-form input:focus, .kb-import-box input:focus { border-color: var(--primary); }
+.kb-form input:focus, .kb-import-box input:focus { border-color: var(--primary-ink); }
 .kb-form-row { display: flex; gap: 8px; }
 .kb-form-row input { flex: 1; min-width: 0; }
 .kb-add-btn {
   padding: 8px 16px; border: none; border-radius: 9px; cursor: pointer;
-  background: var(--primary); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap;
+  background: var(--primary-ink); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap;
 }
-.kb-add-btn:hover { background: var(--primary-dark); }
-.kb-add-btn:disabled { background: #99f6e4; cursor: not-allowed; }
+.kb-add-btn:hover { background: var(--primary-ink-dark); }
+.kb-add-btn:disabled { background: var(--primary-disabled); color: var(--primary-ink); cursor: not-allowed; }
 .kb-ins-card { background: var(--bg); border-radius: 12px; padding: 11px 13px; margin-bottom: 10px; }
 .kb-ins-text { font-size: 13.5px; color: var(--ink); word-break: break-word; }
 .kb-ins-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
-.kb-tag { font-size: 11.5px; background: #ccfbf1; color: #0f766e; padding: 2px 9px; border-radius: 999px; }
+.kb-tag { font-size: 11.5px; background: var(--primary-soft); color: var(--primary-ink); padding: 2px 9px; border-radius: 999px; }
 .kb-time { font-size: 11.5px; color: var(--muted); margin-left: auto; }
 .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .stat-card { background: var(--bg); border-radius: 12px; padding: 12px 14px; }
-.stat-num { font-size: 22px; font-weight: 700; color: var(--primary); }
+.stat-num { font-size: 22px; font-weight: 700; color: var(--primary-ink); }
 .stat-label { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .kb-section-title { font-size: 13px; font-weight: 700; color: var(--ink); margin: 16px 0 8px; }
 .kb-dests { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -454,13 +859,204 @@ body {
 .kb-import-result.ok { color: var(--ok); }
 .kb-import-result.err { color: #b91c1c; }
 
+/* ---- 输入区键盘提示 ---- */
+.inputbar-hint {
+  max-width: 860px; margin: 0 auto; padding: 0 16px 8px;
+  font-size: 11.5px; color: var(--muted);
+}
+
+/* ---- 空状态引导（首屏无消息时替代一片空白）---- */
+.welcome { display: flex; flex-direction: column; gap: 18px; padding: 28px 0 8px; animation: slide-in .26s ease-out; }
+.welcome-hero {
+  border-radius: 16px; padding: 26px 24px; color: #fff;
+  background: linear-gradient(135deg, #0369A1 0%, #4F46E5 100%);
+  box-shadow: var(--sh-2);
+}
+.welcome-title { font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.01em; line-height: 1.35; }
+.welcome-sub { margin-top: 8px; font-size: var(--fs-sm); line-height: 1.7; color: rgba(255,255,255,.92); }
+.welcome-hint { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.welcome-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.welcome-chip {
+  text-align: left; cursor: pointer;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  border-radius: var(--r-pill); padding: 9px 15px;
+  font-size: var(--fs-sm); font-family: inherit; line-height: 1.4;
+  box-shadow: var(--sh-1); transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.welcome-chip:hover { border-color: var(--primary-ink); transform: translateY(-1px); box-shadow: var(--sh-2); }
+/* 使用指南引导卡（2026-12-27 B+C 指南嵌入）：橙虚线卡，点击右滑打开抽屉直达指南 tab */
+.welcome-guide {
+  margin-top: 12px; width: 100%; display: flex; align-items: center; gap: 12px;
+  text-align: left; padding: 13px 16px; cursor: pointer; font-family: inherit;
+  border: 1.5px dashed #f97316; border-radius: 14px; background: #fff7ed;
+  transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.welcome-guide:hover {
+  background: #ffedd5; transform: translateY(-1px); box-shadow: var(--sh-2);
+}
+.welcome-guide-badge {
+  flex-shrink: 0; font-size: 12px; font-weight: 700; color: #c2410c;
+  background: #ffedd5; border: 1px solid #fdba74;
+  padding: 3px 9px; border-radius: var(--r-pill);
+}
+.welcome-guide-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.welcome-guide-text strong { font-size: 14px; font-weight: 700; color: var(--ink); }
+.welcome-guide-text small { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.welcome-guide-arrow { flex-shrink: 0; color: #c2410c; font-weight: 700; font-size: 16px; }
+
+/* ---- 顶栏「新任务」按钮（会话 = 一个任务，2026-12-20） ---- */
+.new-task {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: #e0f2fe; color: #0369a1;
+  border: none; cursor: pointer;
+  padding: 5px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+  font-family: inherit; transition: background .15s ease;
+}
+.new-task:hover { background: #bae6fd; }
+
+/* ---- 任务列表抽屉（从左侧滑出）与列表项 ---- */
+.task-drawer {
+  position: fixed; top: 0; left: 0; z-index: 100;
+  width: 380px; max-width: 100vw; height: 100%;
+  background: var(--card); box-shadow: 8px 0 32px rgba(0,0,0,.18);
+  transform: translateX(-100%); transition: transform .24s ease;
+  display: flex; flex-direction: column;
+}
+.task-drawer.open { transform: translateX(0); }
+.task-list { flex: 1; overflow-y: auto; padding: 12px 12px 20px; }
+.task-empty { padding: 26px 10px; color: var(--muted); font-size: 13px; text-align: center; }
+.task-item {
+  position: relative; border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
+  background: var(--card); transition: border-color .15s ease, background .15s ease;
+}
+.task-item:hover { background: #f8fafc; border-color: #cbd5e1; }
+.task-item.active { border-color: #0369a1; background: #f0f9ff; }
+.task-row1 { display: flex; align-items: center; gap: 8px; }
+.task-title {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.task-badge {
+  flex-shrink: 0; font-size: 11px; padding: 2px 7px; border-radius: 999px;
+  background: #f1f5f9; color: #475569;
+}
+.task-badge.s-plan { background: #fef3c7; color: #92400e; }
+.task-badge.s-review { background: #e0f2fe; color: #0369a1; }
+.task-badge.s-done { background: #dcfce7; color: #15803d; }
+.task-row2 { display: flex; gap: 8px; align-items: baseline; margin-top: 5px; padding-right: 52px; }
+/* 日期与时刻分两行（字符串里用 \n 分隔）：pre-line 让换行生效，line-height 与摘要
+   一致，两行高度对齐；flex 的 baseline 取首行，故仍与摘要第一行齐平。 */
+.task-time {
+  flex-shrink: 0; font-size: 11.5px; color: var(--muted);
+  white-space: pre-line; line-height: 1.5;
+}
+.task-snippet {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--muted);
+  /* 摘要在原窄抽屉里是单行省略号，只能露出十来个字；改为最多两行：-webkit-box +
+     line-clamp 到第 2 行并自动补省略号。flex 的 baseline 取首行基线，故时间仍与
+     摘要第一行对齐，视觉上和时间仍在同一行开头。 */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; line-height: 1.5; word-break: break-word;
+}
+.task-acts {
+  position: absolute; right: 8px; bottom: 7px; display: flex; gap: 4px;
+  opacity: 0; transition: opacity .15s ease;
+}
+.task-item:hover .task-acts, .task-item.active .task-acts { opacity: 1; }
+.task-acts button, .task-rename button {
+  background: none; border: none; cursor: pointer; color: var(--muted);
+  padding: 3px 5px; border-radius: 7px; line-height: 1;
+}
+.task-acts button:hover, .task-rename button:hover { background: #e2e8f0; color: var(--ink); }
+.task-rename { display: flex; gap: 6px; align-items: center; }
+.task-rename input {
+  flex: 1; min-width: 0; font-size: 13.5px; padding: 6px 9px; font-family: inherit;
+  border: 1px solid var(--line); border-radius: 8px; outline: none;
+}
+.task-rename input:focus { border-color: #0369a1; }
+
+/* 移除确认弹层（替代原生 window.confirm；成因见 TaskDrawer.jsx 顶部说明）。
+   z-index 高于抽屉（100），弹层出现时遮住整页，只能点「取消 / 确认移除」。 */
+.confirm-mask {
+  position: fixed; inset: 0; z-index: 200; background: rgba(15,23,42,.45);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.confirm-box {
+  width: 100%; max-width: 420px; background: var(--card,#fff);
+  border-radius: 14px; box-shadow: 0 18px 48px rgba(2,6,23,.28); padding: 20px 22px 16px;
+}
+.confirm-title { font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.5; }
+.confirm-note { margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.confirm-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.confirm-acts button {
+  font: inherit; font-size: 13.5px; padding: 7px 16px; border-radius: 9px;
+  cursor: pointer; border: 1px solid var(--line);
+}
+.confirm-cancel { background: #fff; color: var(--ink); }
+.confirm-cancel:hover { background: #f1f5f9; }
+.confirm-ok { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 600; }
+.confirm-ok:hover { background: #991b1b; border-color: #991b1b; }
+
 /* ---- 移动端 ---- */
 @media (max-width: 767px) {
   .shell { padding: 14px 12px 6px; }
+  /* 顶栏防折行腾空间（2026-12-25）：隐藏副标题「AI 旅行规划」+ 收窄左右内边距，
+     保证「← + 行程管家 + 列表/新任务/就绪/设置」窄屏一行放得下不折行。 */
+  .brand-sub { display: none; }
+  /* 有任务名时副标题显示出来标识当前对话（2026-12-26），同时隐藏「就绪/规划中」
+     状态腾出横向空间（busy 反馈对话区有时间线/打字动效补足）；右侧按钮禁止
+     被挤压变形，任务名超长自动省略。 */
+  /* 对话名显示完全（2026-12-26 用户要求，二版）：保留「行程管家」标题，整行组合
+     压缩腾空间——标题 16→13.5px、徽章 12→11px/收 padding、返回钮 34→30、右钮与
+     各级 gap 收紧。plan:YYMMDD-HH:MM 长名实测 119.3px 完整容纳（线上验证），顶栏
+     单行 54px 不折行；超长自定义名仍由 ellipsis 兜底，桌面端不受影响。 */
+  /* 标题+图标调大 15%（2026-12-26）：移动端压缩态同步放大 13.5→15.5px（配套全局
+     16→18.4px/图标 23px）；若顶栏放不下 plan 长名优先压缩徽章而不是回退字号 */
+  .brand.has-task .brand-title { font-size: 15.5px; gap: 4px; }
+  .brand-sub.has-session { display: inline; font-size: 11px; padding: 3px 8px; max-width: 100%; }
+  /* 中间区窄屏留距收小（2026-12-26 对话名居中改造）：12→8px，给超长名多留空间 */
+  .topbar-center { padding: 0 8px; }
+  /* 编辑态 input 对齐移动端胶囊（11px/收 padding）；宽度压到 30vw 防挤折行 */
+  .brand-sub-editing { font-size: 11px; padding: 1.5px 6.5px; width: 30vw; min-width: 0; }
+  .back-home { width: 30px; height: 30px; }
+  .topbar-left { gap: 8px; }
+  .brand { gap: 8px; }
+  .topbar-right { gap: 8px; }
+  .kb-gear { padding: 4px 5px; }
+  .new-task { padding: 5px 8px; }
+  .conn.conn-tight { display: none; }
+  .topbar-right > * { flex-shrink: 0; }
+  .topbar-inner { padding: 12px 8px; gap: 6px; }
   .bubble { max-width: 85%; }
   .pill-groups { max-width: 85%; }
   .error-card { max-width: 85%; }
-  .tl-card, .result-card, .preview-card { max-width: 100%; }
+  .tl-card, .result-card, .preview-card, .review-card { max-width: 100%; }
   .inputbar-inner { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   #send-btn { padding: 11px 16px; }
+  /* 输入框移动端 16px（2026-12-25）：iOS（含 iOS Chrome/WKWebView）对 font-size<16px
+     的表单控件聚焦时自动放大页面且失焦不自动复位——16px 是官方防自动缩放阈值。
+     桌面端维持 14.5px 不变。 */
+  #chat-input { font-size: 16px; }
+  /* 键盘提示仅 PC 保留（2026-12-26 用户要求）：移动端无物理 Enter 键语义，
+     「Enter 发送 · Shift+Enter 换行」文案去掉省一行高度；宽屏不变。 */
+  .inputbar-hint { display: none; }
+  /* 窄屏下任务抽屉整屏滑出（2026-12-27 用户要求：滑出直到最右边，不再只占半屏。
+     历史口径：曾从 100% 收窄到 50% 以保留右半屏对话可见，按最新指令改回全宽，
+     打开后当前对话被遮罩盖住，点右侧遮罩即可关闭）。宽屏（>767px）维持 380px 不变。 */
+  .task-drawer { width: 100%; }
+  /* 新标题两级「历史对话+「双击切换」」（2026-12-26 用户定）：主标题大字保留，
+     副段小字弱化；14px 主字号在 195px 半屏抽屉里整体一行放得下（副段 0.8em） */
+  .task-drawer .kb-head { padding: 12px 10px; }
+  .task-drawer .kb-close { padding: 4px 4px; }
+  .task-drawer .kb-title { font-size: 14px; white-space: nowrap; gap: 3px; }
+  .new-task span { display: none; }
+  /* 预览卡横幅窄屏收纳（2026-12-26）：加折叠钮后横向更紧——「新窗口打开」只留图标、
+     中英钮与间距收紧，标题/按钮一律不折行 */
+  .preview-head { padding: 8px 10px; gap: 8px; }
+  .preview-tools { gap: 8px; }
+  .preview-open-text { display: none; }
+  /* 窄屏外链钮只留图标：尺寸与中文/English 钮同高，规格统一 */
+  .preview-open { gap: 0; width: 28px; height: 28px; padding: 0; justify-content: center; }
+  .lang-btn { padding: 3px 8px; }
 }

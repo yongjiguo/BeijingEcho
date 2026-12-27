@@ -214,3 +214,89 @@ def test_en_party_lines_and_hero_localized(tmp_path):
     # 中文 HTML：hero 人数保持中文
     zh_html = render_html(data, tmp_path / "plan-zh.html").read_text(encoding="utf-8")
     assert "2 成人 1 儿童" in zh_html
+
+
+# ---- 酒店要素：客人已自订住宿的页面语义（已自订 / 不计入预算） ----
+
+def test_render_html_booked_hotel_vs_recommended(tmp_path):
+    """已自订：徽章「已自订」、价格行换成不计入预算说明、节标题「住宿安排」；
+    未自订（默认 fixture）：仍为「推荐」徽章 + 价格行，旧行为不变。"""
+    from playwright.sync_api import sync_playwright
+    base = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    booked = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    booked["hotels"] = [{"name": "北京王府井希尔顿", "area": "", "pricePerNight": 0,
+                         "highlights": "", "rating": "", "booked": True}]
+    booked["budget"]["accommodation"] = {"items": [], "subtotal": 0}
+    booked_out = render_html(booked, tmp_path / "booked.html")
+    rec_out = render_html(base, tmp_path / "recommended.html")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="en-US").new_page()
+        page.goto(booked_out.resolve().as_uri())
+        page.wait_for_selector(".hotel-card", timeout=10_000)
+        booked_view = {
+            "badge": page.inner_text(".hotel-badge").strip(),
+            "note": page.inner_text(".hotel-booked-note").strip(),
+            "title": page.inner_text("#hotelSectionTitle").strip(),
+            "has_price": page.query_selector(".hotel-price") is not None,
+        }
+        page.goto(rec_out.resolve().as_uri())
+        page.wait_for_selector(".hotel-card", timeout=10_000)
+        rec_view = {
+            "badge": page.inner_text(".hotel-badge").strip(),
+            "has_price": page.query_selector(".hotel-price") is not None,
+            "title": page.inner_text("#hotelSectionTitle").strip(),
+        }
+        browser.close()
+
+    assert booked_view["badge"] == "已自订"
+    assert "不计入预算" in booked_view["note"]
+    assert booked_view["title"] == "住宿安排"
+    assert booked_view["has_price"] is False          # 已自订不显示「¥0/晚」
+    assert rec_view["badge"] == "推荐"                 # 未自订行为不变
+    assert rec_view["has_price"] is True
+    assert rec_view["title"] == "住宿推荐"
+
+
+def test_markdown_booked_hotel_line():
+    """已自订住宿：markdown 住宿节不显示「¥0/晚」，改述已自订不计入预算（中英一致）。"""
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["hotels"] = [{"name": "北京王府井希尔顿", "area": "王府井", "pricePerNight": 0,
+                       "highlights": "五星", "rating": "4.8", "booked": True}]
+    zh_md = render_markdown(data)
+    assert "北京王府井希尔顿" in zh_md and "已自订，费用不计入预算" in zh_md
+    assert "¥0/晚" not in zh_md
+    en_md = render_markdown(data, lang="en")
+    assert "Pre-booked by guest" in en_md and "¥0/night" not in en_md
+
+
+def test_review_layer_scopes_edit_button_positioning():
+    """评审层必须给「可评审单元」建立定位上下文（2026-12-20 按钮错位修复的回归锁）。
+
+    .rv-edit-btn 是 position:absolute; top:8; right:8，依赖所挂单元自己定位。修复前
+    .day-header（每日主题）与 .tip-card（贴士）都是 static，祖先链全 static → 10 个按钮
+    （days[0..3].theme + tips[0..5]）回落到初始包含块、全挤在整页右上角（实测离卡片
+    6000+px）。此规则只声明在评审层，正式页模板不受影响。
+    """
+    tpl = (pathlib.Path(__file__).resolve().parents[1] / "trip_agent" / "assets"
+           / "review-layer.html").read_text(encoding="utf-8")
+    assert "[data-rv-target] { position: relative; }" in tpl
+    # 必须排在 .rv-edit-btn 的绝对定位之前（同优先级下靠后声明会覆盖，顺序错了就等于没加）
+    assert tpl.index("[data-rv-target] { position: relative; }") < tpl.index(
+        ".rv-edit-btn {")
+
+
+def test_review_layer_draft_key_is_scoped_by_dir():
+    """评审页草稿键必须带行程目录（2026-12-20 跨单串味的回归锁）。
+
+    只带版本号会让「评审版本号相同的不同行程」共用同一个 localStorage 草稿槽：
+    实测 plan-5aef2669 的 v2 草稿（budget 五分类「去掉这段」）被 plan-e8f48b58 的
+    v2 页面原样恢复，用户从未写过却被计入「已填写 5 条调整」并随提交发出。
+    """
+    tpl = (pathlib.Path(__file__).resolve().parents[1] / "trip_agent" / "assets"
+           / "review-layer.html").read_text(encoding="utf-8")
+    assert "var LS_KEY = 'tripReview:draft:' + DIR + ':v' + VERSION;" in tpl
+    # DIR 必须先于 LS_KEY 赋值，否则拼出的键里 DIR 是 undefined（键退化成全局）
+    assert tpl.index("var DIR = (function ()") < tpl.index("var LS_KEY = ")
+

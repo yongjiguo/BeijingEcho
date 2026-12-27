@@ -10,6 +10,15 @@ def LLM_with(fake_responses):
     llm._chat = lambda s, u, mt: next(seq)
     return llm
 
+def test_n1_system_directs_optional_hotel_question():
+    """N1 提示词：八要素（含酒店，可选）；追问轮/确认语各给一次询问机会；patch 键含 hotel。"""
+    from trip_agent.chat import N1_SYSTEM
+    assert "八要素" in N1_SYSTEM
+    assert "酒店" in N1_SYSTEM
+    assert "hotel" in N1_SYSTEM            # patch 键清单里必须出现，否则抽取不到
+    assert "一次" in N1_SYSTEM             # 明确"只问一次"的边界
+
+
 def test_multi_element_single_turn():  # Review Focus #1
     llm = LLM_with(['{"reply": "好的，确认一下：12月27日成都出发，两大一小去三亚5天，对吗？", "patch": {"origin": "成都", "destination": "三亚", "days": 5, "adults": 2, "children": 1, "start_date": "2026-12-27"}, "destination_vague": false}'])
     state = RequirementState()

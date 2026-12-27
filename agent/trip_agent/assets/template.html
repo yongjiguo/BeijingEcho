@@ -65,6 +65,32 @@
       radial-gradient(ellipse 300px 300px at 60% 60%, rgba(255,255,255,0.06) 0%, transparent 50%);
   }
   .hero-content { position: relative; z-index: 1; }
+  /* Hero 右上分享钮（2026-12-26）：复制当前页完整 URL；点击弹气泡提示 2.6s */
+  .hero-share {
+    position: absolute; top: 14px; right: 14px; z-index: 2;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,.45);
+    background: rgba(255,255,255,.16); color: #fff; cursor: pointer;
+    font: 600 .82rem/1 -apple-system,"PingFang SC",sans-serif;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    transition: background 160ms;
+  }
+  .hero-share:hover { background: rgba(255,255,255,.3); }
+  .hero-share .icon { width: 14px; height: 14px; }
+  .hero-share .icon svg { width: 100%; height: 100%; }
+  .hero-share-tip {
+    position: absolute; top: 56px; right: 14px; z-index: 3;
+    background: rgba(15,23,42,.92); color: #fff; padding: 9px 14px;
+    border-radius: 10px; font: 500 .8rem/1.4 -apple-system,"PingFang SC",sans-serif;
+    max-width: min(86vw, 460px); opacity: 0; transform: translateY(-4px);
+    transition: opacity .2s ease, transform .2s ease; pointer-events: none;
+  }
+  .hero-share-tip.show { opacity: 1; transform: translateY(0); }
+  /* 窄屏：按钮收窄避免与标题首行重叠（hero 窄屏上内边距 36px < 按钮底边 45px） */
+  @media (max-width: 640px) {
+    .hero-share { top: 10px; right: 10px; padding: 6px 10px; font-size: .74rem; }
+    .hero-share-tip { top: 48px; right: 10px; }
+  }
   .hero h1 { font-size: 2.1rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 14px; line-height: 1.2; }
   .hero-meta { display: flex; flex-wrap: wrap; gap: 20px; font-size: 0.92rem; opacity: 0.92; }
   .hero-meta-item { display: flex; align-items: center; gap: 7px; }
@@ -95,6 +121,34 @@
   }
   .nav-pill:hover { background: var(--primary-light); color: var(--primary); border-color: var(--primary); }
   .nav-pill .icon { width: 16px; height: 16px; }
+  /* 防覆盖（2026-12-26）：nav-pill 显式 display:inline-flex 会压过浏览器默认
+     [hidden]{display:none}——语言 Tab（langTabZh/En 默认 hidden）在评审页/纯中文稿
+     恒显成死索引。作者样式优先级高于 UA 默认样式，必须显式补回。 */
+  .nav-pill[hidden] { display: none !important; }
+  /* 中英语言 Tab（2026-12-25）：复用 nav-pill 外观；active=当前语言；gap 把语言钮推到行尾 */
+  .nav-lang-gap { flex: 1 1 auto; }
+  .lang-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .lang-tab.active:hover { background: var(--primary); color: #fff; }
+  .lang-tab:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* 返回管家悬浮钮（2026-12-25）：仅当页面由智能体新标签打开（window.opener 存在）时
+     显示——点击聚焦发起页并关闭本页；opener 已关闭则降级跳智能体首页（cookie 自动登录
+     + localStorage 恢复当前任务上下文）。本地/直接打开场景无 opener，按钮不显示。 */
+  .back-agent {
+    position: fixed; top: 12px; left: 12px; z-index: 999;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 14px 8px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.88); backdrop-filter: blur(6px);
+    border: 1px solid var(--border); color: var(--primary-dark);
+    font-size: .82rem; font-weight: 600; cursor: pointer;
+    box-shadow: 0 2px 10px rgba(2,6,23,.12);
+    transition: background var(--transition);
+  }
+  .back-agent:hover { background: var(--primary-50); }
+  .back-agent .icon { width: 15px; height: 15px; }
+  /* 防覆盖（2026-12-26）：back-agent 自带 display:inline-flex 会压过浏览器默认的
+     [hidden]{display:none}，按钮恒显。作者样式优先级高于 UA 默认样式，必须显式补回。 */
+  .back-agent[hidden] { display: none !important; }
 
   /* ---- Section ---- */
   .section { margin-bottom: 40px; scroll-margin-top: 20px; }
@@ -223,6 +277,7 @@
   .hotel-price-row { display: flex; align-items: baseline; gap: 6px; margin-bottom: 12px; }
   .hotel-price { font-size: 1.3rem; font-weight: 800; color: var(--primary); }
   .hotel-price-unit { font-size: 0.8rem; color: var(--text-muted); }
+  .hotel-booked-note { font-size: 0.86rem; font-weight: 600; color: var(--primary-dark); }
   .hotel-highlights { font-size: 0.83rem; color: var(--text-muted); line-height: 1.6; }
   .hotel-tag { display: inline-block; font-size: 0.72rem; padding: 2px 8px; border-radius: 4px; background: var(--primary-light); color: var(--primary-dark); margin-right: 4px; margin-bottom: 4px; }
 
@@ -270,6 +325,9 @@
   /* ---- Footer ---- */
   .footer { text-align: center; padding: 28px 20px; color: var(--text-muted); font-size: 0.78rem; margin-top: 20px; }
   .footer-line { width: 48px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--violet)); border-radius: 99px; margin: 0 auto 12px; }
+  /* 内嵌形态（2026-12-26 用户要求）：对话预览卡 iframe 以 ?embed=1 加载时隐藏页尾
+     免责声明区（对话里很占空间且信息重复）；独立打开正式页不受影响，保留完整页尾 */
+  html.embed .footer { display: none; }
 
   /* ---- Print ---- */
   @media print {
@@ -292,11 +350,21 @@
     .day-num { width: 34px; height: 34px; font-size: 0.78rem; margin-right: 10px; }
     .day-body { padding: 4px 16px 16px; }
     .timeline { padding-left: 26px; }
+    /* 圆圈对齐竖线（2026-12-26 用户报修）：padding 32→26 时 tl-dot left:-28 未同步，
+       圆心 5px ≠ 线心 11px 错 6px（圆圈偏左）；-22px 后圆心 = 26-22+7 = 11px 对齐 */
+    .tl-dot { left: -22px; }
     .hotel-grid { grid-template-columns: 1fr; }
     .tips-grid { grid-template-columns: 1fr; }
     .budget-total { flex-direction: column; text-align: center; gap: 8px; padding: 18px; }
     .section-nav { gap: 6px; }
     .nav-pill { padding: 6px 12px; font-size: 0.8rem; }
+    /* 手机适配增强（2026-12-25）：导航不横滚改为换行铺开，语言切换钮直接可见
+       （原先语言钮在横滚区最尾部，手机首屏完全看不到，被反馈"显示不完全"） */
+    .section-nav { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; }
+    .nav-lang-gap { display: none; }
+    /* hero 装饰球在小屏缩小，避免大范围越界（hero 本身 overflow:hidden 兜底） */
+    .hero-orb-1 { width: 190px; height: 190px; top: -60px; right: -80px; }
+    .hero-orb-2 { width: 140px; height: 140px; }
   }
 
   /* ---- Reduced Motion ---- */
@@ -308,14 +376,26 @@
   /* ---- Focus ---- */
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 </style>
+  <!-- 内嵌形态检测：URL 带 embed 参数时给 <html> 打 embed 类（配合上方 CSS 隐藏页尾）。
+       独立打开（无参数）不打类，页尾完整保留。 -->
+  <script>
+  try { if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed"); } catch (e) {}
+  </script>
 </head>
 <body>
+<button type="button" class="back-agent" id="backAgent" hidden>
+  <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></span>{{UI_BACK_AGENT}}
+</button>
 <div class="container">
 
   <!-- Hero -->
   <div class="hero" role="banner">
     <div class="hero-orb hero-orb-1"></div>
     <div class="hero-orb hero-orb-2"></div>
+    <button type="button" class="hero-share" id="heroShare" title="{{UI_SHARE_TITLE}}">
+      <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></span>{{UI_SHARE}}
+    </button>
+    <div class="hero-share-tip" id="heroShareTip">{{UI_SHARE_TIP}}</div>
     <div class="hero-content">
       <h1 id="heroTitle">{{TRIP_TITLE}}</h1>
       <div class="hero-meta">
@@ -342,6 +422,11 @@
     <a class="nav-pill" href="#sec-hotels"><span class="icon"><svg viewBox="0 0 24 24"><path d="M3 21h18M3 7v14M21 7v14M6 7V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3M9 21v-4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4"/></svg></span>{{UI_NAV_STAY}}</a>
     <a class="nav-pill" href="#sec-budget"><span class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>{{UI_NAV_BUDGET}}</a>
     <a class="nav-pill" href="#sec-tips"><span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>{{UI_NAV_TIPS}}</a>
+    <!-- 中英语言 Tab（2026-12-25）：定稿页在 plan.html / plan-en.html 间切换；
+         EN 页缺失（评审中/纯中文定稿）时由底部 JS 保持 hidden，不出现死按钮 -->
+    <span class="nav-lang-gap"></span>
+    <button type="button" class="nav-pill lang-tab" id="langTabZh" hidden>{{UI_LANG_TAB_ZH}}</button>
+    <button type="button" class="nav-pill lang-tab" id="langTabEn" hidden>{{UI_LANG_TAB_EN}}</button>
   </nav>
 
   <!-- Weather -->
@@ -367,7 +452,7 @@
   <div class="section" id="sec-hotels">
     <div class="section-header">
       <div class="section-icon" style="background:var(--accent-light);color:var(--accent);"><span class="icon icon-lg"><svg viewBox="0 0 24 24"><path d="M3 21h18M3 7v14M21 7v14M6 7V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3M9 21v-4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4"/></svg></span></div>
-      <h2 class="section-title">{{UI_SEC_HOTELS}}</h2>
+      <h2 class="section-title" id="hotelSectionTitle">{{UI_SEC_HOTELS}}</h2>
     </div>
     <div class="hotel-grid" id="hotelGrid"></div>
   </div>
@@ -401,6 +486,36 @@
       <h2 class="section-title">{{UI_SEC_TIPS}}</h2>
     </div>
     <div class="tips-grid" id="tipsList"></div>
+  </div>
+
+  <!-- 复制动作（2026-12-25）：定稿页底部四钮。plan*.md 兄弟文件不存在（评审页等）
+       时由底部 JS 整块隐藏，不出现死按钮。 -->
+  <style>
+    .copy-actions-wrap { margin-top: 22px; padding: 14px 18px; background: #fff;
+      border: 1px solid var(--line, #E2E8F0); border-radius: 14px; box-shadow: var(--shadow-sm); }
+    .copy-actions-title { font-size: 0.85rem; font-weight: 700; color: var(--text, #0F172A); margin-bottom: 10px; }
+    .copy-actions-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .copy-actions-row .btn-pair { display: inline-flex; flex: 1; min-width: 200px; }
+    .copy-btn { flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 9px 10px;
+      font-size: 0.85rem; font-weight: 600; color: var(--primary, #0EA5E9); background: #fff;
+      border: 1.5px solid var(--primary, #0EA5E9); cursor: pointer; transition: background .15s ease; }
+    .copy-btn:hover:not(:disabled) { background: rgba(14, 165, 233, .08); }
+    .copy-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-pair .btn-half:first-child { border-radius: 10px 0 0 10px; border-right: none; }
+    .btn-pair .btn-half:last-child { border-radius: 0 10px 10px 0; }
+  </style>
+  <div class="copy-actions-wrap" id="copyActionsWrap" hidden>
+    <div class="copy-actions-title">{{UI_COPY_TITLE}}</div>
+    <div class="copy-actions-row">
+      <span class="btn-pair">
+        <button type="button" class="copy-btn btn-half" id="copyMdZh">{{UI_COPY_MD_ZH}}</button>
+        <button type="button" class="copy-btn btn-half" id="copyMdEn">{{UI_COPY_MD_EN}}</button>
+      </span>
+      <span class="btn-pair">
+        <button type="button" class="copy-btn btn-half" id="copySumZh">{{UI_COPY_SUM_ZH}}</button>
+        <button type="button" class="copy-btn btn-half" id="copySumEn">{{UI_COPY_SUM_EN}}</button>
+      </span>
+    </div>
   </div>
 
   <footer class="footer">
@@ -516,13 +631,21 @@ function toggleDay(el) {
 }
 
 function renderHotels(hotels) {
+  // 客人已自订住宿（booked）：本节语义从「推荐」变为「安排」，价格行换成不计入预算的说明
+  if (hotels.length && hotels[0].booked) {
+    document.getElementById('hotelSectionTitle').textContent = UI.SEC_HOTELS_BOOKED;
+  }
   document.getElementById('hotelGrid').innerHTML = hotels.map((h, i) => {
     const tags = h.highlights.split(/[;；、,，]/).filter(Boolean).map(t => `<span class="hotel-tag">${t.trim()}</span>`).join('');
+    const badge = h.booked ? UI.BADGE_BOOKED : (i === 0 ? UI.BADGE_RECOMMENDED : '');
+    const priceRow = h.booked
+      ? `<div class="hotel-price-row"><span class="hotel-booked-note">${UI.HOTEL_BOOKED_NOTE}</span></div>`
+      : `<div class="hotel-price-row"><span class="hotel-price">¥${h.pricePerNight}</span><span class="hotel-price-unit">${UI.PER_NIGHT}</span></div>`;
     return `<div class="hotel-card">
-      ${i === 0 ? `<div class="hotel-badge">${UI.BADGE_RECOMMENDED}</div>` : ''}
+      ${badge ? `<div class="hotel-badge">${badge}</div>` : ''}
       <div class="hotel-name">${h.name}</div>
       <div class="hotel-area"><span class="icon icon-sm" style="color:var(--accent)">${SVG.mapPin}</span>${h.area}</div>
-      <div class="hotel-price-row"><span class="hotel-price">¥${h.pricePerNight}</span><span class="hotel-price-unit">${UI.PER_NIGHT}</span></div>
+      ${priceRow}
       <div class="hotel-highlights">${tags}</div>
     </div>`;
   }).join('');
@@ -584,6 +707,194 @@ if (tripData) {
   renderBudget(tripData.budget);
   renderTips(tripData.tips);
 }
+
+// ---- 复制动作（2026-12-25）：定稿页底部四钮 ----
+// 数据源是同目录的 plan.md / plan-en.md 兄弟文件（定版后生成）；评审页等没有这对
+// 文件，GET 探测失败 → 整块保持 hidden，不出现死按钮。摘要 = md 头部（标题+概览+
+// 天气）+ 每日 ### 天标题一行概览，与对话侧「每天一行主题」口径一致。
+const mdCache = {};
+async function getMd(name) {
+  // 用 in 判缓存——页面源文本不得出现 JS 未定义值字样（渲染回归门全文扫描）
+  if (!(name in mdCache)) {
+    try {
+      const r = await fetch(name);
+      // 必须校验 content-type：游客（无 cookie）fetch md 会被登录中间件 302 →
+      // 登录页，fetch 自动跟随拿到 200+text/html，只判 r.ok 会把登录页源码误当
+      // 行程文字（复制区误显示+复制出垃圾）；md 路由恒为 text/markdown（2026-12-26）
+      const ct = r.headers.get('content-type') || '';
+      mdCache[name] = (r.ok && ct.indexOf('text/markdown') !== -1) ? await r.text() : null;
+    } catch (e) { mdCache[name] = null; }
+  }
+  return mdCache[name];
+}
+function mdSummary(text) {
+  // 摘要 = 头部（标题+概览+天气）+ 每日行程整段（### 天标题 + 每个活动步骤行），
+  // 截到下一个 ## 段（住宿/预算/贴士）之前——步骤齐全且与对话侧摘要口径一致。
+  const m = text.match(/^## (每日行程|Daily Itinerary)[^\n]*$/m);
+  if (!m) return text.split(/\n### /)[0].trim();
+  const after = text.slice(m.index + m[0].length);
+  const nextRel = after.search(/^## /m);
+  const daily = m[0] + (nextRel === -1 ? after : after.slice(0, nextRel));
+  return [text.slice(0, m.index).trim(), '', daily.trim()].join('\n');
+}
+async function copyToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* 降级 prompt */ }
+  }
+  // 写入失败 ≠ 获取失败：内容已在手，让用户全选复制（与 React 端 CopyActions 同口径）
+  window.prompt(UI.COPY_MANUAL, text);
+  return false;
+}
+function bindCopy(btnId, mdName, mode) {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  // 反馈文案随按钮语言：EN 半钮恒为 "Copied ✓"（2026-12-25），ZH 半钮用页面语言文案
+  const okText = btnId.endsWith('En') ? (UI.COPY_OK_EN || UI.COPY_OK) : UI.COPY_OK;
+  btn.addEventListener('click', async () => {
+    const md = await getMd(mdName);
+    if (!md) { window.prompt(UI.COPY_FAIL, new URL(mdName, location.href).href); return; }
+    const text = mode === 'summary' ? mdSummary(md) : md;
+    if (await copyToClipboard(text)) {
+      const label = btn.textContent;
+      btn.textContent = okText;
+      setTimeout(() => { btn.textContent = label; }, 1600);
+    }
+  });
+}
+(async () => {
+  // file:// 本地打开（无 http 服务）时浏览器禁止 fetch 相对文件 → 直接不显示，
+  // 避免 console 报错；按钮也只在 http(s) 定稿页上有意义。
+  if (!/^https?:$/.test(location.protocol)) return;
+  const zh = await getMd('plan.md');
+  const en = await getMd('plan-en.md');
+  if (!zh && !en) return;                       // 无 md 兄弟（评审页等）→ 不显示
+  const wrap = document.getElementById('copyActionsWrap');
+  if (wrap) wrap.hidden = false;
+  if (!zh) { ['copyMdZh', 'copySumZh'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = true; }); }
+  if (!en) { ['copyMdEn', 'copySumEn'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = true; }); }
+  bindCopy('copyMdZh', 'plan.md', 'full');
+  bindCopy('copyMdEn', 'plan-en.md', 'full');
+  bindCopy('copySumZh', 'plan.md', 'summary');
+  bindCopy('copySumEn', 'plan-en.md', 'summary');
+})();
+
+// ---- 中英语言 Tab（2026-12-25）：定稿页顶部在 plan.html / plan-en.html 间切换 ----
+// 只在 /t/{dir} 与 /t/{dir}/plan(-en).html 形态显示；评审页（/t/{dir}/review）与
+// file:// 打开不显示。plan-en.html 缺失（评审中/纯中文定稿）→ 整组保持 hidden。
+(async () => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const seg = location.pathname.split('/').filter(Boolean);
+  if (seg.length < 2 || seg[0] !== 't') return;
+  let isEn = false;
+  if (seg.length === 3) {
+    if (seg[2] === 'plan-en.html') isEn = true;
+    else if (seg[2] !== 'plan.html') return;      // 评审页等 → 不显示
+  }
+  const dirPath = '/' + seg.slice(0, 2).join('/');
+  // 探测用 GET：/t 文件路由未放行 HEAD（实测 405）；结果与复制区共享缓存语义
+  let enOk = false;
+  try {
+    const r = await fetch(dirPath + '/plan-en.html' + location.search);
+    enOk = r.ok;
+  } catch (e) { enOk = false; }
+  if (!enOk) return;
+  const zhBtn = document.getElementById('langTabZh');
+  const enBtn = document.getElementById('langTabEn');
+  if (!zhBtn || !enBtn) return;
+  zhBtn.hidden = false;
+  enBtn.hidden = false;
+  (isEn ? enBtn : zhBtn).classList.add('active');
+  // 跳转透传 location.search：游客链接 ?e=&s= 签名切语言后仍有效（免登）
+  zhBtn.addEventListener('click', () => { location.href = dirPath + '/plan.html' + location.search; });
+  enBtn.addEventListener('click', () => { location.href = dirPath + '/plan-en.html' + location.search; });
+})();
+
+// ---- Hero 分享钮（2026-12-26 签名版）：点击向服务端签发游客免登分享链接
+// （HMAC 签名 + 30 天过期）并复制；未登录（游客再分享）或接口失败 → 降级复制
+// 当前页 URL（游客页 URL 自带剩余有效期签名，转发同样能打开）。气泡提示 2.6s；
+// 剪贴板不可用降级手动复制弹窗。
+(() => {
+  const btn = document.getElementById('heroShare');
+  const tip = document.getElementById('heroShareTip');
+  if (!btn || !tip) return;
+  const keep = /^https?:$/.test(location.protocol) && window.parent === window && (() => {
+    const seg = location.pathname.split('/').filter(Boolean);
+    if (seg.length < 2 || seg[0] !== 't') return false;
+    if (seg.length === 2) return true;                       // /t/{dir} 正式页
+    return seg[2] === 'plan.html' || seg[2] === 'plan-en.html';
+  })();
+  if (!keep) { btn.remove(); tip.remove(); return; }
+  let timer = null;
+  btn.addEventListener('click', async () => {
+    // 已登录 → 现场签发新链接（重新分享=续签）；否则复制当前 URL
+    let share = location.href;
+    try {
+      const dir = location.pathname.split('/').filter(Boolean)[1];
+      const r = await fetch('/api/share-link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dir: dir })
+      });
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.path) share = location.origin + d.path;
+      }
+    } catch (e) { /* 网络失败 → 保持当前 URL */ }
+    let ok = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { await navigator.clipboard.writeText(share); ok = true; } catch (e) { ok = false; }
+    }
+    if (!ok) {
+      // 降级：沿用复制区同款人话提示（产物内联 UI 字典已固化 COPY_MANUAL 文案）
+      const manual = (typeof UI !== 'undefined' && UI.COPY_MANUAL) ? UI.COPY_MANUAL : '';
+      window.prompt(manual, share);
+      return;
+    }
+    tip.classList.add('show');
+    clearTimeout(timer);
+    timer = setTimeout(() => tip.classList.remove('show'), 2600);
+  });
+})();
+
+// 返回管家悬浮钮：仅「顶层新标签」打开正式行程页时显示（window.opener 存在且未关闭）。
+// 两类不显示（2026-12-25 用户口径）：
+// 1) 嵌在对话 iframe 里（window.parent !== window）——评审页/终稿页内嵌一律不出按钮；
+//    手机 WebKit 对同源 iframe 的 opener 返回非空（桌面 Chrome 为 null），故必须显式判 parent。
+// 2) 评审页（行程初稿）顶层新标签打开也不显示：初稿只在对话评审流里用。
+// 判定须等 DOMContentLoaded：评审层 DOM 注入在本脚本之后，同步查 querySelector 必然落空。
+// 点击 → 聚焦发起跳转的原标签并关闭本页；opener 已关闭则降级跳智能体首页
+// （登录 cookie 与 localStorage 会话让上下文自动恢复）。
+(function () {
+  var start = function () {
+    // 分享链接（URL 带 ?e=&s= 签名）= 游客视角：一律不显示返回管家（双保险，
+    // 游客顶层打开本就无 opener）
+    if (new URLSearchParams(location.search).has('s')) return;
+    if (window.parent !== window) return; // 对话 iframe 内嵌：一律不显示
+    if (document.querySelector('.rv-bar, .rv-topbar, .rv-panel')) return; // 评审页
+    var btn = document.getElementById('backAgent');
+    if (!btn) return;
+    var openerAlive = false;
+    try { openerAlive = !!(window.opener && !window.opener.closed); } catch (e) { openerAlive = false; }
+    if (!openerAlive) return;
+    btn.hidden = false;
+    btn.addEventListener('click', function () {
+      try {
+        if (window.opener && !window.opener.closed) {
+          window.opener.focus();
+          window.close();
+          return;
+        }
+      } catch (e) { /* 跨源受限等异常 → 降级 */ }
+      location.href = 'https://agent.joeytech.fun/';
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+
+// 滚动接力（2026-12-25 首版 → 同日移除）：首版用 postMessage 把边界外手势增量
+// 转发给父页面，但与 Chromium 原生的「iframe → 父文档」滚动链（overscroll-behavior
+// 默认 auto 即放行）同时生效，形成双重滚动叠加——第二划起滚过量、一顿一顿不跟手。
+// 移除后纯用原生链：跟手 + 系统惯性，体验显著更平滑。
 </script>
 </body>
 </html>

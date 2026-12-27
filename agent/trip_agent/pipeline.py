@@ -9,8 +9,8 @@ verify 三产物，保证一致；verify 在文件产出后调用。
 
 CLI（Task 11 消费入口）：
     python -m trip_agent.pipeline --req <req.json> --out <dir> [--db <kb.sqlite>]
-- req.json：TripRequest 九字段 asdict 形状，缺字段给默认值
-  （children=0, elders=0, budget=None, preferences=[]），fields 反射构造
+- req.json：TripRequest asdict 形状（十字段，hotel 可选），缺字段给默认值
+  （children=0, elders=0, budget=None, preferences=[], hotel=None），fields 反射构造
 - 事件默认打印 stderr，格式 "<NODE>|<message>"（如 n3|开始采集）
 - --db 缺省 agent/kb.sqlite；退出码：成功 0，ItineraryError/异常 1（错误到 stderr）
 """
@@ -30,7 +30,7 @@ from .kb import KB
 from .llm import LLM, LLMError, LLMParseError
 from .models import TripRequest
 from .plan import ItineraryError, TranslateError, build_itinerary, translate_tripdata
-from .render.html import render_html
+from .render.html import render_html, render_review
 from .render.markdown import render_markdown
 from .tools import Tools
 from .validate import validate_trip
@@ -46,25 +46,50 @@ class PipelineResult:
 
     en_html_path/en_md_path：英文版行程产物（N5 英文版子步骤产出）；
     翻译失败降级跳过时为 None（英文版失败绝不阻塞中文主产物）。
+
+    评审模式（run_pipeline(..., review=True)）：只产 tripData.json + 评审页
+    （review_path）；正式页三件套与英文版一律为 None，延后到定版
+    （finalize_review）才生成——硬约束门禁：未定版不生成任何正式页。
     """
 
     trip_data: dict
+    html_path: Path | None = None
+    md_path: Path | None = None
+    verify: VerifyReport | None = None
+    digest: DigestCard | None = None
+    en_html_path: Path | None = None
+    en_md_path: Path | None = None
+    review_path: Path | None = None
+
+
+@dataclass
+class FinalizeResult:
+    """定版产物：中英正式页（plan.html / plan.md / plan-en.html / plan-en.md）。"""
+
     html_path: Path
     md_path: Path
     verify: VerifyReport
-    digest: DigestCard
     en_html_path: Path | None = None
     en_md_path: Path | None = None
 
 
 def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
                  workdir: Path, events: EventFn,
-                 cancel: CancelToken | None = None) -> PipelineResult:
+                 cancel: CancelToken | None = None,
+                 review: bool = False,
+                 history: list[dict] | None = None) -> PipelineResult:
     """N3→N4→N5 全管线：采集 → 精选 → 编排 → 渲染 → 验收。
 
     cancel（可选，Task 2）：传入 CancelToken 时在若干检查点协作式取消——已取消
     则抛 PipelineCancelled（api 规划 worker 捕获后静默收尾，且不落地最终产物）。
     缺省 None 时与旧版逐字一致（零取消检查点开销、产物照常产出）。
+
+    review（可选，评审闭环）：True 时 N5 只产 tripData.json + 评审页
+    （plan-review-vN.html），不产 plan.html / plan.md / plan-en.*（硬约束门禁：
+    未定版不生成任何正式页）；正式页改由 finalize_review 在定版时生成。
+
+    history（可选，2026-12-24 修）：最近对话（含摘要与用户修正）——行程级修正
+    只活在对话里，透传给 N4 编排，正式行程才能与最新摘要/修正一致。
     """
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
@@ -79,7 +104,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
         cancel.raise_if_cancelled()
     digest = distill(bundle, req)
     insights = kb.rules_for(req.destination)  # 偏好规则：全局 + 目的地（M2b-1）
-    trip_data = build_itinerary(req, digest, llm, insights=insights)
+    trip_data = build_itinerary(req, digest, llm, insights=insights,
+                                history=history)
     issues = validate_trip(trip_data)  # 防御终检：build_itinerary 返回前已验证，理论为空
     if issues:
         raise ItineraryError(issues, attempts=1, detail="管线终检意外未通过")
@@ -89,6 +115,25 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
         cancel.raise_if_cancelled()
 
     events("n5", "渲染与验收开始")
+    if review:
+        # 评审模式：只落 tripData.json + 评审页；正式页延后到定版（硬约束门禁）
+        json_path = workdir / "tripData.json"
+        json_tmp = workdir / "tripData.json.tmp"
+        review_path = render_review(trip_data, workdir / "plan-review.html",
+                                    weather_daily=digest.weather_daily)  # 原地 normalize
+        json_tmp.write_text(json.dumps(trip_data, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+        if cancel is not None:                   # ④ 评审产物落盘（rename）前
+            try:
+                cancel.raise_if_cancelled()
+            except PipelineCancelled:
+                json_tmp.unlink(missing_ok=True)
+                review_path.unlink(missing_ok=True)
+                raise
+        json_tmp.replace(json_path)
+        events("n5", "行程初稿已生成，等待评审")
+        return PipelineResult(trip_data=trip_data, review_path=review_path, digest=digest)
+
     # 产物保护：先写 .tmp 临时名，取消检查通过后再 rename 正式名——取消发生时
     # workdir 内既无 plan.html/plan.md/tripData.json 正式产物，也无 .tmp 残留。
     html_path = workdir / "plan.html"
@@ -139,6 +184,49 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
                           en_html_path=en_html_path, en_md_path=en_md_path)
 
 
+def finalize_review(workdir: Path, llm: LLM, events: EventFn,
+                    cancel: CancelToken | None = None) -> FinalizeResult:
+    """定版：由 workdir/tripData.json 产出中英正式页（评审门禁放行后的唯一出口）。
+
+    评审模式（run_pipeline(review=True)）只产 tripData.json + 评审页；用户点
+    「最终定版」后由本函数生成 plan.html / plan.md / plan-en.html / plan-en.md。
+    英文版翻译失败降级跳过（绝不阻塞中文正式页）。
+    """
+    workdir = Path(workdir)
+    json_path = workdir / "tripData.json"
+    if not json_path.is_file():
+        raise FileNotFoundError("缺少 tripData.json：%s" % json_path)
+    trip_data = json.loads(json_path.read_text(encoding="utf-8"))
+
+    if cancel is not None:
+        cancel.raise_if_cancelled()
+    events("n5", "定版：生成中英正式页…")
+
+    html_path = workdir / "plan.html"
+    md_path = workdir / "plan.md"
+    render_html(trip_data, html_path)
+    md_path.write_text(render_markdown(trip_data), encoding="utf-8")
+    report = verify_page(html_path, trip_data)
+
+    en_html_path: Path | None = None
+    en_md_path: Path | None = None
+    try:
+        en_data = translate_tripdata(trip_data, llm)
+        en_html_path = render_html(en_data, workdir / "plan-en.html", lang="en")
+        en_md_path = workdir / "plan-en.md"
+        en_md_path.write_text(render_markdown(en_data, lang="en"), encoding="utf-8")
+    except (TranslateError, LLMError, LLMParseError) as exc:
+        # 降级不静默（2026-12-25 修）：此前失败详情（校验 issues/解析错误）完全
+        # 不留痕，排障只能烧 token 重跑复现（plan-bbd38a35 实录：门票金额漂移
+        # 两轮重试耗尽，根因靠手动复现才拿到）。
+        print(f"[finalize] 英文版生成失败（不影响中文版）：{exc!r}", file=sys.stderr)
+        events("n5", "英文版生成失败（不影响中文版）")
+
+    events("n5", "定版完成")
+    return FinalizeResult(html_path=html_path, md_path=md_path, verify=report,
+                          en_html_path=en_html_path, en_md_path=en_md_path)
+
+
 def load_request(path: Path) -> TripRequest:
     """req.json（TripRequest asdict 形状）→ TripRequest；缺字段给默认值。"""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -149,6 +237,7 @@ def load_request(path: Path) -> TripRequest:
     kwargs.setdefault("elders", 0)
     kwargs.setdefault("budget", None)
     kwargs.setdefault("preferences", [])
+    kwargs.setdefault("hotel", None)
     return TripRequest(**kwargs)
 
 

@@ -6,6 +6,7 @@ Usage:
 
 generate : normalize data (day labels, budget sums), print lint warnings, render HTML
 check    : lint + verify that the tripData embedded in the HTML equals the source JSON
+review   : render an editable review page (version auto-increments, older versions removed)
 
 Exit codes: 0 ok | 1 --check found drift or a broken page | 2 lint warnings with --strict
 """
@@ -54,6 +55,28 @@ UI = {
         "FREE": "免费",
         "BADGE_RECOMMENDED": "推荐",
         "PER_NIGHT": "/晚",
+        "BADGE_BOOKED": "已自订",
+        "SEC_HOTELS_BOOKED": "住宿安排",
+        "HOTEL_BOOKED_NOTE": "客人已自订，费用不计入预算",
+        # 复制动作（2026-12-25 定稿页底部四钮）；EN 半钮文案/反馈恒为英文（2026-12-25 二次调整）
+        "COPY_TITLE": "复制行程内容",
+        "COPY_MD_ZH": "复制文字版 中文",
+        "COPY_MD_EN": "Copy text · EN",
+        "COPY_SUM_ZH": "复制摘要 中文",
+        "COPY_SUM_EN": "Copy summary · EN",
+        "COPY_OK": "已复制 ✓",
+        "COPY_OK_EN": "Copied ✓",
+        "COPY_FAIL": "获取失败，可打开此链接手动复制：",
+        "COPY_MANUAL": "请手动复制（全选）：",
+        # 中英语言 Tab（2026-12-25 定稿页顶部切换 plan.html / plan-en.html）
+        "LANG_TAB_ZH": "中文",
+        "LANG_TAB_EN": "English",
+        # 返回管家悬浮钮（2026-12-25）：仅由智能体新标签打开时显示
+        "BACK_AGENT": "返回管家",
+        # Hero 右上分享钮（2026-12-26）：复制当前页完整 URL，气泡提示
+        "SHARE": "分享",
+        "SHARE_TIP": "已复制页面链接，可粘贴发送给需要的人",
+        "SHARE_TITLE": "复制页面链接",
     },
     "en": {
         "LANG": "en",
@@ -82,6 +105,28 @@ UI = {
         "FREE": "Free",
         "BADGE_RECOMMENDED": "Recommended",
         "PER_NIGHT": "/night",
+        "BADGE_BOOKED": "Booked",
+        "SEC_HOTELS_BOOKED": "Accommodation",
+        "HOTEL_BOOKED_NOTE": "Pre-booked by guest — not included in budget",
+        # 复制动作（2026-12-25 定稿页底部四钮）
+        "COPY_TITLE": "Copy itinerary",
+        "COPY_MD_ZH": "Copy text · ZH",
+        "COPY_MD_EN": "Copy text · EN",
+        "COPY_SUM_ZH": "Copy summary · ZH",
+        "COPY_SUM_EN": "Copy summary · EN",
+        "COPY_OK": "Copied ✓",
+        "COPY_OK_EN": "Copied ✓",
+        "COPY_FAIL": "Fetch failed — copy manually from this link: ",
+        "COPY_MANUAL": "Copy manually (select all): ",
+        # 中英语言 Tab（2026-12-25 定稿页顶部切换 plan.html / plan-en.html）
+        "LANG_TAB_ZH": "中文",
+        "LANG_TAB_EN": "English",
+        # 返回管家悬浮钮（2026-12-25）：仅由智能体新标签打开时显示
+        "BACK_AGENT": "Back to Agent",
+        # Hero 右上分享钮（2026-12-26）：复制当前页完整 URL，气泡提示
+        "SHARE": "Share",
+        "SHARE_TIP": "Link copied — paste and send it to whoever needs it.",
+        "SHARE_TITLE": "Copy page link",
     },
 }
 
@@ -331,12 +376,89 @@ def check(data, output_path, lang):
     return failed
 
 
+# ---------- review mode (--review) ----------
+# 与 travel-planner skill 同源：渲染可编辑评审页并注入评审层（review-layer.html）。
+# agent 场景下评审层走 HTTP（POST 到 /api/review/*），不再用文件选择器写盘。
+
+REVIEW_LAYER_PATH = os.path.join(SCRIPT_DIR, "review-layer.html")
+REVIEW_FILE_RE = re.compile(r"^(?P<base>.+)-v(?P<ver>\d+)\.html$")
+REVIEW_TAIL_RE = re.compile(r"-v\d+$")
+
+
+def read_latest_changes(out_dir):
+    """Return the newest section of changelog.md (written by review.py), or a placeholder."""
+    path = os.path.join(out_dir, "changelog.md")
+    if not os.path.exists(path):
+        return "（首版，暂无改动记录）"
+    with open(path, encoding="utf-8") as f:
+        text = f.read().strip()
+    if not text:
+        return "（首版，暂无改动记录）"
+    parts = re.split(r"(?m)^##\s+", text)
+    return ("## " + parts[1]).strip() if len(parts) > 1 else text
+
+
+def next_review_version(out_dir, stem):
+    """Next version number for a review page stem (1 when none exists yet)."""
+    version = 1
+    if os.path.isdir(out_dir):
+        for name in os.listdir(out_dir):
+            m = REVIEW_FILE_RE.match(name)
+            if m and m.group("base") == stem:
+                version = max(version, int(m.group("ver")) + 1)
+    return version
+
+
+def cleanup_old_reviews(out_dir, stem, keep_name):
+    """Keep only the newest review page for a trip; return the removed file names."""
+    removed = []
+    for name in os.listdir(out_dir):
+        m = REVIEW_FILE_RE.match(name)
+        if m and m.group("base") == stem and name != keep_name:
+            os.remove(os.path.join(out_dir, name))
+            removed.append(name)
+    return sorted(removed)
+
+
+def inject_review(page, version, changes):
+    """Insert the review layer (styles + toolbar + fixed bar + logic) before </body>."""
+    with open(REVIEW_LAYER_PATH, encoding="utf-8") as f:
+        layer = f.read()
+    layer = layer.replace("__VERSION__", str(version)).replace("__CHANGES__", html.escape(changes))
+    if "</body>" not in page:
+        raise SystemExit("模板缺少 </body>，无法注入评审层")
+    return page.replace("</body>", layer.rstrip() + "\n</body>")
+
+
+def emit_review(page, output, lang, budget, warnings, strict):
+    """Write a review-mode page: versioned file name, injected layer, older versions removed."""
+    out_dir = os.path.dirname(os.path.abspath(output))
+    if not os.path.isdir(out_dir):
+        raise SystemExit("输出目录不存在: %s" % out_dir)
+    stem = REVIEW_TAIL_RE.sub("", os.path.splitext(os.path.basename(output))[0])
+    version = next_review_version(out_dir, stem)
+    name = "%s-v%d.html" % (stem, version)
+    path = os.path.join(out_dir, name)
+    changes = read_latest_changes(out_dir)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(inject_review(page, version, changes))
+    removed = cleanup_old_reviews(out_dir, stem, name)
+    print("Generated(REVIEW): %s  (lang=%s, 合计 ¥%s, 人均 ¥%s)"
+          % (path, lang, _fmt(budget.get("total", 0)), _fmt(budget.get("perPerson", 0))))
+    print("评审版 v%d：文件名 %s，旧版已清理" % (version, name))
+    if removed:
+        print("Cleanup: 已删除旧版评审页 %s" % ", ".join(removed))
+    return 2 if (strict and warnings) else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate or verify a travel plan HTML page.")
     parser.add_argument("data", help="tripData JSON 文件")
     parser.add_argument("output", help="输出 HTML 文件")
     parser.add_argument("--lang", choices=sorted(UI), help="页面语言，默认按数据文件自动判断")
     parser.add_argument("--check", action="store_true", help="只校验：页面内嵌数据必须与源数据一致")
+    parser.add_argument("--review", action="store_true",
+                        help="渲染可编辑评审页（注入评审层；版本号自动递增并清理旧版）")
     parser.add_argument("--strict", action="store_true", help="有 lint 告警时以退出码 2 结束")
     args = parser.parse_args()
 
@@ -358,9 +480,11 @@ def main():
         return 2 if (args.strict and warnings) else 0
 
     page = render(data, lang)
+    budget = data.get("budget") or {}
+    if args.review:
+        return emit_review(page, args.output, lang, budget, warnings, args.strict)
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(page)
-    budget = data.get("budget") or {}
     print("Generated: %s  (lang=%s, 合计 ¥%s, 人均 ¥%s)"
           % (args.output, lang, _fmt(budget.get("total", 0)), _fmt(budget.get("perPerson", 0))))
     return 2 if (args.strict and warnings) else 0

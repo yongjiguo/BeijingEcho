@@ -22,7 +22,7 @@ LAYER_PRICING = "pricing"
 PRICING_TTL_DAYS = 3
 IMPORT_DEST = "北京"
 _IMPORT_DIRS = (("pois", "poi"), ("parking", "parking"), ("restaurants", "restaurant"))
-_PAYLOAD_FIELDS = ("ticket", "hours", "booking")
+_PAYLOAD_FIELDS = ("name", "ticket", "hours", "booking")
 
 _SCHEMA = (
     """

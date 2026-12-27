@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>行程管家 · 使用指南</title>
+<style>
+  :root {
+    --primary: #0EA5E9; --primary-ink: #0369A1; --primary-soft: #E0F2FE;
+    --accent: #F97316; --accent-ink: #C2410C;
+    --bg: #F8FAFC; --card: #fff; --ink: #0F172A; --muted: #64748B; --line: #E2E8F0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 0 60px;
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.7;
+  }
+  .hero {
+    background: linear-gradient(135deg, #0EA5E9 0%, #0369A1 100%);
+    color: #fff; padding: 18px 20px 16px; text-align: center;
+  }
+  .hero h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: 1px; }
+  .hero p { margin: 0 auto; max-width: 560px; opacity: .92; font-size: 13.5px; }
+  .hero .url {
+    display: inline-block; margin-top: 8px; padding: 5px 16px;
+    background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.45);
+    border-radius: 999px; font-weight: 600; letter-spacing: .5px;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 16px; }
+  h2 {
+    font-size: 21px; margin: 42px 0 6px; display: flex; align-items: center; gap: 10px;
+  }
+  h2 .no {
+    flex-shrink: 0; width: 30px; height: 30px; border-radius: 9px;
+    background: var(--primary-ink); color: #fff; font-size: 15px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .lead { color: var(--muted); margin: 0 0 16px; font-size: 13.5px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 20px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.06);
+  }
+  .card h3 { margin: 0 0 8px; font-size: 16px; color: var(--primary-ink); }
+  .steps { counter-reset: step; margin: 0; padding: 0; list-style: none; }
+  .steps li {
+    counter-increment: step; position: relative;
+    padding: 10px 0 10px 44px; border-bottom: 1px dashed var(--line);
+  }
+  .steps li:last-child { border-bottom: none; }
+  .steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 12px;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--primary-soft); color: var(--primary-ink);
+    font-weight: 700; font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .steps b { color: var(--ink); }
+  .example {
+    display: inline-block; margin: 6px 0 0; padding: 7px 14px;
+    background: var(--primary-ink); color: #fff;
+    border-radius: 16px 16px 4px 16px; font-size: 14px;
+  }
+  .tip {
+    background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 12px;
+    padding: 10px 14px; font-size: 13.5px; color: #7C2D12; margin-top: 10px;
+  }
+  .tip b { color: var(--accent-ink); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--primary-soft); color: var(--primary-ink); white-space: nowrap; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  code {
+    background: #F1F5F9; border: 1px solid var(--line); border-radius: 6px;
+    padding: 1px 6px; font-size: 13px; color: var(--primary-ink);
+  }
+  .flow {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    margin: 4px 0 14px; font-size: 13px; font-weight: 600;
+  }
+  .flow span {
+    background: var(--primary-soft); color: var(--primary-ink);
+    padding: 6px 13px; border-radius: 999px;
+  }
+  .flow i { color: var(--muted); font-style: normal; }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 46px; }
+  @media (max-width: 640px) {
+    .hero h1 { font-size: 19px; }
+    .hero { padding: 14px 16px 12px; }
+    .card { padding: 15px 14px; }
+    th, td { padding: 8px 7px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <h1>行程管家 · 使用指南</h1>
+  <p>一个通过自然对话帮你收集需求、生成文字摘要、产出可交互行程页面（中/英双语）并支持持续修订的 AI 旅行规划助手。</p>
+  <div class="url">agent.joeytech.fun</div>
+</div>
+
+<div class="wrap">
+
+  <!-- ============ 快速上手 ============ -->
+  <h2><span class="no">1</span>快速上手：四步出行程</h2>
+  <p class="lead">整个流程全部由「说话」驱动，按钮只是捷径。</p>
+  <div class="flow">
+    <span>① 对话说需求</span><i>→</i>
+    <span>② 生成文字摘要</span><i>→</i>
+    <span>③ 生成行程页面初稿</span><i>→</i>
+    <span>④ 评审修订（可多轮）</span><i>→</i>
+    <span>⑤ 最终定版</span><i>→</i>
+    <span>⑥ 终稿：中英正式页</span>
+  </div>
+  <div class="card">
+    <ol class="steps">
+      <li><b>打开 <code>agent.joeytech.fun</code>，直接一句话说出需求。</b><br>
+       出发地、目的地、日期、人数、预算……想到什么说什么，缺的信息管家会主动追问。<br>
+        <span class="example">12月26号从成都去北京玩两天，两个人，预算8000</span></li>
+      <li><b>信息收集齐后，点金色按钮「生成文字摘要」。</b><br>
+        管家会输出一份分天安排的文字方案（行程安排 / 住宿建议 / 预算思路 / 需要尽快确认）。<br>
+        <span style="color:var(--muted);font-size:13.5px;">生成后仍可继续对话修改，比如「第二天长城改成慕田峪」「去掉预算限制」。</span></li>
+      <li><b>满意后点「生成行程页面初稿」，进入初稿评审环节。</b><br>
+        约 1~2 分钟后，对话里会出现一张<strong>橙色边框</strong>的「<strong>行程初稿 · 请评审</strong>」卡片——橙色边框是「待评审的初稿」的标识（卡片可折叠/展开），此时还没有正式页预览；您在评审页里提意见、多轮修订，直到点「最终定版」。</li>
+      <li><b>定版后拿走成品：分享与复制。</b><br>
+        「最终定版」后自动生成中英正式页（对话里出现终稿预览卡），三种带走方式：<br>
+        ① <b>分享链接</b>——打开完整行程页后，点页面右上角「<b>分享</b>」按钮，即复制一条分享链接（30 天有效），通过任意即时通信工具发给同行的人，对方<b>用浏览器打开、无需登录</b>即可查看；<br>
+        ② <b>复制文本</b>——对话里点「复制文字版 中文 / EN」「复制摘要 中文 / EN」，纯文本直接粘贴给同行的人；<br>
+        ③ <b>自己看</b>——「打开完整行程页」新窗口全屏浏览，顶部「中文 / English」随时切换语言。</li>
+    </ol>
+  </div>
+
+  <!-- ============ 对话怎么聊 ============ -->
+  <h2><span class="no">2</span>对话怎么聊：说什么它都懂</h2>
+  <p class="lead">需求可以一次说完，也可以想到哪说到哪；修改随时进行，不用重来。</p>
+  <div class="card">
+    <h3>第一次使用：报需求</h3>
+    <table>
+      <tr><th>你想说的</th><th>示例说法</th></tr>
+      <tr><td>完整需求</td><td>「下周一从上海去西安玩 4 天，2 个大人 1 个孩子，预算 6000，住地铁附近」</td></tr>
+      <tr><td>只说目的地</td><td>「想去云南玩」→ 管家会追问出发地、日期、天数、人数</td></tr>
+      <tr><td>目的地拿不定</td><td>「南方，暖和点，带老人」→ 管理会给出<strong>两个候选城市</strong>供你选择</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>随时修改：对话就是修改通道</h3>
+    <table>
+      <tr><th>修改类型</th><th>示例说法</th><th>效果</th></tr>
+      <tr><td>改要素</td><td>「人数改成 4 个」「改住亚朵」「预算调到 10000」</td><td>立即更新需求要素栏</td></tr>
+      <tr><td>去掉某项限制</td><td>「去掉预算限制」「不管预算」「不指定酒店」</td><td>该要素被清除，规划不再受其约束</td></tr>
+      <tr><td>改行程内容</td><td>「第二天故宫改国家博物馆」「节奏放慢点」</td><td>体现在新摘要 / 新版行程页中</td></tr>
+    </table>
+    <div class="tip"><b>提示：</b>已确认过的信息不需要重复报；对话顶部浅蓝色胶囊显示的就是当前对话名与已收集要素。</div>
+  </div>
+
+  <!-- ============ 环节一 初稿与评审 ============ -->
+  <h2><span class="no">3</span>环节一 · 初稿与评审：在评审卡里改到满意</h2>
+  <p class="lead">「初稿」以「行程初稿 · 请评审」卡片形式出现在对话里，所有修改都在这张卡内完成。</p>
+  <div class="card">
+    <h3>初稿长什么样</h3>
+    <p style="margin:0 0 8px;">点「生成行程页面初稿」后，对话里出现一张<strong>橙色边框</strong>的「行程初稿 · 请评审」卡片——橙色边框是「待评审的初稿」的标识：内嵌完整初稿页面（含行程总览、分日时间线、预算明细等），右上角箭头按钮可折叠/展开，不占用对话空间。注意：初稿阶段<strong>没有</strong>正式页预览、中英切换和复制功能——先评审，后出成品。</p>
+    <div class="tip"><b>评审页里的两种提意见方式：</b>逐条——在每条行程的输入框写调整意见，如「换成素斋」「太贵，换 500 以内」「删掉」「提前 1 小时」；整体——在「整体意见」框写整体感受，如「节奏太快想放慢」「想多留点自由时间」「预算整体压一压」。</div>
+  </div>
+  <div class="card">
+    <h3>评审卡上的三个动作</h3>
+    <ol class="steps">
+      <li><b>保存</b>：意见先存草稿，可慢慢改（刷新页面草稿不丢）。</li>
+      <li><b>提交修订</b>：AI 按你的意见重新生成下一个版本，通常 30~60 秒，期间不要关闭页面；每提交一次就形成新版本，可以反复修订多轮。</li>
+      <li><b>最终定版</b>：对某一版满意后点击定版——锁定该版本，进入终稿环节。</li>
+    </ol>
+    <div class="tip"><b>也可以不进评审页：</b>直接在对话里说「把第二天的长城换成慕田峪」，然后重新生成初稿，效果等同。</div>
+  </div>
+
+  <!-- ============ 环节二 终稿与输出 ============ -->
+  <h2><span class="no">4</span>环节二 · 终稿与输出：定版后拿走成品</h2>
+  <p class="lead">点「最终定版」后，对话里会提示「已定版，正在生成中英正式页…」，随后初稿评审卡自动换成<strong>结果卡 + 终稿预览卡</strong>——中英切换、完整页、复制功能都在这一环节才出现。</p>
+  <div class="card">
+    <ol class="steps">
+      <li><b>对话内预览：</b>终稿以卡片形式直接在对话中滚动浏览。</li>
+      <li><b>中英切换：</b>顶部「中文 / English」按钮一键切换语言版本。</li>
+      <li><b>完整页面：</b>点「打开完整行程页」（红色）在新窗口全屏查看；「English Version」打开英文版。</li>
+      <li><b>复制带走：</b>「复制文字版 中文 / EN」复制纯文本行程；「复制摘要 中文 / EN」复制文字摘要，可直接粘贴给家人朋友。</li>
+    </ol>
+    <div class="tip"><b>终稿页面内容包含：</b>行程总览（日期 / 人数 / 预算）、天气概览与穿衣建议、分日时间线（景点 + 交通）、住宿建议、预算明细、实用贴士。数据来自实时查询，价格与开放信息以实际为准。</div>
+  </div>
+
+  <!-- ============ 顶栏功能 ============ -->
+  <h2><span class="no">5</span>顶栏与管理功能</h2>
+  <div class="card">
+    <table>
+      <tr><th>功能</th><th>位置 / 操作</th><th>说明</th></tr>
+      <tr><td>对话名（重命名）</td><td>顶栏中间的浅蓝胶囊</td><td>新对话自动命名 <code>Plan:日期-时间</code>（按创建时刻）；<strong>点击胶囊即可改名</strong>，Enter 保存、Esc 取消，清空则恢复默认名</td></tr>
+      <tr><td>历史对话</td><td>顶栏列表图标（三横线）</td><td>右侧滑出「历史对话」抽屉，<strong>双击</strong>任意一条即可切换到该对话；所有历史需求与行程都在</td></tr>
+      <tr><td>新任务</td><td>顶栏 + 按钮</td><td>开启一个全新对话，互不干扰</td></tr>
+      <tr><td>语音输入</td><td>输入框左侧麦克风</td><td>点击开始录音（最长 30 秒），再点停止并识别，文字自动追加进输入框；需允许浏览器使用麦克风</td></tr>
+      <tr><td>知识库设置</td><td>顶栏齿轮图标</td><td>三个标签页：「事实」（目的地景点/餐饮等条目）、「偏好规则」（固定偏好，如不吃辣）、「概览」（覆盖目的地统计 + 精选层导入）。知识库内容会被规划时参考</td></tr>
+      <tr><td>连接状态</td><td>顶栏（桌面端可见）</td><td>「就绪」= 可对话；「规划中」= 正在生成</td></tr>
+    </table>
+  </div>
+
+  <footer>行程管家 · 使用指南 · 2026-12-26 · 功能持续迭代中，以线上实际为准</footer>
+</div>
+</body>
+</html>

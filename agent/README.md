@@ -1,6 +1,6 @@
 # trip_agent — 旅行规划智能体 M1 管线内核
 
-M1 管线：**N3 采集（知识库前置 + 外部工具）→ N4 精选与编排（MiniMax M4）→ N5 渲染与验收（HTML/Markdown + Playwright DOM 断言）**。
+M1 管线：**N3 采集（知识库前置 + 外部工具）→ N4 精选与编排（MiniMax M3.1-Flash）→ N5 渲染与验收（HTML/Markdown + Playwright DOM 断言）**。
 
 ## 环境要求
 
@@ -24,7 +24,7 @@ python3.11 -m venv .venv
 
 | 变量 | 用途 | 必需 |
 |---|---|---|
-| `MINIMAX_API_KEY` | N4 编排 LLM（MiniMax M4，OpenAI 兼容端点 api.minimax.cn） | ✅ 缺失时快速失败 |
+| `MINIMAX_API_KEY` | N4 编排 LLM（MiniMax M3.1-Flash，OpenAI 兼容端点 api.minimax.cn） | ✅ 缺失时快速失败 |
 | `SEARCH_API_KEY` | Web 搜索兜底（可选）。**搜索降级维度端点待更换**：Bing v7 已于 2025-08 退役，当前无 key 时该维度自动标「估算」；接入博查/Brave 时仅需改 `tools/search.py` 端点函数 | ❌ |
 
 本机 `MINIMAX_API_KEY` 放在 `~/.zshenv`，每条命令前 `source ~/.zshenv`。
@@ -100,7 +100,7 @@ PYTHONPATH=agent agent/.venv/bin/uvicorn trip_agent.api:app --port 8000
 
 | 文件 | 说明 |
 |---|---|
-| `agent/sessions.sqlite` | 会话库（session_id、九要素状态、对话消息、plan_dir）；删掉即重置全部会话 |
+| `agent/sessions.sqlite` | 会话库（session_id、要素状态（含可选酒店）、对话消息、plan_dir）；删掉即重置全部会话 |
 | `agent/runs/plan-<sid前8位>/` | 每次规划的产物目录：`plan.html` / `plan.md` / `tripData.json` / `sources/*.json` |
 | `agent/kb.sqlite` | 知识库（N3 采集前置事实，见 §3 导入） |
 

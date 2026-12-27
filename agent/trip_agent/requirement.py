@@ -1,4 +1,4 @@
-"""trip_agent.requirement — 需求状态机（N1 多轮补全九要素，产出 TripRequest）。"""
+"""trip_agent.requirement — 需求状态机（N1 多轮补全要素，产出 TripRequest）。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,7 +8,11 @@ from trip_agent.models import TripRequest
 
 @dataclass
 class RequirementState:
-    """用户旅行需求的可空九字段状态，随对话逐步补全直至核心四要素齐备。"""
+    """用户旅行需求的可空要素状态，随对话逐步补全直至核心四要素齐备。
+
+    hotel（客人已自订的酒店名）为可选要素：不参与 missing_core/is_ready 判定，
+    缺失绝不阻塞规划，仅在已填时计入摘要并透传给 TripRequest。
+    """
 
     origin: str | None = None
     destination: str | None = None
@@ -19,20 +23,36 @@ class RequirementState:
     elders: int = 0
     budget: int | None = None
     preferences: list[str] = field(default_factory=list)
+    hotel: str | None = None
 
     def apply_patch(self, patch: dict) -> None:
-        """合并一次抽取结果：仅接受九字段合法键，非法/强转失败键静默忽略。"""
+        """合并一次抽取结果：仅接受合法要素键，非法/强转失败键静默忽略。
+
+        清除语义（2026-12-26 修）：合法键值显式为 null → 该要素置回空（状态移除、
+        要素栏胶囊消失）。此前 null 走数字 int() 强转失败被静默忽略，LLM 只能口头
+        答应「去掉预算」，状态永远保留、要素栏与规划照旧带上旧值。
+        """
         for key, value in patch.items():
-            if key in ("origin", "destination", "start_date"):
-                if isinstance(value, str) and value:
+            if key in ("origin", "destination", "start_date", "hotel"):
+                if value is None:
+                    setattr(self, key, None)
+                elif isinstance(value, str) and value:
                     setattr(self, key, value)
             elif key in ("days", "adults", "children", "elders", "budget"):
-                try:
-                    setattr(self, key, int(value))
-                except (TypeError, ValueError):
-                    continue
+                if value is None:
+                    # children/elders 语义是「随行人数，默认 0」不可空（2026-12-26 修）：
+                    # 置 None 会让 summary()/to_request() 的加法炸 TypeError，
+                    # 整个 /api/summary 跟着 500（LLM 过度清除时真实发生）
+                    setattr(self, key, 0 if key in ("children", "elders") else None)
+                else:
+                    try:
+                        setattr(self, key, int(value))
+                    except (TypeError, ValueError):
+                        continue
             elif key == "preferences":
-                if isinstance(value, list):
+                if value is None:
+                    self.preferences = []
+                elif isinstance(value, list):
                     for item in value:
                         if item not in self.preferences:
                             self.preferences.append(item)
@@ -67,10 +87,11 @@ class RequirementState:
             start_date=self.start_date or "",
             days=self.days or 0,
             adults=self.adults or 0,
-            children=self.children,
-            elders=self.elders,
+            children=self.children or 0,
+            elders=self.elders or 0,
             budget=self.budget,
             preferences=self.preferences,
+            hotel=self.hotel,
         )
 
     def summary(self) -> str:
@@ -86,7 +107,9 @@ class RequirementState:
             filled.append(f"行程 {self.days} 天")
         if self.adults and self.adults > 0:
             party = f"成人 {self.adults} 人"
-            extras = self.children + self.elders
+            # or 0 兜底（2026-12-26 修）：存量库里 children/elders 可能已被过度清除成
+            # null（修复前 apply_patch 照单全收），None + None 会炸 500
+            extras = (self.children or 0) + (self.elders or 0)
             if extras > 0:
                 party += f"、随行 {extras} 人"
             filled.append(party)
@@ -94,6 +117,8 @@ class RequirementState:
             filled.append(f"预算 {self.budget} 元")
         if self.preferences:
             filled.append("偏好 " + "、".join(self.preferences))
+        if self.hotel:
+            filled.append(f"入住酒店 {self.hotel}")
         text = "已确认：" + ("；".join(filled) if filled else "暂无")
         labels = {
             "destination": "目的地",

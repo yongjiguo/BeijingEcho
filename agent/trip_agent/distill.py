@@ -136,8 +136,22 @@ def _flight_options(flights: list[dict]) -> list[dict]:
 
 
 def _poi_cards(bundle: ResearchBundle) -> list[dict]:
-    """bundle.pois（每 dict 有 name）与 bundle.poi_facts（key→payload）合并投影。"""
+    """bundle.pois（每 dict 有 name）与 bundle.poi_facts（key→payload）合并投影。
+
+    投影 ticket/hours；payload 带 booking（预约规则，curated 档案常见）时一并带上，
+    供编排层写「需提前预约」类提示——无则不输出该键（保持既有卡片形状）。
+    """
     cards: list[dict] = []
+
+    def _card(name: str, primary: dict, fallback: dict) -> dict:
+        card = {"name": name,
+                "ticket": primary.get("ticket", fallback.get("ticket")),
+                "hours": primary.get("hours", fallback.get("hours"))}
+        booking = primary.get("booking", fallback.get("booking"))
+        if booking:
+            card["booking"] = booking
+        return card
+
     seen: set[str] = set()
     for poi in bundle.pois:
         if not isinstance(poi, dict) or not poi.get("name"):
@@ -145,15 +159,12 @@ def _poi_cards(bundle: ResearchBundle) -> list[dict]:
         name = poi["name"]
         fact = bundle.poi_facts.get(name)
         fact = fact if isinstance(fact, dict) else {}
-        cards.append({"name": name,
-                      "ticket": poi.get("ticket", fact.get("ticket")),
-                      "hours": poi.get("hours", fact.get("hours"))})
+        cards.append(_card(name, poi, fact))
         seen.add(name)
     for key, payload in bundle.poi_facts.items():
         if key in seen or not isinstance(payload, dict):
             continue
-        cards.append({"name": key, "ticket": payload.get("ticket"),
-                      "hours": payload.get("hours")})
+        cards.append(_card(key, payload, {}))
     return cards
 
 

@@ -32,7 +32,7 @@
   （超时 60s，幂等 UPSERT）。每请求懒新建 KB 实例（连接不跨线程共享）。
 
 SSE 事件协议 6 种（data 均为 JSON）：message {role,text} / state {requirement
-九字段,missing,session_id} / candidates {candidates 五键,reply} /
+要素（十字段，hotel 可选）,missing,session_id} / candidates {candidates 五键,reply} /
 progress {node,message} / result {plan_url,summary,detail{title,date_range,
 days,travelers,total,per_person,weather_summary,budget_reliability_note,
 usage——UI 摘要卡数据源，无值字段省略；usage 为本次规划 LLM 总消耗
@@ -51,6 +51,8 @@ pipeline 调用形式固定为 `from trip_agent import pipeline` +
 from __future__ import annotations
 
 import json
+import hashlib
+import hmac
 import inspect
 import os
 import queue
@@ -58,29 +60,50 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from trip_agent import chat as chat_mod
 from trip_agent import pipeline
+from trip_agent import review as review_mod
 from trip_agent.cancel import CancelToken, PipelineCancelled
 from trip_agent.kb import KB, LAYER_CURATED, LAYER_FACT
+from trip_agent.llm import LLMError, LLMParseError
 from trip_agent.recommend import recommend_destinations
+from trip_agent.render.html import render_review
+from trip_agent import xfyun_asr
 from trip_agent.requirement import RequirementState
 from trip_agent.session_store import SessionStore
 from trip_agent.tools import Tools
 
 _DIR_NAME_RE = re.compile(r"^[a-zA-Z0-9-]+$")
+# 产物 HTML/md 响应禁缓存（2026-12-25）：产物会被就地补丁/重渲，防浏览器启发式
+# 缓存旧 HTML（no-cache = 可存但每次必须协商校验，文件变了拿新、没变 304）。
+_NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
 # /t/{dir}/{filename} 文件名精确白名单（英文版共生成 M2a）：只放行四种管线产物，
 # 防 /t/plan-x/../../etc/passwd 类路径遍历与任意文件读取
 _PLAN_FILES = ("plan.html", "plan.md", "plan-en.html", "plan-en.md")
+# 评审闭环：评审页文件名 plan-review-v{n}.html（版本自动递增，旧版由 generate 清理）；
+# 定版前 /t/<dir>/plan.html 不存在——硬约束门禁「未定版不生成任何正式页」。
+REVIEW_STEM = "plan-review"
+_REVIEW_FILE_RE = re.compile(r"^plan-review-v(\d+)\.html$")
+_REVIEW_SUBMIT_BUSY = "该行程已有修订在生成中，请稍候"
+_review_locks: dict[str, threading.Lock] = {}
+_review_locks_guard = threading.Lock()
 # session_id 白名单（Task 5 审查裁决）：workdir = runs_dir / f"plan-{sid[:8]}"
 # 恶意 sid（如 "../.."）可路径注入上跳写 runs 父目录，故 chat/plan 入口强校验
 _SESSION_ID_RE = re.compile(r"^[a-zA-Z0-9]{1,32}$")
@@ -94,18 +117,23 @@ AGENT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIST_DIR = AGENT_DIR / "web" / "dist"
 PLAN_WORKERS = 2  # 后台规划线程池上限（本地单用户）
 PIPELINE_QUEUE_TIMEOUT = 600.0  # 单条桥接事件最长等待（LLM 300s 超时 × 多阶段余量）
+HEARTBEAT_INTERVAL = 15.0  # SSE 心跳间隔：空闲期持续发注释帧，断开在下次 send 即时暴露
 READY_MESSAGE = "要素齐了，开始为你规划"
 # 方案 A（用户验收反馈）：要素齐但未确认时的等待文案（须显式写明暂停语义
 # "不会自动开始"，并保留"预算未填按舒适档"说明）
 CONFIRM_WAIT_MESSAGE = ("核心要素齐了，我在等你确认，不会自动开始——"
                         "预算没填的话我会按舒适档安排。"
-                        "点击下方按钮或回复「开始」即可。")
+                        "有其他需求，可以直接在对话中告诉我就行；若没问题，"
+                        "点击下方按钮或回复「开始吧」即可。")
 HISTORY_LIMIT = 6  # N1 滚动窗口（chat.HISTORY_MAX_TURNS 同口径）
 
 # 确认意图关键词（方案 A + 收紧裁决）：高置信多字词，子串匹配任一命中即确认。
 # 删除单字/短子串"行"/"ok"/"go"（误命中率高："行程改成5天"含"行"、"good"含"go"
 # 会被误判确认直接开工）；"规划"→"规划吧"、"可以"剔除（"不可以"含"可以"）。
-_CONFIRM_WORDS = ("开始", "开始吧", "规划吧", "好的", "确认", "没问题", "就这么定")
+# 2026-12-25 实测再收紧：裸"开始"移除——"元旦开始"（回答日期的口语）会误命中
+# 直通开工跳过摘要阶段；改用"开始吧/再开始/开始规划/现在开始"等组合词。
+_CONFIRM_WORDS = ("开始吧", "再开始", "开始规划", "现在开始",
+                  "规划吧", "好的", "确认", "没问题", "就这么定")
 
 _SSE_HEADERS = {"Cache-Control": "no-cache"}
 
@@ -159,11 +187,44 @@ class ChatBody(BaseModel):
     message: str
 
 
+class LoginBody(BaseModel):
+    """POST /api/login 请求体（口令登录防护，2026-12-25 部署上线）。"""
+
+    passphrase: str
+
+
+class ShareLinkBody(BaseModel):
+    """POST /api/share-link 请求体（游客分享链接签发，2026-12-26）。"""
+
+    dir: str
+
+
 class PlanBody(BaseModel):
     """POST /api/plan 请求体。"""
 
     session_id: str
     destination_choice: str | None = None
+
+
+class SummaryBody(BaseModel):
+    """POST /api/summary 请求体（要素齐后 CTA 上的「文字摘要」按钮）。"""
+
+    session_id: str
+
+
+class ReviewBody(BaseModel):
+    """POST /api/review/{save,submit,finalize} 请求体（评审页三按钮上报的反馈包）。"""
+
+    dir: str
+    version: int | None = None
+    overall: str = ""
+    edits: list[dict] = []
+
+
+class TitleBody(BaseModel):
+    """POST /api/sessions/{id}/title 请求体（任务重命名；空串 = 清除自定义标题）。"""
+
+    title: str = ""
 
 
 class FactPutBody(BaseModel):
@@ -223,13 +284,63 @@ def _accepts_cancel(fn) -> bool:
         return False
 
 
-def _state_event(state: RequirementState, sid: str) -> str:
-    """state 事件帧：九字段 requirement + 缺失清单 + session_id。"""
+def _accepts_review(fn) -> bool:
+    """run_pipeline 是否接受 review 关键字参数（评审闭环门禁开关）。
+
+    与 _accepts_cancel 同款兼容：既有测试替身为 6 参签名（不含 review），
+    仅在真实接受时传参，避免 TypeError 把替身打成 error 事件。
+    """
+    try:
+        return "review" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _accepts_history(fn) -> bool:
+    """run_pipeline 是否接受 history 关键字参数（2026-12-24 新增，同款兼容）。
+
+    行程级修正（换景点等）只活在对话里——真实管线签名含 history 时传入最近对话，
+    N4 编排才能编出与最新摘要/修正一致的行程；替身签名不含则跳过。
+    """
+    try:
+        return "history" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _llm_failure_detail(exc: Exception) -> str:
+    """模型调用失败的对外文案：额度/限流（429）单独给可读提示，其余透传原始信息。"""
+    text = str(exc)
+    if "429" in text or "用量上限" in text or "rate_limit" in text:
+        return "模型额度或频次已达上限（MiniMax 429）：请稍后重试，或补充 Token Plan 用量"
+    return "模型调用失败：" + text[:200]
+
+
+def _state_event(state: RequirementState, sid: str,
+                 is_modification: bool = False) -> str:
+    """state 事件帧：要素 requirement（含可选 hotel）+ 缺失清单 + session_id
+    （+ is_modification：模型判定的"本轮是否在修改行程内容"，前端据此在已出
+    摘要的会话里自动重生成摘要；仅 /api/chat 路径传 true/false）。"""
     return _sse("state", {
         "requirement": asdict(state),
         "missing": state.missing_core(),
         "session_id": sid,
+        "is_modification": is_modification,
     })
+
+
+def _default_task_title(created_at: str) -> str:
+    """默认任务名（2026-12-26 用户定）：「plan：YYMMDD-HH:MM」，时间取会话创建时刻。
+
+    created_at 为服务器本地时间（ECS=CST 北京时间）isoformat 秒级串；
+    解析失败返回空串，由调用方回退旧兜底链。
+    """
+    try:
+        dt = datetime.fromisoformat(created_at)
+    except (TypeError, ValueError):
+        return ""
+    # 2026-12-26 用户定稿：半角冒号「Plan:YYMMDD-HH:MM」（前缀首字母大写）
+    return f"Plan:{dt.strftime('%y%m%d')}-{dt.strftime('%H:%M')}"
 
 
 def _result_detail(td: dict) -> dict:
@@ -243,6 +354,31 @@ def _result_detail(td: dict) -> dict:
     days = td.get("days")
     if isinstance(days, (list, tuple)):
         detail["days"] = len(days)
+        # 每天一行主题 + 逐步活动行（2026-12-25 二次升级：「复制摘要」要含每天的每个
+        # 步骤）——daily_steps[i] = {label: "第N天 [日期：]主题", steps: ["HH:MM 名称（时长）", …]}。
+        # 步骤行取 时间+名称（餐点用 meal.name）+时长，不含交通/备注（避免摘要爆长，
+        # 交通细节仍在文字版全文）；date 缺失省日期段；无 theme/坏结构的天静默跳过。
+        daily = []
+        for idx, day in enumerate(days, 1):
+            if not isinstance(day, dict) or not day.get("theme"):
+                continue
+            date = day.get("date")
+            label = (f"第{idx}天 {date}：{day['theme']}" if date
+                     else f"第{idx}天：{day['theme']}")
+            steps = []
+            for a in day.get("activities", []) or []:
+                if not isinstance(a, dict):
+                    continue
+                meal = a.get("meal") if isinstance(a.get("meal"), dict) else {}
+                name = meal.get("name") or a.get("name") or ""
+                line = " ".join(p for p in (a.get("time", ""), name) if p)
+                if a.get("duration"):
+                    line += f"（{a['duration']}）"
+                if line.strip():
+                    steps.append(line)
+            daily.append({"label": label, "steps": steps})
+        if daily:
+            detail["daily_steps"] = daily
     elif isinstance(days, int) and not isinstance(days, bool):
         detail["days"] = days
     if td.get("travelers"):
@@ -258,6 +394,120 @@ def _result_detail(td: dict) -> dict:
     if td.get("budget_reliability_note"):
         detail["budget_reliability_note"] = td["budget_reliability_note"]
     return detail
+
+
+# ---- 口令登录防护（2026-12-25 部署上线）----
+# 非指定 IP 的「只能自己用」方案：环境变量 TRIP_AGENT_PASSPHRASE 设置口令后，
+# 全部页面与 API 都要求登录（口令 → 30 天 HMAC 签名 HttpOnly cookie）；未设置
+# 时防护完全关闭，本地开发零影响。cookie 签名密钥缺省从口令派生——轮换口令
+# 即撤销所有已发 cookie；也可用 TRIP_AGENT_COOKIE_SECRET 显式指定。
+LOGIN_COOKIE = "trip_agent_auth"
+LOGIN_TTL = 30 * 86400
+LOGIN_PAGE = """<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>行程管家 · 登录</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       background:#f0f9ff;font-family:system-ui,-apple-system,"PingFang SC",sans-serif}
+  .card{background:#fff;border-radius:14px;padding:36px 32px;width:320px;
+        box-shadow:0 4px 24px rgba(3,105,161,.15);border:2.5px solid #0369A1}
+  h1{margin:0 0 6px;font-size:19px;color:#0F172A;display:flex;align-items:center;gap:8px}
+  p.sub{margin:0 0 20px;font-size:13px;color:#64748b}
+  input{width:100%;box-sizing:border-box;padding:11px 13px;font-size:14.5px;
+        border:1.5px solid #0369A1;border-radius:10px;outline:none;color:#0F172A}
+  input:focus{box-shadow:0 0 0 3px rgba(14,165,233,.18)}
+  button{width:100%;margin-top:14px;padding:11px;font-size:14.5px;font-weight:600;
+         background:#0369A1;color:#fff;border:none;border-radius:10px;cursor:pointer}
+  button:hover{background:#075985}
+  button:disabled{background:#BAE6FD;cursor:not-allowed}
+  .err{display:none;margin-top:12px;font-size:13px;color:#C2410C}
+</style></head><body>
+<div class="card">
+  <h1>&#129517; 行程管家</h1>
+  <p class="sub">私有部署 · 请输入访问口令</p>
+  <input id="pw" type="password" placeholder="访问口令" autofocus/>
+  <button id="go" onclick="tryLogin()">进入</button>
+  <div class="err" id="err">口令错误，请重试</div>
+</div>
+<script>
+function tryLogin(){
+  var pw=document.getElementById("pw").value;
+  if(!pw)return;
+  var btn=document.getElementById("go");btn.disabled=true;btn.textContent="验证中…";
+  fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({passphrase:pw})}).then(function(r){
+      if(r.ok){location.href="/";return;}
+      document.getElementById("err").style.display="block";
+      btn.disabled=false;btn.textContent="进入";
+    }).catch(function(){
+      document.getElementById("err").textContent="网络异常，请重试";
+      document.getElementById("err").style.display="block";
+      btn.disabled=false;btn.textContent="进入";});
+}
+document.getElementById("pw").addEventListener("keydown",function(e){
+  if(e.key==="Enter")tryLogin();});
+</script>
+</body></html>"""
+
+
+def _passphrase() -> str | None:
+    """口令（每请求动态读环境变量，测试可切换）；None = 防护未启用。"""
+    return os.environ.get("TRIP_AGENT_PASSPHRASE") or None
+
+
+def _cookie_secret() -> bytes:
+    secret = os.environ.get("TRIP_AGENT_COOKIE_SECRET")
+    if secret:
+        return secret.encode()
+    # 缺省从口令派生：轮换口令 = 撤销全部已发 cookie（密钥随口令变化）
+    return hashlib.sha256(
+        ("trip-agent-cookie:" + (_passphrase() or "")).encode()).digest()
+
+
+def _sign(payload: str) -> str:
+    return hmac.new(_cookie_secret(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _make_token() -> str:
+    exp = str(int(time.time()) + LOGIN_TTL)
+    return f"{exp}.{_sign(exp)}"
+
+
+def _check_token(token: str | None) -> bool:
+    if not token or "." not in token:
+        return False
+    exp, sig = token.rsplit(".", 1)
+    if not exp.isdigit():
+        return False
+    if not hmac.compare_digest(_sign(exp), sig):
+        return False
+    return int(exp) > time.time()
+
+
+# ---- 游客分享链接（2026-12-26）：行程页免登只读白名单 ----
+# 分享 URL = /t/{dir}/plan.html?e={过期时间戳}&s={HMAC("share:{dir}:{exp}")}；
+# 与登录 cookie 共用密钥（_cookie_secret），payload 加 "share:" 域前缀防串用。
+# 默认 30 天，重新点「分享」按钮即现场续签。白名单仅 /t/{dir} 与
+# /t/{dir}/plan(-en).html：评审页 /t/{dir}/review、plan.md/plan-en.md（游客页
+# 底部复制区探测 401 → 自动隐藏，属预期）与其余路径一律维持登录。
+SHARE_TTL = 30 * 86400
+_SHARE_PATH_RE = re.compile(r"^/t/([a-zA-Z0-9-]+)(/(plan(?:-en)?\.html))?$")
+
+
+def _share_sign(dir_name: str, exp: int) -> str:
+    return _sign(f"share:{dir_name}:{exp}")
+
+
+def _check_share_query(request: Request, dir_name: str) -> bool:
+    """校验 ?e=&s= 分享签名：格式、HMAC（constant-time）、未过期。"""
+    e = request.query_params.get("e")
+    s = request.query_params.get("s")
+    if not e or not e.isdigit() or not s:
+        return False
+    if not hmac.compare_digest(_share_sign(dir_name, int(e)), s):
+        return False
+    return int(e) > time.time()
 
 
 def create_app(db_path: Path, runs_dir: Path,
@@ -277,14 +527,72 @@ def create_app(db_path: Path, runs_dir: Path,
     # 后台线程确实被取消；覆盖写入即可，不影响任何路由的对外行为。
     application.state.active_tokens: dict[str, CancelToken] = {}
 
-    def _plan_events(sid: str, state: RequirementState):
+    # ---- 口令登录防护中间件（2026-12-25 部署上线）----
+    # TRIP_AGENT_PASSPHRASE 未设置 → 防护关闭（本地开发零影响）；设置后：
+    # 未认证访问页面 → 302 /login；未认证访问 API → 401（前端 fetch 报错提示
+    # 重新登录）。放行清单只有 /login（登录页）与 /api/login（校验口令）。
+    @application.middleware("http")
+    async def passphrase_guard(request: Request, call_next):
+        if _passphrase() is None:
+            return await call_next(request)
+        path = request.url.path
+        # /.well-known/acme-challenge 放行（2026-12-25 修）：Let's Encrypt http-01
+        # 验证必须匿名可达，否则证书签发/续期被登录页挡死（实测 302 → 签发失败）。
+        if path in ("/login", "/api/login") or path.startswith(
+                "/.well-known/acme-challenge/"):
+            return await call_next(request)
+        # 游客分享链接放行（2026-12-26）：仅 /t/{dir}、/t/{dir}/plan(-en).html
+        # 且 ?e=&s= 签名有效；其余（评审页/plan.md//api//*）一律维持登录。
+        m = _SHARE_PATH_RE.match(path)
+        if m and _check_share_query(request, m.group(1)):
+            return await call_next(request)
+        if _check_token(request.cookies.get(LOGIN_COOKIE)):
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "未登录或登录已过期"}, status_code=401)
+        return RedirectResponse("/login", status_code=302)
+
+    @application.get("/login")
+    def login_page():
+        """登录页（防护启用时唯一可达的页面；未启用时也可访问，无副作用）。"""
+        return HTMLResponse(LOGIN_PAGE)
+
+    @application.post("/api/login")
+    def api_login(body: LoginBody):
+        """校验口令 → 发 30 天签名 cookie。constant-time 比较防时序侧信道。"""
+        pw = _passphrase()
+        if pw is None:
+            raise HTTPException(status_code=400, detail="口令登录未启用")
+        if not hmac.compare_digest(body.passphrase.encode(), pw.encode()):
+            raise HTTPException(status_code=401, detail="口令错误")
+        resp = JSONResponse({"ok": True})
+        # secure=True：线上经 Cloudflare HTTPS；本地如需 http 调试用可不设口令
+        resp.set_cookie(LOGIN_COOKIE, _make_token(), max_age=LOGIN_TTL,
+                        httponly=True, samesite="lax", secure=True)
+        return resp
+
+    @application.post("/api/share-link")
+    def api_share_link(body: ShareLinkBody):
+        """签发游客免登分享链接（2026-12-26）：HMAC 签名 + SHARE_TTL 过期。
+        位于 /api/* 登录防护之后（仅主人可签发）；返回相对 path，前端拼
+        origin 得完整 URL。重新调用即续签（新的过期窗口）。"""
+        if not _DIR_NAME_RE.match(body.dir):
+            raise HTTPException(status_code=400, detail="非法目录名")
+        if not (runs_dir / body.dir / "plan.html").is_file():
+            raise HTTPException(status_code=404, detail="行程不存在")
+        exp = int(time.time()) + SHARE_TTL
+        path = f"/t/{body.dir}/plan.html?e={exp}&s={_share_sign(body.dir, exp)}"
+        return {"ok": True, "path": path, "expires_at": exp}
+
+    def _plan_events(sid: str, state: RequirementState, history: list[dict] | None = None):
         """规划 SSE 生成器：后台线程跑 run_pipeline，queue.Queue 桥接事件。
 
         chat 自动规划与 /api/plan 共用。worker 内 to_request/依赖构造/run_pipeline
-        全程在后台线程；生成器线程只消费 queue；落库在生成器内新建 SessionStore。
-        llm 在 submit 前构造（仅读环境变量无 IO，线程共享安全）、由 worker 闭包
-        使用；生成器在 result/error（q.put 即 worker 已收尾，写入可见）读一次
-        llm.total_usage 附到事件——本次规划的 LLM 总消耗。
+        全程在后台线程；生成器线程只消费 queue；llm 在 submit 前构造（仅读环境变量
+        无 IO，线程共享安全）、由 worker 闭包使用；生成器在 result/error（q.put 即
+        worker 已收尾，写入可见）读一次 llm.total_usage 附到事件——本次规划的 LLM
+        总消耗。history（可选，2026-12-24 修）：最近对话（含摘要与用户修正），透传
+        给 run_pipeline 供 N4 编排吸收行程级修正。
 
         同会话互斥（Task 3）：入口先抢 sid 级规划锁；抢不到说明该会话已有规划在跑
         → 返回只 yield 一条 error 事件的生成器（HTTP 仍 200，不启动 worker、不建
@@ -313,7 +621,18 @@ def create_app(db_path: Path, runs_dir: Path,
                 )
                 if _accepts_cancel(pipeline.run_pipeline):
                     kwargs["cancel"] = token  # 断开 → 管线在检查点抛 PipelineCancelled
+                if _accepts_review(pipeline.run_pipeline):
+                    kwargs["review"] = True   # 评审闭环：先出评审页，正式页延后到定版
+                if history and _accepts_history(pipeline.run_pipeline):
+                    kwargs["history"] = history  # 最近对话：N4 吸收行程级修正
                 result = pipeline.run_pipeline(**kwargs)
+                # plan_dir 在 worker 侧落库（2026-12-25 修"孤儿评审页"）：原先只在
+                # 生成器消费到 result 时落库——规划是长流（约 1 分钟），期间页面
+                # 刷新/关闭会掐断 SSE，result 永不送达 → plan_dir 永不落库，磁盘上
+                # 已生成的评审页成为"孤儿"、刷新后无法恢复。提前到 worker 完成即写
+                # （run_pipeline 正常返回 = 产物已在盘上），流断与否都不再丢登记。
+                # 取消/异常路径不会走到这里，语义不变。
+                SessionStore(db_path).set_plan_dir(sid, workdir.name)
                 q.put(("result", result))
             except PipelineCancelled:
                 # 客户端已断开：静默收尾，不再向队列（已断开的连接）推任何事件。
@@ -321,6 +640,14 @@ def create_app(db_path: Path, runs_dir: Path,
                 return
             except Exception as exc:  # ItineraryError/LLMError/RuntimeError 等 → error 收尾不悬挂
                 q.put(("error", exc))
+            finally:
+                # 锁生命周期 = worker 生命周期（2026-12-25 修"断开锁泄漏"）：原先
+                # release 绑在生成器 finally——客户端断开后生成器挂在 yield 处，
+                # finally 被 GC 时序拖延（q.get 最长 600s），期间该会话所有重试规划
+                # 的请求全部被 BUSY 拒绝（2026-12-25 实测用户连点 5 次）。worker 是
+                # 共享目录的唯一写者，它收尾（完成/异常/取消）即放锁；生成器侧只在
+                # "抢锁成功但装配失败"路径兜底（见下方 except BaseException）。
+                _release_plan_lock(sid)
 
         try:
             q: queue.Queue = queue.Queue()
@@ -337,18 +664,28 @@ def create_app(db_path: Path, runs_dir: Path,
         def _gen():
             try:
                 yield _sse("progress", {"node": "plan", "message": "开始规划"})
+                waited = 0.0
                 while True:
                     try:
-                        kind, payload = q.get(timeout=PIPELINE_QUEUE_TIMEOUT)
+                        kind, payload = q.get(timeout=HEARTBEAT_INTERVAL)
                     except queue.Empty:
-                        yield _sse("error", {"message": "规划超时，请稍后重试"})
-                        return
+                        waited += HEARTBEAT_INTERVAL
+                        if waited >= PIPELINE_QUEUE_TIMEOUT:
+                            yield _sse("error", {"message": "规划超时，请稍后重试"})
+                            return
+                        # SSE 注释帧心跳（2026-12-25 修"断开不释放锁"）：原先在两次
+                        # worker 事件之间流可沉默数分钟（LLM 编排期），客户端断开
+                        # 无法被感知——生成器挂在 yield 处、finally 被 GC 拖延，锁与
+                        # 取消令牌双双失守。空闲期每 15s 发一帧注释，断开在下次 send
+                        # 即时暴露（OSError → 流收尾 → token.cancel）。注释帧无
+                        # "event: " 行，前端 handleBlock 对其返回 null 天然丢弃。
+                        yield ": ping\n\n"
+                        continue
                     if kind == "progress":
                         node, message = payload
                         yield _sse("progress", {"node": node, "message": message})
                         continue
                     elif kind == "result":
-                        SessionStore(db_path).set_plan_dir(sid, workdir.name)
                         td = payload.trip_data if isinstance(payload.trip_data, dict) else {}
                         budget = td.get("budget") or {}
                         summary = (f"{td.get('title', '')}"
@@ -359,8 +696,12 @@ def create_app(db_path: Path, runs_dir: Path,
                         if getattr(payload, "en_html_path", None):
                             detail["en_plan_url"] = f"/t/{workdir.name}/plan-en.html"
                         detail["usage"] = dict(llm.total_usage)
+                        # 评审闭环：result 同时透出 review_url（前端在对话里嵌评审页）；
+                        # plan_url 为定版后的正式页地址（未定版前该路由 404，门禁）。
                         yield _sse("result",
                                    {"plan_url": f"/t/{workdir.name}",
+                                    "review_url": f"/t/{workdir.name}/review",
+                                    "review": True,
                                     "summary": summary,
                                     "detail": detail})
                         return
@@ -368,15 +709,20 @@ def create_app(db_path: Path, runs_dir: Path,
                                          "usage": dict(llm.total_usage)})
                     return
             finally:
-                # 客户端断开（生成器被关闭）或正常结束都会执行：置位取消令牌，
-                # 令仍在后台跑的 worker 在下一个检查点提前退出，不再烧 token。
-                token.cancel()
+                # 断开不再取消（2026-12-25 用户裁决）：手机网络对 30s+ SSE 长流
+                # 不稳（实测 6/6 中途断开），原「断开即 cancel」把每次规划都掐死在
+                # LLM 完成后的检查点——静默无产物、用户刷新重试死循环。现改为：
+                # 断开后 worker 继续跑完并落盘（plan_dir 由 worker 侧落库），
+                # 用户刷新/重进会话经 /api/sessions/{sid} 拿 review_url 恢复。
+                # 代价：用户中途放弃时后台仍会跑完（少量 LLM 费用）；同会话
+                # 规划期间重试被 plan lock 拦截（PLAN_BUSY_MESSAGE）。
                 executor.shutdown(wait=False)
                 # 回收观测点（Task 2 审查 P3-2）：长跑服务里 sid→token 会无界增长，
                 # 流结束（完成/异常/取消/断开四路径）即移除。
                 application.state.active_tokens.pop(sid, None)
-                # 释放同会话规划锁（四路径同上）：放下一个规划请求进管线。
-                _release_plan_lock(sid)
+                # 锁释放已移至 _worker finally（worker 收尾即放，2026-12-25）：此处
+                # 不再 release——避免与"worker 已放锁、新规划已抢到"的竞态下误放
+                # 新持有者的锁。
 
         return _gen()
 
@@ -423,7 +769,7 @@ def create_app(db_path: Path, runs_dir: Path,
                 # 要素齐但未确认 → 确认等待文案先于 state 发出（方案 A：不自动开工）
                 yield _sse("message", {"role": "assistant",
                                        "text": CONFIRM_WAIT_MESSAGE})
-            yield _state_event(state, sid)
+            yield _state_event(state, sid, turn.is_modification)
             # N2 硬门：以状态机 destination 缺失为准，不只依赖 candidates_needed
             if candidates_branch:
                 card = recommend_destinations(state, chat_mod._default_llm(),
@@ -431,12 +777,59 @@ def create_app(db_path: Path, runs_dir: Path,
                 yield _sse("candidates",
                            {"candidates": card.candidates, "reply": card.reply})
             elif confirm_branch:
-                # 用户显式确认 → 起规划（同 /api/plan 桥接）
+                # 用户显式确认 → 起规划（同 /api/plan 桥接；同样带最近对话）
                 yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})
-                yield from _plan_events(sid, state)
+                yield from _plan_events(sid, state, history)
 
         return StreamingResponse(_gen(), media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
+
+    @application.post("/api/summary")
+    def api_summary(body: SummaryBody):
+        """文字摘要：要素齐后，先让模型写一段**文字行程方案**（不生成正式页、不落 tripData）。
+
+        2026-12-24 新增（用户口径）：产物落一条 role="summary" 的消息——这样它天然进对话
+        历史，刷新/重放不会丢，且详情接口据此给出 text_summary_done，供前端把 CTA 从
+        「文字摘要」切到第二阶段「开始规划」（直到用户点开工为止）。
+        要素未齐一律 422（按钮本不该出现，防越权调用）；模型失败 503 人话提示。
+        """
+        if not _SESSION_ID_RE.match(body.session_id or ""):
+            raise HTTPException(status_code=400, detail="非法 session_id")
+        store = SessionStore(db_path)
+        _require_session(store, body.session_id)
+        state = store.get_state(body.session_id)
+        if not state.is_ready():
+            raise HTTPException(status_code=422,
+                                detail="核心要素还没齐，补齐后再要文字摘要（%s）" % state.summary())
+        try:
+            # 最近对话必须传入（2026-12-24 修）：行程级修正（如"把长城改为长陵"）
+            # 不落在要素字段里、只活在对话中，不传则新摘要照旧、修正丢失。
+            history = store.recent_messages(body.session_id, HISTORY_LIMIT)
+            text = chat_mod.text_summary(state, chat_mod._default_llm(), history)
+        except (LLMError, LLMParseError) as exc:
+            raise HTTPException(status_code=503, detail=_llm_failure_detail(exc))
+        text = (text or "").strip()
+        if not text:
+            raise HTTPException(status_code=503, detail="模型调用失败：返回的摘要为空，请重试")
+        store.add_message(body.session_id, "summary", text)
+        return {"ok": True, "text": text}
+
+    @application.post("/api/asr")
+    async def api_asr(request: Request):
+        """语音输入（2026-12-26 方案B：录音+云ASR）：前端 MediaRecorder 录音已由
+        WebAudio 解码重采样为 16kHz/16bit/单声道裸 PCM 上传（octet-stream），本接口
+        转发讯飞语音听写（iat v2）返回文本。登录保护由全局中间件承担；凭证缺失/
+        音频非法/讯飞错误 → 502 人话提示（前端按钮态展示）。"""
+        pcm = await request.body()
+        if not pcm:
+            raise HTTPException(status_code=400, detail="音频为空")
+        try:
+            text = await xfyun_asr.recognize(pcm)
+        except xfyun_asr.ASRError as exc:
+            raise HTTPException(status_code=502, detail=f"语音识别失败：{exc}")
+        except Exception as exc:  # 网络中断/超时等非预期异常
+            raise HTTPException(status_code=502, detail=f"语音识别服务不可用：{exc}")
+        return {"ok": True, "text": text}
 
     @application.post("/api/plan")
     def api_plan(body: PlanBody):
@@ -447,9 +840,285 @@ def create_app(db_path: Path, runs_dir: Path,
         if body.destination_choice:
             state.apply_patch({"destination": body.destination_choice})
             store.save_state(body.session_id, state)
-        return StreamingResponse(_plan_events(body.session_id, state),
+        # 最近对话必须传给规划（2026-12-24 修）：行程级修正（换景点等）只活在
+        # 对话里，不传则正式行程/评审页不会体现摘要里的修正。
+        history = store.recent_messages(body.session_id, HISTORY_LIMIT)
+        return StreamingResponse(_plan_events(body.session_id, state, history),
                                  media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
+
+    # ---------- 评审闭环：评审页路由 + 三按钮接口（保存 / 提交修订 / 定版） ----------
+    def _review_workdir(dir_name: str) -> Path:
+        """评审接口的目录校验（白名单 + 存在性）→ workdir；不合法抛 HTTPException。"""
+        if not _DIR_NAME_RE.match(dir_name or ""):
+            raise HTTPException(status_code=400, detail="非法目录名")
+        workdir = runs_dir / dir_name
+        if not workdir.is_dir():
+            raise HTTPException(status_code=404, detail="行程不存在")
+        return workdir
+
+    def _latest_review_path(workdir: Path):
+        """最新评审页（版本号最大）的绝对路径；无则 None。"""
+        best = None
+        try:
+            names = os.listdir(workdir)
+        except OSError:
+            return None
+        for name in names:
+            m = _REVIEW_FILE_RE.match(name)
+            if m:
+                ver = int(m.group(1))
+                if best is None or ver > best[0]:
+                    best = (ver, name)
+        return (workdir / best[1]) if best else None
+
+    @application.get("/t/{dir_name}/review")
+    def serve_review_page(dir_name: str):
+        """评审页路由（须声明在 /t/{dir}/{filename} 之前，否则 review 会被当文件名）。
+
+        服务最新版本 plan-review-v{n}.html；no-cache 避免版本切换后旧页缓存错位。
+        """
+        workdir = _review_workdir(dir_name)
+        path = _latest_review_path(workdir)
+        if path is None:
+            raise HTTPException(status_code=404, detail="评审页不存在")
+        return FileResponse(path, media_type="text/html",
+                            headers={"Cache-Control": "no-cache"})
+
+    @application.post("/api/review/save")
+    def api_review_save(body: ReviewBody):
+        """保存草稿：反馈包落到 workdir/review-draft-v{n}.json（localStorage 之外的防丢）。"""
+        workdir = _review_workdir(body.dir)
+        version = body.version or 1
+        path = workdir / ("review-draft-v%d.json" % version)
+        path.write_text(json.dumps(body.model_dump(), ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+        return {"ok": True, "saved": path.name, "edits": len(body.edits)}
+
+    @application.post("/api/review/submit")
+    def api_review_submit(body: ReviewBody):
+        """提交修订：LLM 按反馈改 tripData → 写 changelog → 重渲评审页（版本 +1）。
+
+        同一 dir 串行（非阻塞锁抢不到返回 409）；LLM 校验失败（ReviewError）返回 422。
+        调用模型前先做指令可行性预检（review.infeasible_ticket_removal）：门票预算与
+        行程景点硬绑定，「只删门票不改景点」的指令自相矛盾，直接以 422 + 人话提示
+        回前端（前端既有 toast 会展示 detail），省一次注定无解的模型调用。
+        """
+        workdir = _review_workdir(body.dir)
+        with _review_locks_guard:
+            lock = _review_locks.setdefault(body.dir, threading.Lock())
+        if not lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail=_REVIEW_SUBMIT_BUSY)
+        try:
+            json_path = workdir / "tripData.json"
+            if not json_path.is_file():
+                raise HTTPException(status_code=404, detail="该行程尚无 tripData.json")
+            version = body.version or 1
+            feedback = body.model_dump()
+            (workdir / ("feedback-v%d.json" % version)).write_text(
+                json.dumps(feedback, ensure_ascii=False, indent=2), encoding="utf-8")
+            old_data = json.loads(json_path.read_text(encoding="utf-8"))
+            infeasible = review_mod.infeasible_ticket_removal(old_data, feedback)
+            if infeasible:
+                raise HTTPException(status_code=422, detail=infeasible)
+            llm = chat_mod._default_llm()
+            try:
+                new_data = review_mod.apply_feedback(old_data, feedback, llm)
+            except review_mod.ReviewError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            except (LLMError, LLMParseError) as exc:
+                raise HTTPException(status_code=503, detail=_llm_failure_detail(exc))
+            n_changes = review_mod.write_changelog(
+                old_data, new_data, str(workdir / review_mod.CHANGELOG_NAME), version + 1)
+            json_path.write_text(json.dumps(new_data, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+            review_path = render_review(new_data, workdir / "plan-review.html")
+            return {"ok": True, "version": version + 1, "changes": n_changes,
+                    "review_url": f"/t/{body.dir}/review", "review_file": review_path.name}
+        finally:
+            lock.release()
+
+    @application.post("/api/review/finalize")
+    def api_review_finalize(body: ReviewBody):
+        """最终定版：由 tripData.json 生成中英正式页（评审门禁放行后的唯一出口）。"""
+        workdir = _review_workdir(body.dir)
+        json_path = workdir / "tripData.json"
+        if not json_path.is_file():
+            raise HTTPException(status_code=404, detail="该行程尚无 tripData.json")
+        version = body.version or 1
+        (workdir / ("feedback-v%d.json" % version)).write_text(
+            json.dumps(body.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
+        llm = chat_mod._default_llm()
+        try:
+            result = pipeline.finalize_review(workdir, llm, lambda n, m: None)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        payload = {
+            "ok": True,
+            "plan_url": f"/t/{body.dir}",
+            "md_url": f"/t/{body.dir}/plan.md",
+            "verify_passed": bool(result.verify and result.verify.passed),
+        }
+        # 定版响应补最新行程数据（2026-12-26 修）：修订改过时间/预算后，对话结果卡
+        # 一直复用首次规划的旧快照——根因是修订只更新磁盘与评审页 iframe，评审卡上的
+        # detail 快照不随修订更新，而定版响应原先又不带新数据。此时 tripData.json 已是
+        # 最新，直接返回重建的 detail/summary，前端优先采用。
+        try:
+            td = json.loads(json_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            td = None
+        if isinstance(td, dict):
+            payload["detail"] = _result_detail(td)
+            budget = td.get("budget") if isinstance(td.get("budget"), dict) else {}
+            payload["summary"] = (f"{td.get('title', '')}"
+                                  f"｜预估 ¥{budget.get('total', 0)}")
+        if result.en_html_path is not None:
+            payload["en_plan_url"] = f"/t/{body.dir}/plan-en.html"
+        return payload
+
+    # ---------- 任务列表（会话 = 一个任务）：列表 / 详情（历史重放） / 删除 / 重命名 ----------
+    _TASK_STATUS_LABEL = {"chatting": "对话中", "planning": "规划中",
+                          "review": "评审中", "finalized": "已定版"}
+
+    def _task_view(row: dict) -> dict:
+        """会话行 → 任务列表项：补磁盘侧状态（最新评审版本 / 是否已定版）与自动标题。
+
+        标题口径（2026-12-26 用户定）：用户重命名 > 「plan：YYMMDD-HH:MM」（创建时刻，
+        替代原目的地兜底——此前一律显示「北京」）> 首条用户消息前 16 字 > 「未命名行程」。
+        状态口径：已出正式页 → finalized；有评审页 → review；有行程目录 → planning；
+        否则 chatting。磁盘探测失败一律降级（不抛错）——任务列表不该被单个坏目录打成 500。
+        """
+        dir_name = row.get("plan_dir")
+        workdir = (runs_dir / dir_name) if dir_name else None
+        review_version = None
+        finalized = False
+        if workdir is not None and workdir.is_dir():
+            finalized = (workdir / "plan.html").is_file()
+            try:
+                names = os.listdir(workdir)
+            except OSError:
+                names = []
+            for name in names:
+                m = _REVIEW_FILE_RE.match(name)
+                if m:
+                    review_version = max(review_version or 0, int(m.group(1)))
+        if finalized:
+            status = "finalized"
+        elif review_version is not None:
+            status = "review"
+        elif dir_name:
+            status = "planning"
+        else:
+            status = "chatting"
+        title = (row.get("title") or _default_task_title(row.get("created_at"))
+                 or (row.get("first_user") or "")[:16] or "未命名行程")
+        return {
+            "session_id": row["session_id"],
+            "title": title,
+            "custom_title": row.get("title") or "",
+            "destination": row.get("destination") or "",
+            "created_at": row.get("created_at") or "",
+            "updated_at": row.get("updated_at") or "",
+            "last_message": (row.get("last_user") or "")[:60],
+            "plan_dir": dir_name,
+            "review_version": review_version,
+            "finalized": finalized,
+            "status": status,
+            "status_label": _TASK_STATUS_LABEL[status],
+        }
+
+    def _require_session(store, session_id: str) -> dict:
+        """白名单 + 存在性校验 → 会话行；不合法/不存在抛 HTTPException。"""
+        if not _SESSION_ID_RE.match(session_id or ""):
+            raise HTTPException(status_code=400, detail="非法 session_id")
+        row = store.get_session(session_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return row
+
+    @application.get("/api/sessions")
+    def api_sessions():
+        """任务列表（会话 = 一个任务），按最后活动时间倒序。"""
+        store = SessionStore(db_path)
+        return {"sessions": [_task_view(r) for r in store.list_sessions()]}
+
+    @application.get("/api/sessions/{session_id}")
+    def api_session_detail(session_id: str):
+        """单个任务的还原数据：完整对话 + 计划目录 + 评审/正式页 URL（历史重放用）。
+
+        重放要做到与实时一致的结果卡/预览卡，光有 URL 不够，故这里补两样：
+        - detail：六字段摘要（复用 _result_detail 从 tripData.json 重建）——实时事件
+          里 detail 只存在于 SSE 流中，历史里没有任何地方存它，不重建则重放出来是空卡；
+        - en_plan_url / summary：英文页是渲染时固化的静态文件，磁盘上在不在决定前端
+          能不能给出「English」入口（2026-12-21 实测：产物在、重放却切不了英文），
+          故按 plan-en.html 是否存在探测，探测失败一律当不存在、不抛错。
+
+        2026-12-24 再补 requirement / missing：要素栏与「开始规划」按钮原先也只活在 SSE
+        流里，刷新后整块丢失。需求状态本身一直落库（requirement_state 表，api_chat 每轮
+        save_state），故按 state 补给，与实时 state 事件同形状；missing 由 missing_core()
+        现算，要素齐则为空数组（前端据此重建开工按钮）。
+        """
+        store = SessionStore(db_path)
+        row = _require_session(store, session_id)
+        view = _task_view(row)
+        dir_name = view["plan_dir"]
+        view["messages"] = store.get_messages(session_id)
+        # 是否已经出过「文字摘要」（role="summary" 的消息）——前端据此把 CTA 直接切到
+        # 第二阶段「开始规划」；摘要本身就在 messages 里，重放时会照常渲染成助手气泡。
+        view["text_summary_done"] = any(
+            (m.get("role") == "summary") for m in view["messages"])
+        # 规划进行中标志（2026-12-25 修"刷新后误显示开始规划按钮"）：锁 = worker
+        # 生命周期（worker finally 即放），worker 在跑即 planning=true。前端刷新恢复
+        # 时据此显示「规划进行中…」并轮询，而不是可点击的开工按钮——原口径下刷新
+        # 后要素齐 + 无 plan_dir 就还原出 CTA，点击必然撞 BUSY 锁（实测截图）。
+        _lock = _PLAN_LOCKS.get(_plan_lock_key(session_id))
+        view["planning"] = bool(_lock is not None and _lock.locked())
+        state = store.get_state(session_id)
+        view["requirement"] = asdict(state)
+        view["missing"] = state.missing_core()
+        view["review_url"] = (f"/t/{dir_name}/review"
+                              if dir_name and view["review_version"] else None)
+        view["plan_url"] = f"/t/{dir_name}" if dir_name and view["finalized"] else None
+        view["detail"] = None
+        view["summary"] = ""
+        view["en_plan_url"] = None
+        if dir_name:
+            workdir = runs_dir / dir_name
+            json_path = workdir / "tripData.json"
+            td = None  # 读不出/解析坏都留 None：避免退化成空 dict 后结果卡回退显示「｜预估 ¥0」
+            if json_path.is_file():
+                try:
+                    td = json.loads(json_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    td = None
+            if isinstance(td, dict):
+                view["detail"] = _result_detail(td)
+                budget = td.get("budget") if isinstance(td.get("budget"), dict) else {}
+                view["summary"] = (f"{td.get('title', '')}"
+                                   f"｜预估 ¥{budget.get('total', 0)}")
+            if (workdir / "plan-en.html").is_file():
+                view["en_plan_url"] = f"/t/{dir_name}/plan-en.html"
+        return view
+
+    @application.delete("/api/sessions/{session_id}")
+    def api_session_delete(session_id: str):
+        """删除任务：软删除，只从任务列表移除——磁盘产物与行程页面保留（非破坏性）。"""
+        store = SessionStore(db_path)
+        _require_session(store, session_id)
+        store.soft_delete_session(session_id)
+        return {"ok": True, "removed": session_id,
+                "note": "已从任务列表移除；磁盘产物与行程页面保留"}
+
+    @application.post("/api/sessions/{session_id}/title")
+    def api_session_rename(session_id: str, body: TitleBody):
+        """重命名任务；title 传空串即清除自定义标题（回到自动标题）。"""
+        store = SessionStore(db_path)
+        _require_session(store, session_id)
+        title = (body.title or "").strip()
+        if len(title) > 60:
+            raise HTTPException(status_code=400, detail="标题过长（上限 60 字）")
+        store.set_title(session_id, title)
+        return {"ok": True, "title": title}
 
     @application.get("/t/{dir_name}/{filename}")
     def serve_plan_file(dir_name: str, filename: str):
@@ -464,9 +1133,14 @@ def create_app(db_path: Path, runs_dir: Path,
         file_path = runs_dir / dir_name / filename
         if not file_path.is_file():
             raise HTTPException(status_code=404, detail="文件不存在")
+        # no-cache（2026-12-25）：产物文件会被就地补丁/重渲（如 back-agent 行为修正），
+        # FileResponse 默认无缓存头 → 浏览器启发式缓存旧 HTML，iframe 内嵌页长期
+        # 旧版本（用户手机实测初稿/终稿按钮补丁不生效的根因）。md 同理加头。
         if filename.endswith(".md"):
-            return FileResponse(file_path, media_type="text/markdown; charset=utf-8")
-        return FileResponse(file_path, media_type="text/html")
+            return FileResponse(file_path, media_type="text/markdown; charset=utf-8",
+                                headers=_NO_CACHE_HEADERS)
+        return FileResponse(file_path, media_type="text/html",
+                            headers=_NO_CACHE_HEADERS)
 
     @application.get("/t/{dir_name}")
     def serve_plan_page(dir_name: str):
@@ -475,18 +1149,19 @@ def create_app(db_path: Path, runs_dir: Path,
         html_path = runs_dir / dir_name / "plan.html"
         if not html_path.is_file():
             raise HTTPException(status_code=404, detail="行程不存在")
-        return FileResponse(html_path, media_type="text/html")
+        return FileResponse(html_path, media_type="text/html",
+                            headers=_NO_CACHE_HEADERS)
 
     @application.get("/")
     def serve_index():
-        # React 前端挂载（M2b Task 8）：**默认仍走旧页**（agent/api/static/index.html），
-        # 仅当显式设置环境变量 TRIP_AGENT_UI=react **且** dist/index.html 存在时才返回
-        # 新页——迁移期"旧页可切换"：未构建、未开启开关时行为与迁移前完全一致，零破坏、
-        # 可回退（否则构建产物一出现就会把不完整的新页亮给正在使用的用户）。
+        # React 前端挂载：**默认走新页**（agent/web/dist/index.html，dist 已常态构建）；
+        # 仅当显式设置环境变量 TRIP_AGENT_UI=legacy 或 dist 未构建时回退旧测试页
+        # （agent/api/static/index.html）。2026-12-24 用户裁决翻转默认值：原迁移期
+        # "默认旧页"曾致重启服务时漏带 TRIP_AGENT_UI=react 而整页回退旧壳。
         # no-cache 强制浏览器每次校验版本（防旧页/旧前端缓存错位）。
         react_index = WEB_DIST_DIR / "index.html"
-        use_react = (os.environ.get("TRIP_AGENT_UI", "").strip().lower() == "react"
-                     and react_index.is_file())
+        _ui = os.environ.get("TRIP_AGENT_UI", "").strip().lower()
+        use_react = (_ui != "legacy" and react_index.is_file())
         target = react_index if use_react else STATIC_DIR / "index.html"
         return FileResponse(target, media_type="text/html",
                             headers={"Cache-Control": "no-cache"})
@@ -497,6 +1172,25 @@ def create_app(db_path: Path, runs_dir: Path,
     if _assets_dir.is_dir():
         application.mount("/assets", StaticFiles(directory=str(_assets_dir)),
                           name="assets")
+
+    # 智能体头像/favicon（2026-12-26）：public/avatar.svg 构建时原样拷到 dist 根，
+    # StaticFiles 只挂 /assets，根路径文件需单独路由；受全局登录中间件保护，
+    # 未登录时 favicon 请求 302 失败无碍（登录态浏览器请求自动带 cookie）。
+    _avatar_file = WEB_DIST_DIR / "avatar.svg"
+    if _avatar_file.is_file():
+        @application.get("/avatar.svg")
+        def avatar_svg():
+            return FileResponse(_avatar_file, media_type="image/svg+xml",
+                                headers={"Cache-Control": "max-age=86400"})
+
+    # 使用者头像（2026-12-26 用户自备导游形象图）：同 avatar.svg 模式，
+    # public/user-avatar.png 构建时拷到 dist 根，根路径文件需单独路由否则 404
+    _user_avatar_file = WEB_DIST_DIR / "user-avatar.png"
+    if _user_avatar_file.is_file():
+        @application.get("/user-avatar.png")
+        def user_avatar_png():
+            return FileResponse(_user_avatar_file, media_type="image/png",
+                                headers={"Cache-Control": "max-age=86400"})
 
     # ---- /api/kb 路由组（知识库设置面板）：每请求懒新建 KB 实例（连接不跨线程共享） ----
 

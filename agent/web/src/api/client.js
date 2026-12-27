@@ -81,6 +81,66 @@ export async function planStream({ sessionId, destinationChoice }, onEvent) {
   return postStream("/api/plan", payload, onEvent);
 }
 
+/**
+ * POST /api/summary：要素齐后点「文字摘要」→ 一次非流式请求，成功返回 { ok, text }。
+ * 失败抛出含 FastAPI detail 的 Error（要素未齐 422 / 模型失败 503），供 UI 直接提示。
+ */
+export async function requestTextSummary(sessionId) {
+  const resp = await fetch("/api/summary", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  let body = {};
+  try {
+    body = await resp.json();
+  } catch (err) {
+    body = {};
+  }
+  if (!resp.ok) throw new Error((body && body.detail) || ("HTTP " + resp.status));
+  return body;
+}
+
+// ---- 任务（会话 = 一个任务）：列表 / 详情 / 删除 / 重命名 ----
+//
+// 「会话 = 一个任务」是 2026-12-20 用户确认的口径：任务列表即会话列表。
+// 删除是软删除（只从列表移除，磁盘产物与行程页面保留），故为非破坏性。
+
+/** GET /api/sessions → [{session_id,title,status,status_label,...}]，失败抛 Error。 */
+export async function fetchSessions() {
+  const resp = await fetch("/api/sessions");
+  if (!resp.ok) throw new Error("加载任务列表失败：HTTP " + resp.status);
+  const data = await resp.json();
+  return (data && data.sessions) || [];
+}
+
+/** GET /api/sessions/{id} → 详情（含 messages 全量、review_url、plan_url）。 */
+export async function fetchSession(sessionId) {
+  const resp = await fetch("/api/sessions/" + encodeURIComponent(sessionId));
+  if (!resp.ok) throw new Error("加载任务失败：HTTP " + resp.status);
+  return resp.json();
+}
+
+/** DELETE /api/sessions/{id} → 从任务列表移除（软删除）。 */
+export async function deleteSession(sessionId) {
+  const resp = await fetch("/api/sessions/" + encodeURIComponent(sessionId), {
+    method: "DELETE",
+  });
+  if (!resp.ok) throw new Error("删除失败：HTTP " + resp.status);
+  return resp.json();
+}
+
+/** POST /api/sessions/{id}/title → 重命名（title 传空串即回到自动标题）。 */
+export async function renameSession(sessionId, title) {
+  const resp = await fetch("/api/sessions/" + encodeURIComponent(sessionId) + "/title", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  if (!resp.ok) throw new Error("重命名失败：HTTP " + resp.status);
+  return resp.json();
+}
+
 // ---- 产物路由 URL 拼接（GET /t/{dir}、/t/{dir}/plan.md、/t/{dir}/plan-en.html） ----
 
 export function planUrl(dir) {

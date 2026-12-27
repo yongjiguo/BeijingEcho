@@ -1,0 +1,714 @@
+<!-- ===== 评审层（由 generate.py --review 注入；勿手工改产物 HTML） ===== -->
+<!-- 占位符：__VERSION__（版本号）、__CHANGES__（本版改动文本） -->
+<!-- agent 版：保存/提交/定版走 HTTP POST 到 /api/review/*，不再用文件选择器写盘 -->
+<style>
+  /* 评审模式视觉区分：背景改为暖象牙色（正式页为冷灰 #F8FAFC），一眼可分 */
+  body { padding-bottom: 96px; background: #FDF6EC; }
+  .rv-topbar {
+    position: sticky; top: 0; z-index: 60; display: flex; align-items: center;
+    justify-content: space-between; gap: 12px; padding: 10px 20px;
+    background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border,#E2E8F0);
+  }
+  .rv-topbar-left, .rv-topbar-right { display: flex; align-items: center; gap: 10px; }
+  .rv-ver { font-weight: 700; font-size: 0.95rem; color: var(--primary-dark,#0284C7); }
+  .rv-mode {
+    font-size: 0.72rem; font-weight: 600; color: #fff; background: var(--accent,#F97316);
+    border-radius: 999px; padding: 2px 9px; letter-spacing: .02em;
+  }
+  .rv-link {
+    font: 500 0.82rem/1 -apple-system,"PingFang SC",sans-serif; color: var(--primary-dark,#0284C7);
+    background: var(--primary-50,#F0F9FF); border: 1px solid var(--primary-light,#E0F2FE);
+    border-radius: 999px; padding: 6px 12px; cursor: pointer; transition: 160ms;
+  }
+  .rv-link:hover { border-color: var(--primary,#0EA5E9); }
+
+  .rv-panel { display: none; max-width: 980px; margin: 0 auto; padding: 14px 20px 0; }
+  .rv-panel.rv-open { display: block; }
+  .rv-panel textarea {
+    width: 100%; min-height: 70px; resize: vertical; font: inherit; font-size: 0.9rem;
+    padding: 10px 12px; border: 1px solid var(--border,#E2E8F0); border-radius: 10px;
+    background: #FFFDF8; color: inherit; line-height: 1.65;
+  }
+  .rv-panel textarea:focus { outline: 2px solid var(--primary-light,#E0F2FE); border-color: var(--primary,#0EA5E9); }
+  .rv-changes-pre {
+    white-space: pre-wrap; margin: 0; font: inherit; font-size: 0.86rem;
+    color: var(--text-body,#334155); background: #F8FAFC;
+    border: 1px solid var(--border,#E2E8F0); border-radius: 10px; padding: 12px 14px;
+  }
+
+  /* 「调整」按钮的定位上下文：按钮是 position:absolute（见下条），必须挂在有定位
+     上下文的单元上，否则会一路回落到初始包含块、跑到整页的 top:8/right:8 叠成一堆。
+     2026-12-20 实测：.day-header（每日主题）与 .tip-card（贴士）都是 static，其祖先链
+     tip-card→tips-grid→section→container→body 全为 static → 10 个按钮（days[0..3].theme
+     + tips[0..5]）全挤在文档右上角，离自己的卡片 6000+px。活动/住宿正常是因为
+     .tl-item / .hotel-card 自带 position:relative。
+     兜底声明在评审层而非正式页模板：评审层是唯一需要绝对定位按钮的地方，正式页不受影响。
+     实测对预算表格零影响（26 行坐标与文档高度注入前后完全一致）。 */
+  [data-rv-target] { position: relative; }
+
+  /* 单元上的「调整」按钮（橙红 #FF4500，醒目，与正式页的冷淡蓝区分） */
+  .rv-edit-btn {
+    position: absolute; top: 8px; right: 8px; z-index: 20;
+    font: 700 12px/1 -apple-system,"PingFang SC",sans-serif;
+    color: #fff; background: #FF4500;
+    border: 1px solid #E03C00; border-radius: 999px;
+    padding: 5px 12px; cursor: pointer; opacity: .95; transition: 160ms;
+    box-shadow: 0 2px 8px rgba(255,69,0,.30);
+  }
+  .rv-edit-btn:hover { opacity: 1; background: #E03C00; border-color: #C93400; box-shadow: 0 3px 12px rgba(255,69,0,.42); }
+  .rv-edit-btn.rv-on { opacity: 1; background: #C93400; border-color: #C93400; }
+  .rv-edit-inline {
+    font: 700 11px/1 -apple-system,"PingFang SC",sans-serif; vertical-align: middle;
+    color: #fff; background: #FF4500;
+    border: 1px solid #E03C00; border-radius: 999px;
+    padding: 4px 10px; margin-left: 8px; cursor: pointer; transition: 160ms;
+    box-shadow: 0 2px 6px rgba(255,69,0,.26);
+  }
+  .rv-edit-inline:hover { background: #E03C00; border-color: #C93400; }
+  .rv-edit-inline.rv-on { color: #fff; background: #C93400; border-color: #C93400; }
+
+  /* 已填写高亮 */
+  .rv-filled { box-shadow: inset 3px 0 0 0 var(--accent,#F97316); }
+
+  /* 就地输入框 */
+  .rv-box {
+    grid-column: 1 / -1; margin: -6px 0 18px; padding: 12px 14px;
+    background: #fff; border: 1px dashed var(--accent,#F97316); border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(15,23,42,.06);
+    /* 输入框会被插进任意区块（含 hero 等白字区），此处定死文字色，避免 color:inherit 继承成白色 */
+    color: #0F172A;
+  }
+  .rv-box-head { font-size: 0.76rem; color: var(--text-muted,#64748B); margin-bottom: 7px; }
+  .rv-box-head b { color: var(--text,#0C4A6E); font-weight: 600; }
+  .rv-box textarea {
+    width: 100%; min-height: 62px; resize: vertical; font: inherit; font-size: 0.9rem;
+    padding: 9px 11px; border: 1px solid var(--border,#E2E8F0); border-radius: 9px;
+    background: #FFFDF8; color: #0F172A; line-height: 1.6;
+  }
+  .rv-box textarea:focus { outline: 2px solid var(--primary-light,#E0F2FE); border-color: var(--primary,#0EA5E9); }
+  .rv-box-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; }
+  .rv-hint { font-size: 0.75rem; color: var(--text-muted,#64748B); }
+  .rv-close {
+    font: 500 0.78rem/1 -apple-system,"PingFang SC",sans-serif; color: var(--text-muted,#64748B);
+    background: #fff; border: 1px solid var(--border,#E2E8F0); border-radius: 8px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .rv-close:hover { color: var(--primary-dark,#0284C7); border-color: var(--primary,#0EA5E9); }
+
+  /* 底部固定条 */
+  .rv-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 12px 20px; background: rgba(255,255,255,0.96); backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border,#E2E8F0); box-shadow: 0 -4px 20px rgba(15,23,42,.07);
+  }
+  .rv-count { font-size: 0.88rem; color: var(--text-body,#334155); }
+  .rv-count b { color: var(--accent,#F97316); font-weight: 700; }
+  .rv-actions { display: flex; gap: 10px; }
+  .rv-btn {
+    font: 600 1.1rem/1 -apple-system,"PingFang SC",sans-serif;
+    padding: 14px 25px; border-radius: 12px; border: 1px solid transparent; cursor: pointer; transition: 160ms;
+  }
+  .rv-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .rv-ghost { background: #fff; border-color: var(--border,#E2E8F0); color: var(--text-body,#334155); }
+  .rv-ghost:hover { border-color: var(--primary,#0EA5E9); color: var(--primary-dark,#0284C7); }
+  .rv-primary { background: var(--primary,#0EA5E9); color: #fff; }
+  .rv-primary:hover { background: var(--primary-dark,#0284C7); }
+  /* 「最终定版」亮晶晶（2026-12-26 用户口径）：金黄色文字 + 深绿渐变（白字在亮绿上
+     对比度不足显得暗淡；金配深绿对比清晰且有金光感）+ 光晕 + 周期扫光 */
+  .rv-final {
+    position: relative; overflow: hidden;
+    background: linear-gradient(135deg, #10b981, #059669 55%, #047857);
+    box-shadow: 0 2px 12px rgba(5,150,105,.5);
+    color: #ffe45c;
+    text-shadow: 0 1px 2px rgba(6,78,59,.35);
+  }
+  .rv-final::after {
+    content: ""; position: absolute; top: -50%; bottom: -50%; left: -80%;
+    width: 45%; pointer-events: none;
+    background: linear-gradient(105deg, transparent, rgba(255,255,255,.55), transparent);
+    transform: skewX(-20deg);
+    animation: rv-shine 2.8s ease-in-out infinite;
+  }
+  @keyframes rv-shine {
+    0% { left: -80%; }
+    55%, 100% { left: 130%; }
+  }
+  .rv-final:hover { filter: brightness(.94); }
+  .rv-btn:disabled::after { display: none; }
+
+  /* 底部按钮条防折行（2026-12-25 用户反馈：已填写/保存/提交修订/最终定版被挤成两行） */
+  .rv-btn, .rv-count { white-space: nowrap; }
+  @media (max-width: 480px) {
+    .rv-bar { gap: 6px; padding: 10px 8px; }
+    .rv-actions { gap: 4px; }
+    .rv-btn { font: 600 0.9rem/1 -apple-system,"PingFang SC",sans-serif; padding: 12px 10px; }
+    .rv-count { font-size: 0.7rem; }
+  }
+
+  .rv-toast {
+    position: fixed; left: 50%; bottom: 92px; z-index: 90; max-width: min(700px, 88vw);
+    transform: translateX(-50%) translateY(12px); opacity: 0; pointer-events: none;
+    padding: 12px 18px; border-radius: 12px; background: #0F172A; color: #fff;
+    font-size: 0.88rem; line-height: 1.55; box-shadow: 0 12px 30px rgba(2,6,23,.28);
+    transition: 240ms;
+  }
+  .rv-toast.rv-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 已保存调整的回显（收起编辑框后仍能看到这一处提了什么） */
+  .rv-saved {
+    display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 14px;
+    padding: 8px 12px; border-radius: 10px;
+    background: #FFF3EC; border: 1px dashed #FFB08A;
+    font-size: 0.82rem; line-height: 1.6; color: #8A3410;
+  }
+  .rv-saved-tag { flex: 0 0 auto; font-weight: 700; color: #C93400; }
+  .rv-saved-text { flex: 1 1 auto; white-space: pre-wrap; word-break: break-word; }
+  .rv-saved-clear {
+    flex: 0 0 auto; font: 500 0.75rem/1 -apple-system,"PingFang SC",sans-serif;
+    color: #8A3410; background: transparent; border: 0; cursor: pointer; text-decoration: underline;
+  }
+
+  /* 提交/定版进行中的整页遮罩提示（模型生成需 30–60 秒，必须有明确反馈） */
+  .rv-busy {
+    position: fixed; inset: 0; z-index: 100; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(15,23,42,.45);
+  }
+  .rv-busy.rv-show { display: flex; }
+  .rv-busy-card {
+    background: #fff; border-radius: 14px; padding: 26px 34px; text-align: center;
+    box-shadow: 0 18px 48px rgba(2,6,23,.32); max-width: min(460px, 88vw);
+  }
+  .rv-spinner {
+    width: 34px; height: 34px; margin: 0 auto 14px; border-radius: 50%;
+    border: 3px solid #FFE0D2; border-top-color: #FF4500; animation: rvspin .9s linear infinite;
+  }
+  @keyframes rvspin { to { transform: rotate(360deg); } }
+  .rv-busy-title { font-size: 1.02rem; font-weight: 700; color: #0C4A6E; }
+  .rv-busy-sub { font-size: 0.82rem; color: #64748B; margin-top: 6px; line-height: 1.6; }
+
+  @media print {
+    .rv-topbar, .rv-bar, .rv-box, .rv-edit-btn, .rv-edit-inline, .rv-toast, .rv-panel,
+    .rv-saved, .rv-busy { display: none !important; }
+    body { padding-bottom: 0 !important; }
+  }
+</style>
+
+<div class="rv-topbar">
+  <div class="rv-topbar-left">
+    <span class="rv-ver">评审版 v__VERSION__</span>
+    <span class="rv-mode">评审模式</span>
+  </div>
+  <div class="rv-topbar-right">
+    <button class="rv-link" type="button" id="rvOverallBtn">✎ 整体意见</button>
+    <button class="rv-link" type="button" id="rvChangesBtn">本版改动</button>
+  </div>
+</div>
+
+<div class="rv-panel" id="rvOverallPanel">
+  <textarea id="rvOverallText" placeholder="整体意见（可选）：如 节奏太快想放慢 / 想多留点自由时间 / 预算整体压一压"></textarea>
+</div>
+
+<div class="rv-panel" id="rvChangesPanel">
+  <pre class="rv-changes-pre" id="rvChangesText">__CHANGES__</pre>
+</div>
+
+<div class="rv-bar">
+  <div class="rv-count" id="rvCount">已填写 <b>0</b> 条调整</div>
+  <div class="rv-actions">
+    <button class="rv-btn rv-ghost" type="button" id="rvSaveBtn">保存</button>
+    <button class="rv-btn rv-primary" type="button" id="rvSubmitBtn">提交修订</button>
+    <button class="rv-btn rv-final" type="button" id="rvFinalBtn">最终定版</button>
+  </div>
+</div>
+
+<div class="rv-toast" id="rvToast"></div>
+
+<div class="rv-busy" id="rvBusy">
+  <div class="rv-busy-card">
+    <div class="rv-spinner"></div>
+    <div class="rv-busy-title" id="rvBusyTitle">正在重新生成方案…</div>
+    <div class="rv-busy-sub" id="rvBusySub">模型正在按你的意见修改行程，通常需要 30–60 秒，请不要关闭页面。</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var VERSION = __VERSION__;
+  // 目录名从 URL 推导：/t/<dir>/review（或 /t/<dir>/plan-review-vN.html）
+  var DIR = (function () {
+    var m = location.pathname.match(/^\/t\/([^\/]+)\//);
+    return m ? m[1] : '';
+  })();
+  // 草稿键必须带目录名：localStorage 按 origin 共享，只带版本号会让「评审版本号相同
+  // 的不同行程」共用同一个草稿槽。2026-12-20 实测串味：plan-5aef2669 的 v2 草稿
+  // （budget 五分类「去掉这段」）被 plan-e8f48b58 的 v2 页面原样恢复，用户没写过却
+  // 被计入「已填写 5 条调整」并随提交发出。故键改为 tripReview:draft:<dir>:v<版本>。
+  var LS_KEY = 'tripReview:draft:' + DIR + ':v' + VERSION;
+  var API = '/api/review';
+
+  var UNITS = {};         // target -> 单元元素
+  var BTNS = {};          // target -> 该单元的「调整」按钮
+  var AFTERS = {};        // target -> 输入框插入位置参考元素
+  var BOXES = {};         // target -> 输入框元素
+  var AREAS = {};         // target -> textarea
+  var RESTORING = false;  // 正在从草稿恢复时，禁止回写（否则会冲掉未恢复的条目）
+  var BUSY = false;       // 请求进行中，禁用按钮
+  var SAVED = {};         // target -> 已保存的调整文本（收起编辑框后据此回显）
+  var SAVE_ELS = {};      // target -> 回显元素（「已保存调整：…」）
+
+  function byId(id) { return document.getElementById(id); }
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function ownChild(parent, cls) {
+    for (var i = 0; i < parent.children.length; i++) {
+      if (parent.children[i].classList && parent.children[i].classList.contains(cls)) { return parent.children[i]; }
+    }
+    return null;
+  }
+  function toast(msg, ms) {
+    var t = byId('rvToast');
+    if (!t) { return; }
+    t.textContent = msg;
+    t.classList.add('rv-show');
+    if (t._timer) { clearTimeout(t._timer); }
+    t._timer = setTimeout(function () { t.classList.remove('rv-show'); }, ms || 3000);
+  }
+  function stamp() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function busy(on, title, sub) {
+    var el = byId('rvBusy');
+    if (!el) { return; }
+    if (title && byId('rvBusyTitle')) { byId('rvBusyTitle').textContent = title; }
+    if (sub && byId('rvBusySub')) { byId('rvBusySub').textContent = sub; }
+    el.classList.toggle('rv-show', !!on);
+  }
+  function readDraft() {
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeDraft() {
+    if (RESTORING) { return; }
+    try {
+      var d = { overall: byId('rvOverallText') ? byId('rvOverallText').value : '', items: {}, saved: SAVED };
+      Object.keys(AREAS).forEach(function (t) { d.items[t] = AREAS[t].value; });
+      localStorage.setItem(LS_KEY, JSON.stringify(d));
+    } catch (e) { /* 隐私模式等写入失败时忽略，不影响主流程 */ }
+  }
+
+  // ---------- 打标：给可评审单元挂「调整」按钮 ----------
+  function attach(unit, target, anchor, opts) {
+    if (!unit || !target || !anchor) { return; }
+    if (unit.dataset.rvMounted === '1') { return; }
+    unit.dataset.rvMounted = '1';
+    unit.dataset.rvTarget = target;
+    opts = opts || {};
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = opts.inline ? 'rv-edit-inline' : 'rv-edit-btn';
+    btn.textContent = '✎ 调整';
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      var box = BOXES[target];
+      var ta = AREAS[target];
+      var editing = box && box.style.display !== 'none';
+      if (editing && ta && ta.value.trim()) {
+        saveBox(target);   // 已填写 → 按钮此时是「保存」：保存并收起编辑框
+        return;
+      }
+      openBox(unit, target, btn, opts.after || unit);
+    });
+    anchor.appendChild(btn);
+
+    UNITS[target] = unit;
+    BTNS[target] = btn;
+    AFTERS[target] = opts.after || unit;
+  }
+
+  function openBox(unit, target, btn, after, silent) {
+    var box = BOXES[target];
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'rv-box';
+      box.dataset.for = target;
+
+      var head = document.createElement('div');
+      head.className = 'rv-box-head';
+      var label = unit.dataset.rvLabel || target;
+      head.innerHTML = '调整：<b></b>';
+      head.querySelector('b').textContent = label;
+      var code = document.createElement('span');
+      code.textContent = '  （' + target + '）';
+      head.appendChild(code);
+
+      var ta = document.createElement('textarea');
+      ta.name = target;
+      ta.placeholder = '写调整意见，如：换成素斋 / 太贵，换 500 以内 / 删掉 / 提前 1 小时';
+      ta.value = (readDraft().items || {})[target] || '';
+      ta.addEventListener('input', function () { sync(); });
+      ta.addEventListener('change', function () { sync(); });
+
+      var foot = document.createElement('div');
+      foot.className = 'rv-box-foot';
+      var hint = document.createElement('span');
+      hint.className = 'rv-hint';
+      hint.textContent = '自然语言即可，模型会判断是替换 / 修改 / 删除 / 新增';
+      var close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'rv-close';
+      close.textContent = '收起';
+      close.addEventListener('click', function () { box.style.display = 'none'; });
+      foot.appendChild(hint);
+      foot.appendChild(close);
+
+      box.appendChild(head);
+      box.appendChild(ta);
+      box.appendChild(foot);
+
+      var host = after.parentNode || document.body;
+      host.insertBefore(box, after.nextSibling);
+
+      BOXES[target] = box;
+      AREAS[target] = ta;
+    } else {
+      box.style.display = '';
+    }
+    if (!silent) {
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(function () { AREAS[target].focus(); }, 120);
+    }
+    sync();
+  }
+
+  // 保存该处调整：记忆文本 → 回显到该段落 → 收起编辑框（按钮随之回到「调整」）
+  function saveBox(target) {
+    var ta = AREAS[target];
+    var text = ta ? ta.value.trim() : '';
+    if (text) { SAVED[target] = text; } else { delete SAVED[target]; }
+    var box = BOXES[target];
+    if (box) { box.style.display = 'none'; }
+    renderSaved(target);
+    sync();
+  }
+
+  // 在单元所在段落下方回显「已保存调整：…」（收起编辑框后仍可见）
+  function renderSaved(target) {
+    var text = (SAVED[target] || '').trim();
+    var el = SAVE_ELS[target];
+    if (!text) {
+      if (el) { el.remove(); }
+      delete SAVE_ELS[target];
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'rv-saved';
+      el.setAttribute('data-for', target);
+      var tag = document.createElement('span');
+      tag.className = 'rv-saved-tag';
+      tag.textContent = '已保存调整：';
+      var body = document.createElement('span');
+      body.className = 'rv-saved-text';
+      var clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'rv-saved-clear';
+      clear.textContent = '清除';
+      clear.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        ev.preventDefault();
+        delete SAVED[target];
+        if (AREAS[target]) { AREAS[target].value = ''; }
+        renderSaved(target);
+        sync();
+      });
+      el.appendChild(tag);
+      el.appendChild(body);
+      el.appendChild(clear);
+      var ref = AFTERS[target] || UNITS[target];
+      var host = (ref && ref.parentNode) || document.body;
+      host.insertBefore(el, ref.nextSibling);
+      SAVE_ELS[target] = el;
+    }
+    el.querySelector('.rv-saved-text').textContent = text;
+  }
+
+  function sync() {
+    var n = 0;
+    Object.keys(AREAS).forEach(function (t) {
+      var filled = AREAS[t].value.trim().length > 0;
+      var unit = UNITS[t];
+      if (filled) { n++; }
+      if (unit) { unit.classList.toggle('rv-filled', filled); }
+      if (BTNS[t]) {
+        BTNS[t].classList.toggle('rv-on', filled || !!SAVED[t]);
+        var box = BOXES[t];
+        var editing = box && box.style.display !== 'none';
+        // 编辑框打开且已填写 → 按钮变「保存」；其余时候回到「✎ 调整」
+        BTNS[t].textContent = (editing && filled) ? '保存' : '✎ 调整';
+      }
+    });
+    var counter = byId('rvCount');
+    if (counter) {
+      counter.innerHTML = '已填写 <b>' + n + '</b> 条调整';
+    }
+    writeDraft();
+  }
+
+  // ---------- 打标全页 ----------
+  function markAll() {
+    all('.day-card').forEach(function (card, i) {
+      var header = card.querySelector('.day-header');
+      var theme = card.querySelector('.day-header-info h3');
+      if (theme) { card.setAttribute('data-rv-label', 'D' + i + ' 主题：' + theme.textContent); }
+      attach(card, 'days[' + i + '].theme', header, { after: card });
+
+      var items = all('.tl-item', card);
+      items.forEach(function (item, j) {
+        var content = item.querySelector('.tl-content');
+        var nameEl = item.querySelector('.tl-content h4');
+        var timeEl = item.querySelector('.tl-time');
+        var label = '';
+        if (timeEl && timeEl.textContent) { label += timeEl.textContent.trim() + ' '; }
+        label += nameEl ? nameEl.textContent : ('活动 ' + j);
+        item.setAttribute('data-rv-label', 'D' + i + ' · ' + label);
+        attach(item, 'days[' + i + '].activities[' + j + ']', content || item, { after: item });
+      });
+    });
+
+    all('.hotel-card').forEach(function (card, k) {
+      var nameEl = card.querySelector('.hotel-name');
+      card.setAttribute('data-rv-label', '住宿 ' + (k + 1) + '：' + (nameEl ? nameEl.textContent : ''));
+      attach(card, 'hotels[' + k + ']', card, { after: card });
+    });
+
+    all('#budgetTable tbody .cat-row').forEach(function (row, c) {
+      var firstTd = row.querySelector('td');
+      var nameEl = row.querySelector('.cat-icon');
+      row.setAttribute('data-rv-label', '预算 · ' + (nameEl ? nameEl.textContent : '分类 ' + c));
+      var keys = budgetKeys();
+      if (keys[c]) {
+        attach(row, 'budget.' + keys[c], firstTd, { inline: true, after: document.querySelector('.budget-wrapper') || row });
+      }
+    });
+
+    all('.tip-card').forEach(function (card, t) {
+      card.setAttribute('data-rv-label', '贴士 ' + (t + 1));
+      attach(card, 'tips[' + t + ']', card, { after: card });
+    });
+
+    // 全局项（按 hero 区的固定 id 精确定位，不靠文案猜）
+    [['heroDate', 'dateRange', '全局 · 日期范围'],
+     ['heroTravelers', 'travelers', '全局 · 人员构成']].forEach(function (spec) {
+      var span = byId(spec[0]);
+      var item = (span && span.closest) ? span.closest('.hero-meta-item') : null;
+      if (!item) { return; }
+      item.setAttribute('data-rv-label', spec[2] + '：' + (span.textContent || '').trim());
+      attach(item, spec[1], item, { inline: true, after: item });
+    });
+
+    var wHeader = document.querySelector('#sec-weather .section-header');
+    if (wHeader) {
+      wHeader.style.position = 'relative';
+      attach(wHeader, 'weather', wHeader, {
+        after: document.querySelector('#sec-weather'),
+        label: '天气概览'
+      });
+      wHeader.setAttribute('data-rv-label', '天气概览（summary / 温度 / 降雨 / 穿衣 / 提示）');
+    }
+  }
+
+  function budgetKeys() {
+    var keys = [];
+    try {
+      Object.keys(tripData.budget || {}).forEach(function (k) {
+        if (k !== 'total' && k !== 'perPerson') { keys.push(k); }
+      });
+    } catch (e) { /* tripData 不可用时留空 */ }
+    return keys;
+  }
+
+  // ---------- 收集与提交 ----------
+  function payload() {
+    var edits = [];
+    all('[data-rv-target]').forEach(function (unit) {
+      var t = unit.dataset.rvTarget;
+      if (!t || !AREAS[t]) { return; }
+      var v = AREAS[t].value.trim();
+      if (v) { edits.push({ target: t, instruction: v }); }
+    });
+    var ov = byId('rvOverallText');
+    return {
+      dir: DIR,
+      version: VERSION,
+      submittedAt: stamp(),
+      overall: ov ? ov.value.trim() : '',
+      edits: edits
+    };
+  }
+
+  function post(action, data) {
+    return fetch(API + '/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        var j = {};
+        try { j = JSON.parse(txt || '{}'); } catch (e) { j = {}; }
+        if (!r.ok) { throw new Error(j.detail || ('HTTP ' + r.status)); }
+        return j;
+      });
+    });
+  }
+
+  function setBusy(on) {
+    BUSY = on;
+    ['rvSaveBtn', 'rvSubmitBtn', 'rvFinalBtn'].forEach(function (id) {
+      var b = byId(id);
+      if (b) { b.disabled = on; }
+    });
+  }
+
+  function doSave() {
+    var data = payload();
+    writeDraft();
+    setBusy(true);
+    return post('save', data).then(function () {
+      toast('草稿已保存（服务端，共 ' + data.edits.length + ' 条调整）');
+      return 'saved';
+    }).catch(function (err) {
+      toast('保存失败：' + ((err && err.message) || err), 5000);
+      return 'error';
+    }).then(function (mode) { setBusy(false); return mode; });
+  }
+
+  function doSubmit() {
+    var data = payload();
+    writeDraft();
+    if (!data.edits.length && !data.overall) {
+      toast('还没有填写任何调整——请先点行程上的「✎ 调整」写下意见，或填写「整体意见」', 5200);
+      return Promise.resolve('empty');
+    }
+    setBusy(true);
+    busy(true, '正在重新生成方案…', '模型正在按你的意见修改行程，通常需要 30–60 秒，请不要关闭页面。');
+    return post('submit', data).then(function (res) {
+      var next = res && res.version ? res.version : null;
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'rv-submitted', dir: DIR, version: next }, '*');
+      }
+      busy(true, '正在重新生成方案…', '已提交本轮反馈，正在刷新新版本…');
+      setTimeout(function () {
+        if (next) { location.href = '/t/' + DIR + '/review?t=' + Date.now(); }
+        else { location.reload(); }
+      }, 800);
+      return 'submitted';
+    }).catch(function (err) {
+      busy(false);
+      var msg = (err && err.message) || String(err);
+      toast('提交失败：' + msg, 9000);
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'rv-error', dir: DIR, message: msg }, '*');
+      }
+      setBusy(false);
+      return 'error';
+    });
+  }
+
+  function doFinal() {
+    var data = payload();
+    writeDraft();
+    setBusy(true);
+    busy(true, '正在生成中英正式页…', '正在按定稿数据生成中文页与英文页，通常需要 30–60 秒。');
+    return post('finalize', data).then(function (res) {
+      var planUrl = (res && res.plan_url) || '';
+      var enPlanUrl = (res && res.en_plan_url) || null;
+      if (window.parent && window.parent !== window) {
+        // 2026-12-26 修：透传定版响应里的最新行程数据（detail/summary）——修订改过
+        // 时间/预算后，前端结果卡不能再复用评审卡上的首次规划旧快照
+        window.parent.postMessage(
+          { type: 'rv-finalized', dir: DIR, planUrl: planUrl, enPlanUrl: enPlanUrl,
+            detail: (res && res.detail) || null, summary: (res && res.summary) || '' }, '*');
+      }
+      busy(true, '已定版 ✓', '中英正式页已生成，正在回到对话…');
+      setTimeout(function () { busy(false); }, 1500);
+      setBusy(false);
+      return 'finalized';
+    }).catch(function (err) {
+      busy(false);
+      var msg = (err && err.message) || String(err);
+      toast('定版失败：' + msg, 9000);
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'rv-error', dir: DIR, message: msg }, '*');
+      }
+      setBusy(false);
+      return 'error';
+    });
+  }
+
+  // ---------- 交互绑定 ----------
+  function togglePanel(btnId, panelId) {
+    var b = byId(btnId), p = byId(panelId);
+    if (!b || !p) { return; }
+    b.addEventListener('click', function () {
+      p.classList.toggle('rv-open');
+    });
+  }
+
+  function boot() {
+    markAll();
+    var d = readDraft();
+    if (byId('rvOverallText')) {
+      byId('rvOverallText').value = d.overall || '';
+      byId('rvOverallText').addEventListener('input', writeDraft);
+    }
+    // 恢复草稿：为已填写的 target 重建输入框（保持收起，避免打开就乱滚）
+    RESTORING = true;
+    Object.keys(d.items || {}).forEach(function (t) {
+      var v = (d.items[t] || '').trim();
+      if (!v || !UNITS[t]) { return; }
+      openBox(UNITS[t], t, BTNS[t], AFTERS[t] || UNITS[t], true);
+      if (BOXES[t]) { BOXES[t].style.display = 'none'; }
+    });
+    RESTORING = false;
+
+    // 已保存调整的回显（刷新后仍在该段落看到「已保存调整：…」）
+    Object.keys(d.saved || {}).forEach(function (t) {
+      var v = (d.saved[t] || '').trim();
+      if (!v || !UNITS[t]) { return; }
+      SAVED[t] = v;
+    });
+    Object.keys(SAVED).forEach(function (t) { renderSaved(t); });
+
+    togglePanel('rvOverallBtn', 'rvOverallPanel');
+    togglePanel('rvChangesBtn', 'rvChangesPanel');
+
+    if (byId('rvSaveBtn')) {
+      byId('rvSaveBtn').addEventListener('click', function () { if (!BUSY) { doSave(); } });
+    }
+    if (byId('rvSubmitBtn')) {
+      byId('rvSubmitBtn').addEventListener('click', function () { if (!BUSY) { doSubmit(); } });
+    }
+    if (byId('rvFinalBtn')) {
+      byId('rvFinalBtn').addEventListener('click', function () { if (!BUSY) { doFinal(); } });
+    }
+    sync();
+    // 通知父窗口：评审页已就绪（若嵌入 iframe，父窗口据此收起 loading）
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'rv-ready', dir: DIR, version: VERSION }, '*');
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>

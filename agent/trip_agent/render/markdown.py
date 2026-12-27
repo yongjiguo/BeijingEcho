@@ -40,6 +40,7 @@ _LABELS = {
         "daily": "每日行程",
         "stay": "住宿",
         "hotel_line": "- %s｜位置：%s｜¥%s/晚｜亮点：%s｜评分：%s",
+        "hotel_booked": "- %s｜位置：%s｜已自订，费用不计入预算｜亮点：%s｜评分：%s",
         "budget": "预算",
         "table_head": ["| 分类 | 明细 | 小计 |", "| --- | --- | --- |"],
         "items_join": "；",
@@ -66,6 +67,7 @@ _LABELS = {
         "daily": "Daily Itinerary",
         "stay": "Accommodation",
         "hotel_line": "- %s | Area: %s | ¥%s/night | Highlights: %s | Rating: %s",
+        "hotel_booked": "- %s | Area: %s | Pre-booked by guest — not included in budget | Highlights: %s | Rating: %s",
         "budget": "Budget",
         "table_head": ["| Category | Details | Subtotal |", "| --- | --- | --- |"],
         "items_join": "; ",
@@ -172,9 +174,14 @@ def render_markdown(trip_data: dict, lang: str = "zh") -> str:
 
     lines += ["## %s" % L["stay"], ""]
     for h in trip_data.get("hotels", []):
-        lines.append(L["hotel_line"]
-                     % (h.get("name", ""), h.get("area", ""), h.get("pricePerNight", ""),
-                        h.get("highlights", ""), h.get("rating", "")))
+        if h.get("booked"):  # 客人已自订：不显示「¥0/晚」，改述不计入预算
+            lines.append(L["hotel_booked"]
+                         % (h.get("name", ""), h.get("area", ""),
+                            h.get("highlights", ""), h.get("rating", "")))
+        else:
+            lines.append(L["hotel_line"]
+                         % (h.get("name", ""), h.get("area", ""), h.get("pricePerNight", ""),
+                            h.get("highlights", ""), h.get("rating", "")))
     lines.append("")
 
     budget = trip_data.get("budget") or {}

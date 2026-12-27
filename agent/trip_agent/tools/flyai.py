@@ -12,15 +12,65 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
+from pathlib import Path
 
 CLI_TIMEOUT = 20
+
+# npm 全局 bin 常见位置：服务进程的 PATH 往往不含它们（如 ~/.npm-global/bin），
+# 直接 subprocess.run(["flyai", ...]) 会抛 OSError → 维度静默降级为空。
+_CLI_DIRS = ("~/.npm-global/bin", "/usr/local/bin", "/opt/homebrew/bin")
+
+
+def _resolve_cli(cmd: str) -> str:
+    """把外部 CLI 名解析为可执行文件路径；解析不到原样返回（行为同旧版）。
+
+    顺序：本来就是路径 → 环境变量 <CMD>_CLI → PATH 命中 → npm 全局 bin 常见目录。
+    flyai 与 mcporter（xhs）共用本函数，一处修好两者的 PATH 问题。
+    """
+    if not cmd:
+        return cmd
+    if os.sep in cmd or Path(cmd).is_file():
+        return cmd
+    override = os.environ.get(cmd.upper().replace("-", "_") + "_CLI", "").strip()
+    if override:
+        return override
+    found = shutil.which(cmd)
+    if found:
+        return found
+    for folder in _CLI_DIRS:
+        candidate = Path(folder).expanduser() / cmd
+        if candidate.is_file():
+            return str(candidate)
+    return cmd
+
+
+def _cli_env() -> dict:
+    """子进程环境：把 CLI 目录与 node 常见目录补进 PATH。
+
+    只解析出绝对路径还不够——flyai/mcporter 是 node 脚本（shebang `#!/usr/bin/env node`），
+    若子进程 PATH 里没有 node，脚本照样起不来（exit 127）。故同时补齐 PATH。
+    """
+    env = dict(os.environ)
+    parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    for folder in _CLI_DIRS:
+        full = str(Path(folder).expanduser())
+        if full not in parts:
+            parts.append(full)
+    env["PATH"] = os.pathsep.join(parts)
+    return env
 
 
 def _run_cli(cmd_args: list[str], timeout: int = CLI_TIMEOUT) -> str | None:
     """执行 CLI 返回 stdout；非零退出 / 超时 / 启动失败 / 输出非 JSON → None。"""
+    args = list(cmd_args)
+    if args:
+        args[0] = _resolve_cli(args[0])
     try:
-        proc = subprocess.run(cmd_args, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                              env=_cli_env())
     except (subprocess.TimeoutExpired, OSError):
         return None
     if proc.returncode != 0 or not proc.stdout:
@@ -32,14 +82,18 @@ def _run_cli(cmd_args: list[str], timeout: int = CLI_TIMEOUT) -> str | None:
     return proc.stdout
 
 
-_KNOWN_LIST_KEYS = ("data", "results", "items", "flights", "hotels", "pois")
+# 已知 list 值键名：flyai 实际返回 {"data": {"itemList": [...]}}
+_KNOWN_LIST_KEYS = ("data", "results", "items", "flights", "hotels", "pois", "itemList")
+# 嵌套一层再找 list 的容器键（flyai/fliggy 的 {"data": {...}} 包裹）
+_NESTED_KEYS = ("data", "result", "response")
 
 
 def _extract_list(data: object) -> list | None:
-    """顶层 list 原样；顶层 dict 按已知键名顺序取 list 值字段（unwrap 一层）。
+    """顶层 list 原样；顶层 dict 先按已知键名取 list 值，再向 data 类容器下钻一层。
 
-    已知键均无 list 值（含多个未知键 list 字段，如 {"errors": [...]}）→ None
-    （保守降级，防止把错误列表当数据）。
+    覆盖 flyai 真实形状 {"data": {"itemList": [...]}}（此前只认扁平 {"data": [...]}，
+    导致拿到数据也判为 None）。已知键均无 list 且容器内也找不到 → None（保守降级，
+    防止把 {"errors": [...]} 这类错误列表当数据）。
     """
     if isinstance(data, list):
         return data
@@ -48,6 +102,12 @@ def _extract_list(data: object) -> list | None:
             value = data.get(key)
             if isinstance(value, list):
                 return value
+        for key in _NESTED_KEYS:
+            inner = data.get(key)
+            if isinstance(inner, dict):
+                found = _extract_list(inner)
+                if found is not None:
+                    return found
     return None
 
 

@@ -46,3 +46,40 @@ def test_summary_mentions_missing():
     s = RequirementState(origin="成都")
     text = s.summary()
     assert "成都" in text and ("目的地" in text or "destination" in text)
+
+
+# ---- 酒店要素（可选）：问一次但绝不阻塞规划 ----
+
+def test_hotel_is_optional_not_in_missing_core():
+    """未填酒店不影响核心要素齐备：missing_core 不含 hotel，is_ready 仍为真。"""
+    s = RequirementState(destination="北京", start_date="2026-12-26", days=2, adults=2)
+    assert s.hotel is None
+    assert s.missing_core() == []
+    assert s.is_ready()
+    assert "酒店" not in s.summary()  # 未填则摘要不提酒店，避免暗示必填
+
+
+def test_apply_patch_accepts_hotel():
+    """patch 接受 hotel 键（非空字符串）；空串/非字符串静默忽略，与 origin 同口径。"""
+    s = RequirementState()
+    s.apply_patch({"hotel": "北京王府井希尔顿", "junk": "x"})
+    assert s.hotel == "北京王府井希尔顿"
+    s.apply_patch({"hotel": ""})            # 空串忽略，不清空已填
+    assert s.hotel == "北京王府井希尔顿"
+    s.apply_patch({"hotel": 123})           # 非字符串忽略
+    assert s.hotel == "北京王府井希尔顿"
+    s.apply_patch({"hotel": "上海外滩华尔道夫"})  # 用户更正以最新为准
+    assert s.hotel == "上海外滩华尔道夫"
+
+
+def test_summary_shows_hotel_when_filled():
+    s = RequirementState(origin="成都", hotel="北京王府井希尔顿")
+    assert "北京王府井希尔顿" in s.summary()
+
+
+def test_to_request_passes_hotel():
+    s = RequirementState(destination="北京", start_date="2026-12-26", days=2, adults=2,
+                         hotel="北京王府井希尔顿")
+    assert s.to_request().hotel == "北京王府井希尔顿"
+    s2 = RequirementState(destination="北京", start_date="2026-12-26", days=2, adults=2)
+    assert s2.to_request().hotel is None

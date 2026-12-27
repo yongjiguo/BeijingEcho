@@ -32,11 +32,125 @@ def test_plan_accepts_none_origin():
     data = build_itinerary(req, DIGEST, llm)
     assert validate_trip(data) == []
 
+def test_base_user_prompt_includes_history_corrections():
+    """最近对话（行程级修正）必须注入 N4 编排提示词——修正（换景点）不落在要素
+    字段里、只活在对话中，不注入就会"摘要改了、正式行程照旧"（2026-12-24 用户
+    实测：改长陵后评审页仍排长城）。旧摘要随历史一并传入作编排蓝本。"""
+    from trip_agent.plan import _base_user_prompt
+    prompt = _base_user_prompt(REQ, DIGEST, insights=None, history=[
+        {"role": "user", "content": "12月26号从成都去北京玩两天，两个人，预算8000"},
+        {"role": "summary", "content": "【行程安排】旧摘要……第 2 天：八达岭长城。"},
+        {"role": "user", "content": "将长城改为长陵"},
+        {"role": "assistant", "content": "好的，已将第二天的八达岭长城改为长陵。"},
+    ])
+    assert "【最近对话】" in prompt
+    assert "将长城改为长陵" in prompt
+    assert "旧摘要" in prompt                     # 摘要作蓝本一并注入
+    assert "以修正为准" in prompt                 # 冲突裁决指令在提示词里
+
+def test_base_user_prompt_omits_history_block_when_none():
+    """不传 history（缺省）→ 无【最近对话】块，prompt 与旧版形状一致（既有调用方零改动）。"""
+    from trip_agent.plan import _base_user_prompt
+    prompt = _base_user_prompt(REQ, DIGEST)
+    assert "【最近对话】" not in prompt
+
+def test_orchestration_system_guardrails_budget_and_constraints():
+    """2026-12-25 全流程核查波：N4 系统提示词必须带两条硬约束——
+    ①未填预算按"舒适档"估算（房间≤2人、交通足量、项名带估算依据），
+    ②用户约束忠实性（严禁编造用户未提过的约束再宣称遵守，如虚构忌口）。"""
+    assert "舒适档" in ORCHESTRATION_SYSTEM
+    assert "每间房不超过 2 人" in ORCHESTRATION_SYSTEM
+    assert "象征性小额" in ORCHESTRATION_SYSTEM
+    assert "【用户约束忠实性】" in ORCHESTRATION_SYSTEM
+    assert "严禁编造" in ORCHESTRATION_SYSTEM
+    assert "无论是否使用" in ORCHESTRATION_SYSTEM      # 2026-12-25 复验加强：句式绕过也禁
+    assert "清淡易消化" in ORCHESTRATION_SYSTEM         # 允许通用化安排的出口
+    assert "已按用户要求" in ORCHESTRATION_SYSTEM
+
 def test_retry_on_invalid_json(monkeypatch):  # Review Focus #1
     good = FIXTURE.read_text(encoding="utf-8")
     llm = LLM_with(FakeLLM(["```json\n{\"broken\": 1", good]))
     data = build_itinerary(REQ, DIGEST, llm)
     assert validate_trip(data) == []
+
+def test_repair_display_strings_coerces_dict_shapes():
+    """run9 崩溃形态的机械兜底：dateRange/travelers 为 dict → 转成展示字符串。"""
+    from trip_agent.plan import _repair_display_strings
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    raw["dateRange"] = {"startDate": "2026-12-20", "endDate": "2026-12-23"}
+    raw["travelers"] = {"total": 2}
+    _repair_display_strings(raw)
+    assert raw["dateRange"] == "2026-12-20 至 2026-12-23"
+    assert raw["travelers"] == "1 成人"          # 无 description → 按顶层人数拼
+    assert validate_trip(raw) == []
+
+
+def test_repair_display_strings_keeps_strings_untouched():
+    """已是字符串 → 原样保留（无数值/文案改动）。"""
+    from trip_agent.plan import _repair_display_strings
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    before = (raw["dateRange"], raw["travelers"])
+    _repair_display_strings(raw)
+    assert (raw["dateRange"], raw["travelers"]) == before
+
+
+# ---- 酒店要素（可选）：客人已自订时住宿以它为准、且不计入预算 ----
+
+BOOKED_REQ = TripRequest("成都", "北京", "2026-12-19", 7, 2, 0, 0, None, [], "北京王府井希尔顿")
+
+
+def test_apply_booked_hotel_forces_single_hotel_and_zeroes_accommodation():
+    """客人已自订 → hotels 固化为这一家（booked 标记），住宿费不计入预算。"""
+    from trip_agent.plan import _apply_booked_hotel
+    from trip_agent.assets.generate import normalize
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    _apply_booked_hotel(raw, BOOKED_REQ)
+    assert len(raw["hotels"]) == 1
+    assert raw["hotels"][0]["name"] == "北京王府井希尔顿"
+    assert raw["hotels"][0]["booked"] is True
+    assert raw["budget"]["accommodation"] == {"items": [], "subtotal": 0}
+    normalize(raw, [])                                # 紧随其后的机械重算
+    assert raw["budget"]["total"] == 19404 - 6600
+    assert validate_trip(raw) == []
+
+
+def test_apply_booked_hotel_noop_without_hotel():
+    """未提供酒店（None）→ hotels 与住宿预算原样不动。"""
+    from trip_agent.plan import _apply_booked_hotel
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    before_hotels = json.dumps(raw["hotels"], ensure_ascii=False)
+    before_accom = json.dumps(raw["budget"]["accommodation"], ensure_ascii=False)
+    _apply_booked_hotel(raw, REQ)                     # REQ.hotel is None
+    assert json.dumps(raw["hotels"], ensure_ascii=False) == before_hotels
+    assert json.dumps(raw["budget"]["accommodation"], ensure_ascii=False) == before_accom
+
+
+def test_build_itinerary_applies_booked_hotel_and_resums_budget():
+    """端到端：LLM 输出多酒店/含住宿费 → 机械覆盖为自订那一家，total 重算为其余分类之和。"""
+    good = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    llm = LLM_with(FakeLLM([json.dumps(good, ensure_ascii=False)]))
+    data = build_itinerary(BOOKED_REQ, DIGEST, llm)
+    assert len(data["hotels"]) == 1 and data["hotels"][0]["name"] == "北京王府井希尔顿"
+    assert data["budget"]["accommodation"]["subtotal"] == 0
+    assert data["budget"]["total"] == 19404 - 6600     # 住宿 6600 剔除后由 normalize 重算
+    assert validate_trip(data) == []
+
+
+def test_base_user_prompt_injects_booked_hotel_block():
+    """prompt 注入「客人已自订住宿」块：明确规定住宿以它为准且不计入预算。"""
+    from trip_agent.plan import _base_user_prompt
+    prompt = _base_user_prompt(BOOKED_REQ, DIGEST)
+    assert "北京王府井希尔顿" in prompt
+    assert "已自订" in prompt
+    assert "不计入预算" in prompt
+
+
+def test_base_user_prompt_without_hotel_has_no_block():
+    """未提供酒店 → 无自订住宿块（旧行为零改动）。"""
+    from trip_agent.plan import _base_user_prompt
+    prompt = _base_user_prompt(REQ, DIGEST)
+    assert "已自订" not in prompt
+
 
 def test_validation_issues_feed_retry(monkeypatch):
     bad = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -326,6 +440,34 @@ def test_translate_gives_up_raises_translate_error():
         translate_tripdata(zh, llm)
     assert exc_info.value.issues                   # 异常携带 issues
 
+
+def test_translate_repairs_amount_drift_without_retry():
+    # 机械修正先行（2026-12-25 修 plan-bbd38a35 定版英文失败实录）：LLM 翻译的
+    # 金额漂移（门票 items 抄错一个 cost + total/perPerson 手填未同步）应在
+    # validate 前被确定性函数原地修掉——单次 LLM 调用即成功，零重试。
+    from trip_agent.plan import translate_tripdata
+    zh = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    bad = _en_fixture()
+    tickets = bad["budget"]["tickets"]["items"]
+    tickets[0]["cost"] = tickets[0]["cost"] + 160       # 门票漂移（≠ activities）
+    bad["budget"]["tickets"]["subtotal"] = (
+        sum(it["cost"] for it in tickets))              # subtotal 跟着错
+    bad["budget"]["total"] = zh["budget"]["total"] + 80  # total 手填未同步
+    bad["budget"]["perPerson"] = bad["budget"]["total"] // 4
+    seen: list[str] = []
+    fake = FakeLLM([json.dumps(bad, ensure_ascii=False)])
+    llm = LLM(api_key="test")
+    llm._chat = lambda system, user, mt: (seen.append(user), fake.next())[1]
+    en = translate_tripdata(zh, llm)
+    assert validate_trip(en) == []
+    assert len(seen) == 1                          # 机械修正救回，零重试
+    # tickets 失配 → 以 activities 为准重建（一活动一条，分组形态可与 zh 不同，
+    # 但合计必须回到与 zh 一致）；total/perPerson 由 normalize 求和重算回原值
+    assert sum(it["cost"] for it in en["budget"]["tickets"]["items"]) == \
+           sum(it["cost"] for it in zh["budget"]["tickets"]["items"])
+    assert en["budget"]["total"] == zh["budget"]["total"]
+    assert en["budget"]["perPerson"] == zh["budget"]["perPerson"]
+
 # ---- M2b-1：偏好规则注入 prompt（insights 可选参数，None 时行为与旧版完全一致） ----
 
 _INSIGHTS = [
@@ -470,3 +612,58 @@ def test_output_schema_budget_keys_match_canonicalizer():
     for cat in BUDGET_CATS:
         assert cat in section, f"schema 段缺预算分类键：{cat}"
     assert "total" in section and "perPerson" in section
+
+
+# ---- 门票↔景点金额确定性对齐（2026-12-21 编排失败复现的修复） ----
+
+
+def _non_meal_costs(raw: dict) -> list[float]:
+    return [a["cost"] for d in raw["days"] for a in d["activities"]
+            if not a.get("meal") and isinstance(a.get("cost"), (int, float)) and a["cost"]]
+
+
+def test_tickets_mismatch_rebuilt_without_retry():
+    """门票与景点金额失配 → 机械重建门票分项，不消耗重试（FakeLLM 只备 1 条响应）。
+
+    实测失败形态：validate 报 TICKETS_ACTIVITY_MISMATCH「adjust to 607」，模型三次
+    重试同错、烧 32,652 tokens 后编排失败。修复后以活动侧为准重建 tickets.items。
+    """
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    costs = _non_meal_costs(raw)
+    assert costs, "夹具需要非餐且有费用的活动"
+    raw["budget"]["tickets"] = {"items": [{"name": "门票打包价", "cost": 9999}],
+                                "subtotal": 9999}
+    llm = LLM_with(FakeLLM([json.dumps(raw, ensure_ascii=False)]))
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert len(data["budget"]["tickets"]["items"]) == len(costs)
+    assert [it["cost"] for it in data["budget"]["tickets"]["items"]] == costs
+    assert data["budget"]["tickets"]["subtotal"] == sum(costs)   # normalize 重算
+    assert validate_trip(data) == []
+
+
+def test_align_tickets_noop_when_amounts_match():
+    """两侧本来就一致 → 不重建，保留模型给的细分项名（如「门票+缆车+摆渡车」）。"""
+    from trip_agent.plan import _align_tickets_with_activities
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    names_before = [it["name"] for it in raw["budget"]["tickets"]["items"]]
+    assert _align_tickets_with_activities(raw) is False
+    assert [it["name"] for it in raw["budget"]["tickets"]["items"]] == names_before
+
+
+def test_align_tickets_skips_non_numeric_costs():
+    """非数值 cost 不计入两侧：重建出的分项只含数值活动（非数值项留给校验器报错）。"""
+    from trip_agent.plan import _align_tickets_with_activities
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    costs, first = [], True
+    for d in raw["days"]:
+        for a in d["activities"]:
+            if a.get("meal"):
+                continue
+            if first:
+                a["cost"] = "免费"      # 非数值：重建时既不计数、也不产生分项
+                first = False
+            elif isinstance(a.get("cost"), (int, float)) and a["cost"]:
+                costs.append(a["cost"])
+    raw["budget"]["tickets"] = {"items": [], "subtotal": 0}   # 与数值侧失配 → 触发重建
+    assert _align_tickets_with_activities(raw) is True
+    assert [it["cost"] for it in raw["budget"]["tickets"]["items"]] == costs

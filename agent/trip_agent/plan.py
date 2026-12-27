@@ -23,6 +23,8 @@ subtotal/total/perPerson 重算与 dayLabel 归一是确定性计算，warnings 
 人数机械修正（_reconcile_party：用 req 的 adults/children/elders 覆盖 LLM
 自由生成的顶层人数，travelers 规范化为中文人数串——须先于 normalize，
 使人均分母用修正后的总人数）→
+自订住宿机械保证（_apply_booked_hotel：req.hotel 非空时 hotels 固化为这一家、
+budget.accommodation 清零，同样先于 normalize）→
 hotels 字符串展示字段机械兜底（F1：
 highlights/area/rating 缺失/None 补 ""，页面 JS 对空串安全，同样不消耗
 重试；name 不兜底，缺了由形状门拦截）→ validate_trip 只把关机械修不了的
@@ -49,6 +51,8 @@ STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 结构类 issue_type（validate 侧同名�
 BUDGET_CATS = ("transport", "accommodation", "food", "tickets", "other")
 # hotels 字符串展示字段：页面 JS 对其调 .split() 等方法，undefined 会崩渲染（run10/11）
 _HOTEL_STRING_FIELDS = ("highlights", "area", "rating")
+# 金额浮点容差（与 validate._EPS 同口径）：判断门票与景点两侧是否真的失配
+_MONEY_EPS = 0.01
 
 ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根据研究精选卡与用户行程请求，产出完整可校验的 tripData JSON。必须遵守：
 
@@ -64,6 +68,12 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 - 婴幼儿同行：每日最多 2 个景点；保留午睡，13:00-15:00 不排活动或只安排车程
 - 老人同行：每日步行 <1.5 万步；避免海拔 >3000m 的地点；安排午休
 
+【用户约束忠实性】（2026-12-25 核查波新增）
+- tips 与正文只能声称执行了用户真实提出过的要求或约束（依据：【用户行程请求】的 preferences/字段，以及【最近对话】若有）
+- 严禁编造用户未提出的约束或偏好——**无论是否使用"已按用户要求…"句式**（典型违规：虚构"餐饮避开牛肉和海鲜"这类食材忌口断言、虚构预算上限、虚构时间偏好）
+- 菜单可基于同行人群做"清淡易消化、软烂适口"等通用化安排，但不得写成具体食材忌口断言，除非用户原话明确提出
+- 通用行业建议（如"建议提前预约""注意防寒"）不受此限，但不得归因为用户的要求
+
 【tripData JSON 结构】
 顶层字段：title、dateRange、travelers、adults、generationDate、weather、days、hotels、budget、tips
 - travelers：人类可读人数串（如"2 成人 1 儿童"），须与用户请求人数一致
@@ -75,8 +85,16 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 
 【预算规则】（合计一律由分项重算，禁止手填）
 - 各分类 subtotal = items 求和；budget.total = 各分类 subtotal 求和；budget.perPerson = total ÷ 总人数（adults+children+elders）
-- tickets 一景点一条，与对应非餐 activity 的 cost 一致
+- tickets 只收景点门票（景区/场馆门票、缆车索道等入区费用），一景点一条，金额与对应 activity 的 cost 一致；
+  交通与住宿的费用绝不计入 tickets：往返大交通（机票/火车）、机场车站接驳、市内交通、包车一律计入 transport，
+  酒店房费一律计入 accommodation（2026-12-26 修：旧措辞「与对应非餐 activity 的 cost 一致」曾被误解为把所有
+  非餐活动的 cost 塞进 tickets，导致机票在 transport 与 tickets 重复计入、总预算虚高一倍）
 - 可靠度标注：官方实查价格不加标注；参考价加 ~；估算价加 ≈（标在 note 或 price 相关文本）
+- 用户未填预算（请求中 budget 为 null）时按"舒适档"基准估算，禁止按穷游档压价（2026-12-25 核查波新增）：
+  - 住宿按合理房型计：每间房不超过 2 人，总人数超过 2 人时按多间或家庭房计算，items 项名写明房型与间数（如"XX酒店标准间×2间×3晚 ≈¥350/晚"）
+  - 市内交通与机场/车站接驳按人数与天数给足量（网约车/地铁组合估算），不得只给一笔象征性小额
+  - 餐饮按人数×餐数估算，每餐人均与 meal.perPerson 口径一致
+  - items 项名带估算依据（单价×数量/晚数/天数），保证总价与"舒适档"档次匹配
 
 【格式约定】
 - weather.icon 只能取：sunny / cloudy / overcast / rainy / stormy / snowy / partlyCloudy
@@ -156,14 +174,49 @@ def _render_insights(insights: list[dict] | None) -> str:
     return "\n".join(lines)
 
 
+def _booked_hotel_block(req: TripRequest) -> str:
+    """客人已自订住宿时注入的编排约束块；hotel 为空时整段省略（不留空标题）。"""
+    if not req.hotel:
+        return ""
+    return (
+        "\n\n【客人已自订住宿】\n"
+        f"- 客人已自行预订「{req.hotel}」，住宿以它为准，不要再推荐其它酒店；\n"
+        "- hotels 只保留这一家（name 填该酒店名）；\n"
+        "- 每日行程围绕该酒店位置就近串联景点与用餐；\n"
+        "- 该酒店已自订，费用不计入预算：budget.accommodation 置空（items 为空、subtotal 0）。"
+    )
+
+
+def _render_history(history: list[dict] | None) -> str:
+    """最近对话段落：非空渲染「【最近对话】」块（行程级修正的事实来源），空整段省略。
+
+    行程级修正（如"把长城改为长陵"）往往不落在要素字段里、只活在对话中——不注入
+    N4 就会"摘要改了、正式行程照旧"（2026-12-24 用户实测）。旧摘要（role="summary"）
+    一并传入作编排蓝本，但被用户后续修正推翻的内容以修正为准（段首指令已写明）。
+    """
+    if not history:
+        return ""
+    lines = ["【最近对话】其中用户做出的行程修正/调整**必须**落实到行程编排；"
+             "其中【文字摘要】可作为行程蓝本，但被用户后续修正推翻的内容以修正为准。"]
+    for m in history:
+        speaker = "用户" if m.get("role") == "user" else "助手"
+        content = (m.get("content") or "").strip()
+        if content:
+            lines.append(f"{speaker}：{content}")
+    return "\n".join(lines)
+
+
 def _base_user_prompt(req: TripRequest, digest: DigestCard,
-                      insights: list[dict] | None = None) -> str:
+                      insights: list[dict] | None = None,
+                      history: list[dict] | None = None) -> str:
     rules = _render_insights(insights)
     rules_block = f"\n\n{rules}" if rules else ""
+    history_block = _render_history(history)
+    history_block = f"\n\n{history_block}" if history_block else ""
     return (
         f"{render_digest_text(digest)}\n\n"
         f"【用户行程请求】{json.dumps(asdict(req), ensure_ascii=False)}"
-        f"{rules_block}\n\n"
+        f"{history_block}{rules_block}{_booked_hotel_block(req)}\n\n"
         "请综合以上研究精选卡与用户请求编排行程：只输出一个 JSON 对象，即完整 tripData。"
         "精选卡各节已标注可靠度（实查/实查(缓存)/参考/估算）。"
         "预算中价格标注规则按此执行：实查不加标记、参考价后加~、估算加≈。"
@@ -261,6 +314,32 @@ def _fill_hotel_string_defaults(data: dict) -> None:
                     hotel[key] = ""
 
 
+def _apply_booked_hotel(data: dict, req: TripRequest) -> None:
+    """客人已自订住宿的机械保证（住宿以它为准 + 不计入预算）。
+
+    LLM 可能无视 prompt 里的「客人已自订」约束照样推荐多家酒店、并把住宿费计入
+    预算；与 _reconcile_party 同层——在 normalize/validate 前原地确定性覆盖，
+    不消耗 LLM 重试（属确定性修正，非模型自修）：
+    - hotels 覆盖为单条自订记录（booked=True，供页面区分「推荐」与「已自订」）
+    - budget.accommodation 清空为零（items 空数组仍满足 budget 五分类结构门），
+      再交由随后的 normalize 重算 total/perPerson，使总额不含住宿费。
+    req.hotel 为空（未自订）时不做任何改动——旧行为逐字不变。
+    """
+    if not req.hotel:
+        return
+    data["hotels"] = [{
+        "name": req.hotel,
+        "area": "",
+        "pricePerNight": 0,
+        "highlights": "",
+        "rating": "",
+        "booked": True,
+    }]
+    budget = data.get("budget")
+    if isinstance(budget, dict):
+        budget["accommodation"] = {"items": [], "subtotal": 0}
+
+
 def _canonicalize_budget(data: dict) -> None:
     """把 budget 机械归一：溢出分类并入 other（金额无损），杂音键直接剥离。
 
@@ -319,6 +398,106 @@ def _format_travelers(adults: int, children: int, elders: int) -> str:
     return " ".join(parts) if parts else "0 人"
 
 
+def _count(data: dict, key: str) -> int:
+    """顶层人数键的安全取整（非 int/缺省/bool 一律按 0）。"""
+    value = data.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _repair_display_strings(data: dict) -> None:
+    """dateRange / travelers 强制为展示字符串（run9 页面崩溃形态的机械兜底）。
+
+    run9（M3.1-Flash）：顶层 dateRange 被写成 dict（{startDate, endDate}）→ 页面 JS
+    对字符串约定调 .split() 读到对象 → TypeError → renderTips 中断 → 贴士 0 条且
+    plan.html < 50KB。这两者是纯展示字符串，validate 不校验其类型，一旦漂移就直通
+    页面；故与 _fill_hotel_string_defaults 同层，在 validate 前确定性修复
+    （不消耗 LLM 重试、不改变业务语义）：
+
+    - dateRange：dict 带 start/end（或 startDate/endDate）→ "start 至 end"；其余形态 str()
+    - travelers：dict 带 description/desc → 用它；否则按顶层人数重拼
+      （与 _format_travelers 同口径）；其余形态 str()
+    """
+    date_range = data.get("dateRange")
+    if date_range is not None and not isinstance(date_range, str):
+        if isinstance(date_range, dict):
+            start = date_range.get("startDate") or date_range.get("start")
+            end = date_range.get("endDate") or date_range.get("end")
+            date_range = (f"{start} 至 {end}" if start and end
+                          else " 至 ".join(str(v) for v in date_range.values()))
+        else:
+            date_range = str(date_range)
+        data["dateRange"] = date_range
+
+    travelers = data.get("travelers")
+    if travelers is not None and not isinstance(travelers, str):
+        if isinstance(travelers, dict):
+            desc = travelers.get("description") or travelers.get("desc")
+            travelers = str(desc) if desc else _format_travelers(
+                _count(data, "adults"), _count(data, "children"), _count(data, "elders"))
+        else:
+            travelers = str(travelers)
+        data["travelers"] = travelers
+
+
+def _align_tickets_with_activities(data: dict) -> bool:
+    """门票分类与行程景点金额失配时，按「非餐活动一景点一条」重建 tickets 分项。
+
+    校验口径（validate._check_tickets）：budget.tickets.items 合计必须等于 activities
+    里「景点类活动」的 cost 合计——门票与景点是硬绑定的。模型偶发把两侧算成不同数
+    （2026-12-21 实测：活动侧 607、门票侧不等，三次重试同错、烧 32,652 tokens 后
+    编排失败）。这条约束纯属确定性计算，不必消耗 LLM 重试：以活动侧为准重建分项
+    （name 取活动名、cost 取活动费用），再由 normalize 重算 subtotal/total/perPerson。
+
+    只在真的失配时重建——一致时保留模型给的分项名（往往更细，如「门票+缆车+摆渡车」）。
+    cost 非数值的活动不计入两侧（它们由 validate 另报 STRUCTURE 交给模型改数字）。
+    交通/住宿类活动（2026-12-26 修）：其 cost 属 transport/accommodation 分类，重建时
+    必须排除——旧口径无过滤，机票/接驳/包车被机械塞进 tickets 造成重复记账
+    （19:23 会话实测：总预算虚高一倍）。特征词口径与 validate._check_tickets 一致。
+    特征词只匹配活动名（2026-12-27 修：此前连 transport 一起匹配，景点写「地铁/网约车
+    怎么去」就被整条误伤——故宫/景山门票漏计（10:33 会话实测）；纯交通活动的名字
+    本身含「飞往/返回/接驳」等词，只匹配名字足够拦截防重复计）。
+    返回是否做过重建。
+    """
+    _NON_TICKET_KW = ("飞机", "航班", "飞往", "返回", "机场", "火车站", "高铁", "动车",
+                      "接驳", "包车", "网约车", "出租车", "地铁", "直通车", "入住", "酒店")
+
+    def _is_non_ticket(a: dict) -> bool:
+        hay = f"{a.get('name', '')}"
+        return any(k in hay for k in _NON_TICKET_KW)
+
+    budget = data.get("budget")
+    if not isinstance(budget, dict):
+        return False
+    tickets = budget.get("tickets")
+    if not isinstance(tickets, dict):
+        return False
+    act_sum = 0.0
+    items = []
+    for day in data.get("days") or []:
+        if not isinstance(day, dict):
+            continue
+        for a in day.get("activities") or []:
+            if not isinstance(a, dict) or a.get("meal"):
+                continue
+            if _is_non_ticket(a):
+                continue
+            c = a.get("cost", 0)
+            if isinstance(c, (int, float)) and not isinstance(c, bool) and c:
+                act_sum += c
+                items.append({"name": str(a.get("name") or "景点门票"), "cost": c})
+    t_sum = 0.0
+    for item in tickets.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        c = item.get("cost", 0)
+        if isinstance(c, (int, float)) and not isinstance(c, bool):
+            t_sum += c
+    if abs(t_sum - act_sum) <= _MONEY_EPS:
+        return False
+    tickets["items"] = items
+    return True
+
+
 def _reconcile_party(data: dict, req: TripRequest) -> None:
     """人数机械修正（权威覆盖，M2b Task 6）：消灭「用户说 2 人、产物写 1 人」。
 
@@ -337,13 +516,16 @@ def _reconcile_party(data: dict, req: TripRequest) -> None:
 
 def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     max_retries: int = 2, *,
-                    insights: list[dict] | None = None) -> dict:
+                    insights: list[dict] | None = None,
+                    history: list[dict] | None = None) -> dict:
     """LLM 编排行程 → normalize 机械修正 → validate_trip 校验 → issues 回灌重试；耗尽抛 ItineraryError。
 
     insights（可选）：KB.rules_for 合并的偏好规则（全局在前），非空时注入 user prompt；
     缺省 None 时 prompt 与旧版完全一致（既有调用方零改动）。
+    history（可选，2026-12-24 修）：最近对话——行程级修正（换景点等）只活在对话里，
+    注入后 N4 才能编排出与摘要/修正一致的行程；缺省 None 时 prompt 不含对话块。
     """
-    base_prompt = _base_user_prompt(req, digest, insights)
+    base_prompt = _base_user_prompt(req, digest, insights, history)
     max_attempts = 1 + max_retries
     issues: list[Issue] = []
     retry_note = ""
@@ -372,15 +554,26 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                 # 消耗 LLM 重试；budget 非 dict 时 canonicalize/normalize 均
                 # 跳过，留给 validate 报 STRUCTURE 走重试。
                 _canonicalize_budget(data)
+                # 客人已自订住宿：hotels 固化为那一家、住宿费清零（须先于
+                # normalize 以重算 total/perPerson），确定性保证不消耗重试。
+                _apply_booked_hotel(data, req)
                 # 人数机械修正（权威覆盖 LLM 生成的 adults/travelers）：须先于
                 # normalize，使人均分母用修正后的总人数（adults+children+elders），
                 # 同样属确定性修正不消耗重试。
                 _reconcile_party(data, req)
+                # 门票↔景点金额确定性对齐（V1 失败复现）：validate._check_tickets 要求
+                # budget.tickets.items 合计 = 非餐活动 cost 合计，模型偶发两侧不一致
+                # （实测活动侧 607、门票侧不等，三次重试同错耗尽）；以活动侧为准重建，
+                # 同属确定性修正不消耗重试，且须先于 normalize 以便重算 subtotal/total。
+                _align_tickets_with_activities(data)
                 if isinstance(data.get("budget"), (dict, type(None))):
                     normalize(data, [])
                 # F1 机械兜底：hotels 字符串展示字段缺失补 ""（run10/11 崩溃源），
                 # 同为确定性修正不消耗重试；name 不补，缺了已在结构门拦截重试。
                 _fill_hotel_string_defaults(data)
+                # 展示字段类型兜底：dateRange/travelers 必须是字符串（run9 页面
+                # .split() 崩溃源），同为确定性修正不消耗重试。
+                _repair_display_strings(data)
                 # 期望人数经参数传入 validate（不写进 tripData 污染对外形状）；
                 # reconcile 已对齐顶层人数，此处为兜底防线。
                 issues = validate_trip(
@@ -392,14 +585,14 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
 
 
 def translate_tripdata(data: dict, llm: LLM) -> dict:
-    """中文 tripData → LLM 翻译英文版 → validate_trip → issues 回灌重试 1 次。
+    """中文 tripData → LLM 翻译英文版 → 机械修正 → validate_trip → issues 回灌重试 1 次。
 
-    与 build_itinerary 同款循环骨架（attempt 上限 2 = 首次 + 1 次重试）：
-    complete_json → 顶层 dict 检查 → validate_trip（结构校验通用；
-    DAY_REF_IN_TEXT 对英文正文同样有效）→ 通过则 normalize 机械兜底
-    （budget subtotal/total/perPerson 确定性重算，warnings 忽略）后返回；
-    issues 非空拼 fix_hint 进下一轮。LLMParseError 首轮计入重试（提示重发
-    JSON），末轮原样上抛；LLMError 直接上抛——两者由管线层捕获降级
+    与 build_itinerary 同款循环骨架（attempt 上限 2 = 首次 + 1 次重试）+ 同款
+    「机械修正先行」：complete_json → 顶层 dict 检查 → 确定性兜底（tickets↔
+    activities 金额对齐、budget 求和/人均重算、展示字段补齐——2026-12-25 起，
+    此前缺这层导致 LLM 金额漂移只能靠重试、越修越错）→ validate_trip → 通过
+    则返回；issues 非空拼 fix_hint 进下一轮。LLMParseError 首轮计入重试（提示
+    重发 JSON），末轮原样上抛；LLMError 直接上抛——两者由管线层捕获降级
     （英文版失败不阻塞中文主产物）。重试耗尽抛 TranslateError（携带 issues）。
     """
     base_prompt = json.dumps(data, ensure_ascii=False)
@@ -421,13 +614,21 @@ def translate_tripdata(data: dict, llm: LLM) -> dict:
                 "顶层必须是一个 JSON 对象（完整英文 tripData），不要输出数组或其它类型",
             )]
         else:
+            # 机械修正先行（2026-12-25 修"翻译金额漂移越修越错"）：与
+            # build_itinerary 同款确定性兜底——tickets↔activities 金额对齐、
+            # budget 求和/人均重算、展示字段兜底，均在 validate 前原地修复、
+            # 不消耗重试。此前翻译路径缺这层，LLM 金额漂移（实测门票差额 160
+            # 两轮反向改错 + total/perPerson 未同步求和）只能靠 fix_hint 回灌
+            # 重试，而数值精确对齐恰是 LLM 弱项 → 重试耗尽 TranslateError、
+            # 定版英文页静默缺失（plan-bbd38a35 实录）。
+            _canonicalize_budget(en_data)
+            _align_tickets_with_activities(en_data)
+            if isinstance(en_data.get("budget"), (dict, type(None))):
+                normalize(en_data, [])
+            _fill_hotel_string_defaults(en_data)
+            _repair_display_strings(en_data)
             issues = validate_trip(en_data)
             if not issues:
-                # normalize 机械兜底（与 build_itinerary 同款）：budget
-                # subtotal/total/perPerson 重算与 dayLabel 归一是确定性计算，
-                # 翻译环节数值漂移在此无损修复（warnings 忽略）。
-                if isinstance(en_data.get("budget"), (dict, type(None))):
-                    normalize(en_data, [])
                 return en_data
         retry_note = _retry_suffix(issues)
     raise TranslateError(issues)

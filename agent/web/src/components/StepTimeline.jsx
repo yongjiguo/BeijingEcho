@@ -1,5 +1,7 @@
 // 步骤时间线：5 步（node 中文归组 + pulse 动画）。锚定旧页 index.html
 // ensureTimeline/addProgress/finishTimeline（732-797）与 NODE_NAMES（553-556）。
+import Icon from "./Icon";
+
 const NODE_NAMES = {
   plan: "总体调度",
   n1: "需求理解",
@@ -30,7 +32,7 @@ export default function StepTimeline({ steps, current, finished }) {
               key={i}
               className={"tl-step" + (active ? " active" : "") + (done ? " done" : "")}
             >
-              <span className="tl-dot" />
+              <span className="tl-dot">{done && <Icon name="tick" size={8} />}</span>
               <div className="tl-body">
                 <div className="tl-name">{NODE_NAMES[s.node] || s.node}</div>
                 <div className="tl-msg">{s.message}</div>

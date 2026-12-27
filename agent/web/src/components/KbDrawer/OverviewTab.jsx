@@ -45,7 +45,7 @@ export default function OverviewTab({
       return;
     }
     setResultClass("kb-import-result ok");
-    setResultText("✅ 导入成功：" + (data.output || ""));
+    setResultText("导入成功：" + (data.output || ""));
     loadOverview();
   };
 

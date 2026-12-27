@@ -24,13 +24,15 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
-from .kb import KB, LAYER_FACT
+from .kb import KB, LAYER_CURATED, LAYER_FACT
 from .models import TripRequest
 from .tools import Tools
 
 EVENT_NODE = "n3"
 FACT_TTL_DAYS = 30
-POI_CATEGORY = "景点"
+# flyai CLI 的 --category 只接受固定枚举（自然风光/人文古迹/历史古迹/博物馆/园林花园…），
+# 旧值「景点」非法 → CLI exit=1 → 维度静默降级为空。取覆盖面最广的「人文古迹」。
+POI_CATEGORY = "人文古迹"
 XHS_LIMIT = 5
 MAX_WORKERS = 4
 # 本地游（origin 为空或同城）：无跨城交通，机票维度跳过并标注此值
@@ -70,15 +72,36 @@ def _dump(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _curated_poi_baseline(kb: KB, dest: str) -> dict[str, dict]:
+    """精选层 POI 基线：curated 档案（人工核验，无 TTL）→ 以其**中文名**为 key。
+
+    口径（I-1 裁决修订版）：curated 作为**基线事实**并入 poi_facts，但不短路实时
+    检索——实时结果仍会按同名覆盖，兼顾「真实票价/预约规则进模型」与「数据新鲜度」。
+    """
+    out: dict[str, dict] = {}
+    for row in kb.list_facts(dest=dest, category="poi", layer=LAYER_CURATED):
+        payload = dict(row.get("payload") or {})
+        name = payload.get("name")
+        if isinstance(name, dict):
+            label = name.get("zh") or name.get("en")
+        else:
+            label = name if isinstance(name, str) else None
+        out[label or row.get("key")] = payload
+    return out
+
+
 def _collect_pois(req: TripRequest, kb: KB, tools: Tools) -> tuple[dict[str, dict], list[dict], str]:
-    """POI 事实：KB 前置，miss/过期才调 search_poi 并回写。返回 (facts, 原始列表, 可靠度)。"""
+    """POI 事实：curated 基线 + fact 缓存前置，miss/过期才调 search_poi 并回写。
+
+    返回 (facts, 原始列表, 可靠度)。合并优先级：curated（基线）＜ fact 缓存 ＜ 实时检索。
+    """
     dest = req.destination
+    facts: dict[str, dict] = _curated_poi_baseline(kb, dest)
     keys = kb.list_keys(dest, "poi", layer=LAYER_FACT)
-    facts: dict[str, dict] = {}
     if keys:
         cached = kb.get_facts(dest, "poi", keys)
-        facts = {k: dict(f.payload) for k, f in cached.items()}
-        if not kb.expired_keys:  # keys 全部命中未过期 → 不调工具
+        facts.update({k: dict(f.payload) for k, f in cached.items()})
+        if not kb.expired_keys:  # fact 缓存全部命中未过期 → 不调工具
             return facts, [], "实查(缓存)"
 
     fn = _resolve(tools, "search_poi", "flyai")
@@ -89,7 +112,8 @@ def _collect_pois(req: TripRequest, kb: KB, tools: Tools) -> tuple[dict[str, dic
         except Exception:
             raw = None
     if not raw:
-        return facts, [], "参考"  # 工具失败：保留已命中的缓存，降级为参考
+        # 工具失败：curated 基线/命中缓存仍可用时标"实查(缓存)"，全空才降级"参考"
+        return facts, [], ("实查(缓存)" if facts else "参考")
 
     today = date.today().isoformat()
     for poi in raw:

@@ -26,6 +26,70 @@ def test_session_id_whitelist_rejects_malicious(tmp_path):
     assert client.post("/api/chat", json={"session_id": "a"*33, "message": "hi"}).status_code == 400
     assert client.post("/api/chat", json={"session_id": "会话/../", "message": "hi"}).status_code == 400
 
+
+# ---- 口令登录防护（2026-12-25 部署上线：非 IP 白名单的"只能自己用"方案） ----
+
+def test_auth_disabled_without_passphrase(monkeypatch, tmp_path):
+    """未设 TRIP_AGENT_PASSPHRASE → 防护完全关闭，所有端点照常（本地开发零影响）。"""
+    import trip_agent.api as api_mod
+    monkeypatch.delenv("TRIP_AGENT_PASSPHRASE", raising=False)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    assert client.get("/").status_code == 200          # 主页照常
+    assert client.get("/api/sessions").status_code == 200
+    r = client.post("/api/login", json={"passphrase": "x"})
+    assert r.status_code == 400                        # 未启用时登录端点明确拒绝
+
+
+def test_auth_enabled_blocks_anonymous(monkeypatch, tmp_path):
+    """设口令后：未登录页面 302 /login、API 401；/login 与 /api/login 放行。"""
+    monkeypatch.setenv("TRIP_AGENT_PASSPHRASE", "secret-pass-42")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    # follow_redirects=False：只看拦截本身（302 → /login；默认会被自动跟随成 200）
+    assert client.get("/", follow_redirects=False).status_code == 302
+    assert client.get("/", follow_redirects=False).headers["location"] == "/login"
+    assert client.get("/api/sessions").status_code == 401
+    assert client.post("/api/chat", json={"message": "hi"}).status_code == 401
+    assert client.get("/login").status_code == 200     # 登录页放行
+    assert "行程管家" in client.get("/login").text
+    r = client.get("/api/login")                       # GET 不在路由 → 405 也可（未放行拦截）
+    assert r.status_code in (401, 405)
+
+
+def test_auth_login_flow(monkeypatch, tmp_path):
+    """正确口令 → cookie → 已登录访问一切正常；错误口令 401；坏 cookie 拒绝。"""
+    monkeypatch.setenv("TRIP_AGENT_PASSPHRASE", "secret-pass-42")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    # 错误口令
+    assert client.post("/api/login", json={"passphrase": "wrong"}).status_code == 401
+    # 正确口令 → set-cookie
+    r = client.post("/api/login", json={"passphrase": "secret-pass-42"})
+    assert r.status_code == 200
+    import re as _re
+    m = _re.search(r"trip_agent_auth=([^;]+)", r.headers["set-cookie"])
+    assert m, "登录响应未带 trip_agent_auth cookie"
+    # 手动注入 cookie jar：cookie 带 secure 标志，httpx 在 http://testserver 上
+    # 不自动回传（生产走 Cloudflare HTTPS 无此问题），测试手动放置等价凭证
+    client.cookies.set("trip_agent_auth", m.group(1))
+    # 已登录：页面与 API 全通
+    assert client.get("/").status_code == 200
+    assert client.get("/api/sessions").status_code == 200
+    # 伪造/篡改 cookie → 拒绝
+    client.cookies.set("trip_agent_auth", "9999999999.deadbeef")
+    assert client.get("/api/sessions").status_code == 401
+    assert client.get("/", follow_redirects=False).status_code == 302
+    # 过期 cookie → 拒绝
+    import time as _t
+    import trip_agent.api as api_mod
+    exp = str(int(_t.time() - 10))
+    client.cookies.set("trip_agent_auth", f"{exp}.{api_mod._sign(exp)}")
+    assert client.get("/api/sessions").status_code == 401
+
 def test_chat_full_flow_ready(monkeypatch, tmp_path):
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
@@ -145,6 +209,29 @@ def test_plan_result_detail_omits_missing_fields(monkeypatch, tmp_path):
     assert result["detail"]["total"] == 6000
     for absent in ("date_range", "days", "travelers", "per_person", "weather_summary"):
         assert absent not in result["detail"]
+
+def test_result_detail_daily_steps_includes_activities():
+    """detail.daily_steps：每天 label（缺 date 省日期段）+ 每个步骤行（时间+名称+时长，
+    餐点用 meal.name）；无 theme/坏结构的天静默跳过；无 days 键整体省略
+    （2026-12-25 用户要求：复制的摘要要含每天行程的每个步骤）。"""
+    from trip_agent.api import _result_detail
+    detail = _result_detail({"days": [
+        {"date": "12/31", "theme": "抵达休整", "activities": [
+            {"time": "10:30", "name": "抵达酒店", "duration": "1小时"},
+            {"time": "18:00", "name": "晚餐", "meal": {"name": "京味家常菜晚餐"}},
+        ]},
+        {"theme": "无日期天", "activities": []},
+        {"date": "01/02"},                      # 无 theme → 静默跳过
+    ]})
+    assert detail["days"] == 3
+    assert detail["daily_steps"] == [
+        {"label": "第1天 12/31：抵达休整",
+         "steps": ["10:30 抵达酒店（1小时）", "18:00 京味家常菜晚餐"]},
+        {"label": "第2天：无日期天", "steps": []},
+    ]
+
+    no_days = _result_detail({"title": "只有标题"})
+    assert "daily_steps" not in no_days and "days" not in no_days
 
 def test_chat_candidates_via_hard_gate(monkeypatch, tmp_path):
     """destination 缺失且 candidates_needed：服务层硬门触发 N2 → candidates 事件，不自动规划。"""
@@ -316,7 +403,7 @@ def _confirm_tighten_env(monkeypatch):
     return calls
 
 def test_confirm_tighten_explicit_start_still_triggers(monkeypatch, tmp_path):
-    """"行程改成5天再开始"含高置信完整词"开始"→ 确认触发规划（合理确认不误伤）。"""
+    """"行程改成5天再开始"含高置信组合词"再开始"→ 确认触发规划（合理确认不误伤）。"""
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
     calls = _confirm_tighten_env(monkeypatch)
@@ -324,6 +411,19 @@ def test_confirm_tighten_explicit_start_still_triggers(monkeypatch, tmp_path):
     r = client.post("/api/chat", json={"session_id": sid, "message": "行程改成5天再开始"})
     kinds = [ev for ev, _ in _parse_sse(r.text)]
     assert "progress" in kinds and "result" in kinds and len(calls) == 1
+
+def test_confirm_date_phrase_start_not_confirmed(monkeypatch, tmp_path):
+    """2026-12-25 实测回归："元旦开始"是回答日期的口语（含裸"开始"），
+    词表收紧后不再误判确认 → 不直通开工，走确认等待分支（摘要按钮路径保留）。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    calls = _confirm_tighten_env(monkeypatch)
+    client = TestClient(app)
+    r = client.post("/api/chat", json={"session_id": sid, "message": "元旦开始"})
+    events = _parse_sse(r.text)
+    kinds = [ev for ev, _ in events]
+    assert "progress" not in kinds and "result" not in kinds and calls == []
+    assert any(ev == "message" and "不会自动开始" in d["text"] for ev, d in events)
 
 def test_confirm_tighten_itinerary_change_not_confirmed(monkeypatch, tmp_path):
     """"行程改成5天"不含任何确认词（旧版误命中"行"）→ 不起规划，走确认等待文案。"""
@@ -389,7 +489,7 @@ def test_index_no_cache_header(tmp_path):
 def test_index_falls_back_to_legacy_when_dist_absent(monkeypatch, tmp_path):
     """dist 不存在 → / 回退旧测试页（agent/api/static/index.html），200 且为旧页标记。"""
     import trip_agent.api as api_mod
-    monkeypatch.delenv("TRIP_AGENT_UI", raising=False)  # 默认未开开关 → 旧页
+    monkeypatch.delenv("TRIP_AGENT_UI", raising=False)  # dist 不存在 → 无论如何回退旧页
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", tmp_path / "no-such-dist")
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
@@ -405,7 +505,7 @@ def test_index_serves_react_dist_when_present(monkeypatch, tmp_path):
     (dist / "index.html").write_text(
         '<!DOCTYPE html><html><body><div id="root"></div></body></html>',
         encoding="utf-8")
-    monkeypatch.setenv("TRIP_AGENT_UI", "react")  # 显式开开关才用新页
+    monkeypatch.setenv("TRIP_AGENT_UI", "react")  # 显式 react → 新页（未设置时默认也是新页）
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     client = TestClient(app)
@@ -414,11 +514,27 @@ def test_index_serves_react_dist_when_present(monkeypatch, tmp_path):
     assert 'id="root"' in r.text
 
 
-def test_index_keeps_legacy_when_dist_present_but_flag_off(monkeypatch, tmp_path):
-    """迁移期保护：dist 已构建但未设 TRIP_AGENT_UI=react → 仍返回旧页
-    （防"构建产物一出现就把不完整的新页亮给正在使用的用户"）。"""
+def test_index_defaults_to_react_when_dist_present(monkeypatch, tmp_path):
+    """2026-12-24 默认值翻转：dist 已构建且未设 TRIP_AGENT_UI → 直接返回新页。
+    （旧"默认旧页"曾致重启服务漏带开关而整页回退旧壳，用户裁决翻转。）"""
     import trip_agent.api as api_mod
     monkeypatch.delenv("TRIP_AGENT_UI", raising=False)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text(
+        '<!DOCTYPE html><html><body><div id="root"></div></body></html>',
+        encoding="utf-8")
+    monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'id="root"' in r.text and 'id="shell"' not in r.text
+
+def test_index_serves_legacy_with_explicit_flag(monkeypatch, tmp_path):
+    """可回退开关保留：显式 TRIP_AGENT_UI=legacy → 即便 dist 存在也返回旧测试页。"""
+    import trip_agent.api as api_mod
+    monkeypatch.setenv("TRIP_AGENT_UI", "legacy")
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "index.html").write_text(
@@ -777,10 +893,17 @@ def test_index_insight_panel_has_dest_input():
 # ---- M2b Task 2：SSE 断开取消（克隆客户端断开 → 后台规划线程真正停下） ----
 
 def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
-    """TestClient 请求 /api/plan 并在流中途断开 → 生成器 finally 调 token.cancel()：
-    token.cancelled=True 且规划 LLM 调用数（1）严格少于完整跑完的次数（2 = N4 编排 +
-    英文翻译）。观测手段：token 暴露于 app.state.active_tokens[sid]。"""
-    import threading, time
+    """httpx 直连真 uvicorn 消费 /api/plan SSE：读到首帧「开始规划」且 worker 已进入
+    首个 LLM 调用后主动断开 → uvicorn 上报 http.disconnect → starlette 关闭生成器 →
+    finally 调 token.cancel()：token.cancelled=True 且规划 LLM 调用数（1）严格少于
+    完整跑完的次数（2 = N4 编排 + 英文翻译）。观测手段：token 暴露于
+    app.state.active_tokens[sid]。
+
+    为何不用 TestClient：starlette 0.52 的 TestClient 传输层等 ASGI 应用整个跑完才
+    返回响应（无真流式），生成器 finally（含 active_tokens.pop）必然先于测试体执行，
+    「流中途断开」根本无法表达，token 观测必 KeyError。"""
+    import socket, threading, time
+    import httpx, uvicorn
     from types import SimpleNamespace
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
 
@@ -795,7 +918,7 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
         def _chat(s, u, m):
             calls["n"] += 1
             entered.set()
-            gate.wait(timeout=5)          # 停在首个（N4）LLM 调用内
+            gate.wait(timeout=15)         # 停在首个（N4）LLM 调用内（须长于队列超时 6s）
             return fixture.read_text(encoding="utf-8")
 
         llm._chat = _chat
@@ -806,28 +929,144 @@ def test_api_disconnect_cancels_worker(monkeypatch, tmp_path):
     stub_tools = SimpleNamespace(weather=SimpleNamespace(
         get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
     monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
+    # 断连后流任务虽被 starlette 取消，但同步生成器卡在 worker 线程的 next()（此处是
+    # q.get(HEARTBEAT_INTERVAL)）里无法立即关闭——必须等它前进一格（心跳超时触发）
+    # 停在 yield ping 挂起点，再由 GC 关闭注入 GeneratorExit 才轮到 finally →
+    # token.cancel()。把心跳间隔 patch 到 2s：既留足 worker 冷启动进入首次 LLM
+    # 调用的时间，又让「断开 → 取消令牌置位」在十秒内可观测（原值 15s）。
+    # PIPELINE_QUEUE_TIMEOUT（总超时上限，默认 600s）不参与 q.get 等待，无需 patch。
+    monkeypatch.setattr(api_mod, "HEARTBEAT_INTERVAL", 2.0)
 
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
-    client = TestClient(app)
-    with client.stream("POST", "/api/plan", json={"session_id": sid}) as resp:
-        for line in resp.iter_lines():
-            if "开始规划" in line:
-                break
-        assert entered.wait(timeout=5)        # worker 确已进入首个 LLM 调用
-        # 断开前先持有 token 引用：Task 3 起流结束的 finally 会 pop
-        # active_tokens[sid]（回收观测点防无界增长），故不可在 close 后再取。
-        token = app.state.active_tokens[sid]
-    # 退出流上下文 = 客户端断开 → 生成器 finally → token.cancel()
-    gate.set()                                 # 放行首个 LLM 调用
-    deadline = time.time() + 3
-    while not token.cancelled and time.time() < deadline:
-        time.sleep(0.02)
-    time.sleep(0.3)                            # 给 worker 走到取消检查点后静默退出
-    assert token.cancelled is True
-    assert calls["n"] == 1                     # 仅首个 N4 调用；英文翻译未执行
-    assert calls["n"] < 2                      # 严格少于完整跑完的次数
+
+    # 随机空闲端口起真 uvicorn（线程内运行；非主线程自动跳过信号 handler 安装）
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
+                                           log_config=None, access_log=False))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 5
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    assert server.started, "uvicorn 5 秒内未启动"
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(10.0)) as client:
+            with client.stream("POST", f"http://127.0.0.1:{port}/api/plan",
+                               json={"session_id": sid}) as resp:
+                line_iter = resp.iter_lines()
+                for line in line_iter:
+                    if "开始规划" in line:
+                        break              # 立即关流 = 真断开
+                # 真流式下连接仍活跃，token 观测点必在（伪流式时此处必 KeyError）
+                token = app.state.active_tokens[sid]
+                if not entered.wait(timeout=20):  # worker 确已进入首个 LLM 调用（负载高时冷启动可超10s）
+                    import sys, traceback
+                    print("\n######## WORKER STUCK DUMP ########", flush=True)
+                    for tid, fr in sys._current_frames().items():
+                        name = next((th.name for th in threading.enumerate()
+                                     if th.ident == tid), str(tid))
+                        print(f"=== STACK {name} ===", flush=True)
+                        traceback.print_stack(fr)
+                    print("######## END DUMP ########", flush=True)
+                    for line in line_iter:  # 续读剩余帧：worker 若崩了会在此透出 error
+                        if line:
+                            print(f"[dbg-line] {line[:300]}", flush=True)
+                    assert False, "worker 未进入首个 LLM 调用"
+        # 连接已断 → http.disconnect → 流任务取消；消费者下一次 send() 对死连接抛
+        # ClientDisconnect，生成器被遗弃在 yield 挂起点，由 asyncio 的 asyncgen
+        # finalizer 关闭 → finally → token.cancel()。若断开时生成器恰卡在
+        # q.get（超时 6s）内，则等超时前进一格后再关闭——轮询里的 gc.collect()
+        # 是这条慢路径的兜底推进。上限 25s 覆盖两条路径。
+        deadline = time.time() + 25
+        import gc
+        while not token.cancelled and time.time() < deadline:
+            gc.collect()
+            time.sleep(0.2)
+        assert token.cancelled is True
+        gate.set()                             # 放行首个 LLM 调用
+        time.sleep(0.3)                        # 给 worker 走到取消检查点后静默退出
+        assert calls["n"] == 1                 # 仅首个 N4 调用；英文翻译未执行
+        assert calls["n"] < 2                  # 严格少于完整跑完的次数
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_plan_registers_plan_dir_even_when_stream_abandoned(monkeypatch, tmp_path):
+    """孤儿评审页修复（2026-12-25）：客户端在规划中途断开、result 事件从未被消费时，
+    worker 完成后仍须落库 plan_dir——磁盘上已生成的评审页不再"孤儿化"，刷新后可恢复。
+
+    生产事故还原：第一次规划已落盘评审页（worker 跑完），但页面刷新掐断 SSE，
+    result 永不送达 → plan_dir 永不落库 → 刷新后看不到评审卡 → 反复点击撞互斥锁。
+
+    手段：复用断连用例的真 uvicorn + httpx 真流式脚手架。fake 管线不接 cancel
+    参数（模拟"断开时管线已越过最后一个取消检查点、仍正常跑完"，与生产时序一致），
+    并用 Event 栅栏保证 result 消费前连接必已断开。"""
+    import socket, threading, time
+    import httpx, uvicorn
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    import trip_agent.pipeline as pipe_mod
+    import trip_agent.api as api_mod
+
+    release = threading.Event()   # 放行 worker 收尾（此时连接必已断开）
+
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        assert release.wait(timeout=20)
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: "{}"
+        return llm
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    stub_tools = SimpleNamespace(weather=SimpleNamespace(
+        get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
+    monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
+                                           log_config=None, access_log=False))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 5
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    assert server.started, "uvicorn 5 秒内未启动"
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(10.0)) as client:
+            with client.stream("POST", f"http://127.0.0.1:{port}/api/plan",
+                               json={"session_id": sid}) as resp:
+                for line in resp.iter_lines():
+                    if "开始规划" in line:
+                        break              # 读到首帧立即关流 = 真断开（result 必未消费）
+        # worker 被 release 栅栏卡住尚未完成 → 必未落库
+        assert app.state.store.get_plan_dir(sid) is None
+        release.set()                          # 放行：run_pipeline 正常返回（无视断开）
+        deadline = time.time() + 10
+        while app.state.store.get_plan_dir(sid) is None and time.time() < deadline:
+            time.sleep(0.1)
+        # 断开 + result 未消费，plan_dir 仍已登记 → 刷新可恢复评审卡
+        assert app.state.store.get_plan_dir(sid) == f"plan-{sid[:8]}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
 
 
 # ---- M2b Task 3：同会话规划互斥（真并发 → 仅一个进管线，其余立即被拒） ----
@@ -914,6 +1153,105 @@ def test_plan_lock_released_after_finish(monkeypatch, tmp_path):
     k2 = [ev for ev, _ in _parse_sse(r2.text)]
     assert "progress" in k2 and "result" in k2         # 锁已释放 → 再次进管线
     assert calls["n"] == 2
+
+
+def test_session_detail_planning_flag(monkeypatch, tmp_path):
+    """刷新恢复的 planning 标志（2026-12-25 修"刷新后误显示开始规划按钮"）：
+
+    worker 在跑（栅栏卡住）→ GET /api/sessions/{id} planning=true；worker 收尾
+    （finally 放锁）→ planning=false。前端据此显示「规划进行中」占位并轮询，
+    而不是还原出点击必然撞 BUSY 锁的开工按钮。沿用真并发手法（TestClient 非
+    with 上下文 + 阻塞栅栏）。"""
+    import threading
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+
+    entered = threading.Event()   # worker 已进管线（锁已持有）
+    release = threading.Event()   # 放行 worker 收尾
+
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        entered.set()
+        assert release.wait(timeout=5)
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)   # 非 with：跨线程真并发
+
+    first = {}
+
+    def run_first():
+        first["resp"] = client.post("/api/plan", json={"session_id": sid})
+
+    t = threading.Thread(target=run_first)
+    t.start()
+    try:
+        assert entered.wait(timeout=5)          # worker 在跑：锁被持有
+        detail = client.get(f"/api/sessions/{sid}").json()
+        assert detail["planning"] is True       # 前端应显示「规划进行中」占位
+    finally:
+        release.set()
+    t.join(timeout=5)
+    assert not t.is_alive()
+    detail = client.get(f"/api/sessions/{sid}").json()
+    assert detail["planning"] is False          # worker 收尾放锁 → 轮询可停
+    assert detail["plan_dir"] == f"plan-{sid[:8]}"   # 产物已登记，重放能拿到
+
+
+def test_plan_stream_heartbeat_frames(monkeypatch, tmp_path):
+    """SSE 心跳帧（2026-12-25 修"断开不释放锁"）：
+
+    worker 沉默期间（栅栏卡住）流必须持续出帧——": ping" 注释帧（无 "event: " 行，
+    前端 handleBlock 对其返回 null 天然丢弃，不影响事件序列）。断开的感知从此
+    不再依赖 worker 事件：下次心跳 send 即暴露死连接。HEARTBEAT_INTERVAL patch
+    到 0.2s 让断言秒级完成。"""
+    import threading
+    import time
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    import trip_agent.api as api_mod
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_run(req, kb, tools, llm, workdir, events):
+        events("n3", "开始采集")
+        entered.set()
+        assert release.wait(timeout=5)          # 沉默 1s：覆盖多个心跳间隔
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    monkeypatch.setattr(api_mod, "HEARTBEAT_INTERVAL", 0.2)
+
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    sid = _preset_ready_session(app)
+    client = TestClient(app)
+
+    first = {}
+
+    def run_first():
+        first["lines"] = client.post(
+            "/api/plan", json={"session_id": sid}).text.splitlines()
+
+    t = threading.Thread(target=run_first)
+    t.start()
+    try:
+        assert entered.wait(timeout=5)
+        time.sleep(0.7)                          # 沉默 >3 个心跳间隔（0.2s）→ 必出 ping
+        release.set()                            # 放行 worker 收尾 → result
+    finally:
+        release.set()
+    t.join(timeout=5)
+    assert not t.is_alive()
+    pings = [ln for ln in first["lines"] if ln.strip() == ": ping"]
+    assert pings, "流中未出现任何 ': ping' 心跳注释帧"
+    # 心跳不破坏事件序列：解析后仍是 progress.../result，无幽灵事件
+    kinds = [ev for ev, _ in _parse_sse("\n".join(first["lines"]))]
+    assert "progress" in kinds and "result" in kinds and "error" not in kinds
 
 
 # ---- 修复轮：锁粒度对齐共享资源 + 抢锁后构造异常兜底释放 ----
@@ -1012,3 +1350,355 @@ def test_plan_lock_released_when_construction_fails(monkeypatch, tmp_path):
     kinds = [ev for ev, _ in _parse_sse(r2.text)]
     assert "progress" in kinds and "result" in kinds and "error" not in kinds
     assert calls["n"] == 2   # 第二次确实重新执行了构造（锁已释放 → 重新进管线）
+
+
+def test_review_submit_rejects_infeasible_ticket_removal(monkeypatch, tmp_path):
+    """评审提交入口的指令可行性预检（P0，2026-12-19 线上复现的失败单同款反馈）。
+
+    五类预算全填「去掉这段」（含门票）且没给任何景点调整 → 门票预算与景点硬绑定，
+    指令自相矛盾：直接 422 + 人话提示，且**不调用模型**（省一次 ~16K token 的注定
+    无解调用）。前端评审页既有 toast 会把 detail 展示成「提交失败：<提示>」。
+    """
+    runs = tmp_path / "runs"
+    workdir = runs / "plan-x"
+    workdir.mkdir(parents=True)
+    fixture = json.loads((Path(__file__).parent / "fixtures" /
+                          "beijing_trip.json").read_text(encoding="utf-8"))
+    (workdir / "tripData.json").write_text(
+        json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+
+    import trip_agent.chat as chat_mod
+
+    def boom():
+        raise AssertionError("预检就该拦下，不应调用模型")
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(boom))
+
+    body = {"dir": "plan-x", "version": 1, "overall": "",
+            "edits": [{"target": "budget.%s" % c, "instruction": "去掉这段"}
+                      for c in ("transport", "accommodation", "food", "tickets", "other")]}
+    r = client.post("/api/review/submit", json=body)
+    assert r.status_code == 422
+    assert "硬绑定" in r.json()["detail"]
+    # 未改写产物：tripData.json 原样（预检发生在写文件之前）
+    assert json.loads((workdir / "tripData.json").read_text(encoding="utf-8")) == fixture
+
+
+def test_review_submit_precheck_skips_when_tickets_untouched(monkeypatch, tmp_path):
+    """预检只针对"删门票"：其它分类的删除指令放行（交给模型正常改）。"""
+    runs = tmp_path / "runs"
+    workdir = runs / "plan-x"
+    workdir.mkdir(parents=True)
+    fixture = json.loads((Path(__file__).parent / "fixtures" /
+                          "beijing_trip.json").read_text(encoding="utf-8"))
+    (workdir / "tripData.json").write_text(
+        json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+
+    import trip_agent.chat as chat_mod
+
+    called = {"n": 0}
+
+    def spy_llm():
+        called["n"] += 1
+        raise AssertionError("到了模型这一步即说明预检已放行（用异常标记，避免真实外呼）")
+
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(spy_llm))
+
+    body = {"dir": "plan-x", "version": 1, "overall": "",
+            "edits": [{"target": "budget.food", "instruction": "去掉这段"}]}
+    try:
+        client.post("/api/review/submit", json=body)
+    except AssertionError:
+        pass
+    assert called["n"] == 1  # 预检没拦，确实走到了构造模型
+
+
+# ---- 任务列表（会话 = 一个任务，2026-12-20 用户确认口径） ----
+
+
+def _seed_task(app, runs, sid_hint=None):
+    """造一个任务：会话 + 目的地 + 两条消息 + 行程目录与评审页 → 返回 (sid, workdir)。"""
+    from trip_agent.requirement import RequirementState
+    store = app.state.store
+    sid = sid_hint or store.create_session()
+    st = RequirementState()
+    st.apply_patch({"destination": "北京"})
+    store.save_state(sid, st)
+    store.add_message(sid, "user", "去北京玩三天")
+    store.add_message(sid, "assistant", "好的，我来安排")
+    workdir = runs / ("plan-%s" % sid[:8])
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "plan-review-v2.html").write_text("<html></html>", encoding="utf-8")
+    store.set_plan_dir(sid, workdir.name)
+    return sid, workdir
+
+
+def test_sessions_list_detail_rename_and_soft_delete(tmp_path):
+    """任务列表四能力：列表（含状态/自动标题）、详情（历史重放）、重命名、软删除。"""
+    runs = tmp_path / "runs"
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid, workdir = _seed_task(app, runs)
+
+    r = client.get("/api/sessions")
+    assert r.status_code == 200
+    tasks = r.json()["sessions"]
+    assert len(tasks) == 1
+    t = tasks[0]
+    assert t["session_id"] == sid
+    assert t["title"] == "北京"                 # 无自定义标题 → 用目的地
+    assert t["status"] == "review" and t["status_label"] == "评审中"
+    assert t["last_message"] == "去北京玩三天"
+    assert t["review_version"] == 2 and t["finalized"] is False
+
+    d = client.get("/api/sessions/%s" % sid).json()
+    assert [m["content"] for m in d["messages"]] == ["去北京玩三天", "好的，我来安排"]
+    assert d["review_url"] == "/t/%s/review" % workdir.name
+    assert d["plan_url"] is None                # 未定版 → 正式页门禁，不给 URL
+
+    # 重命名：自定义标题优先于目的地；空串则回到自动标题
+    assert client.post("/api/sessions/%s/title" % sid,
+                       json={"title": "北京亲子三日"}).status_code == 200
+    assert client.get("/api/sessions").json()["sessions"][0]["title"] == "北京亲子三日"
+    client.post("/api/sessions/%s/title" % sid, json={"title": ""})
+    assert client.get("/api/sessions").json()["sessions"][0]["title"] == "北京"
+
+    # 定版后：状态 → 已定版，正式页 URL 出现
+    (workdir / "plan.html").write_text("<html></html>", encoding="utf-8")
+    d2 = client.get("/api/sessions/%s" % sid).json()
+    assert d2["status"] == "finalized" and d2["status_label"] == "已定版"
+    assert d2["plan_url"] == "/t/%s" % workdir.name
+
+    # 软删除：从列表消失，但详情仍可取（非破坏性，磁盘产物保留）
+    assert client.delete("/api/sessions/%s" % sid).status_code == 200
+    assert client.get("/api/sessions").json()["sessions"] == []
+    assert client.get("/api/sessions/%s" % sid).status_code == 200
+    assert (workdir / "plan-review-v2.html").is_file()   # 磁盘产物未被动过
+
+
+def test_sessions_rejects_bad_or_unknown_id(tmp_path):
+    """非法 session_id 不得被接受；不存在的 → 404（列表/详情/删除/重命名同口径）。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    # 路径遍历：路由层直接不匹配（404）或落到白名单被拒（400），都属安全
+    assert client.get("/api/sessions/..%2F..").status_code in (400, 404)
+    # 能路由到处理函数、但含白名单外的字符（连字符）→ 白名单拒绝
+    assert client.get("/api/sessions/abc-def").status_code == 400
+    assert client.post("/api/sessions/abc-def/title", json={"title": "x"}).status_code == 400
+    assert client.get("/api/sessions/0123456789ab").status_code == 404
+    assert client.delete("/api/sessions/0123456789ab").status_code == 404
+    assert client.post("/api/sessions/0123456789ab/title",
+                       json={"title": "x"}).status_code == 404
+
+
+def test_sessions_list_title_falls_back_to_first_message(tmp_path):
+    """没有目的地也没有自定义标题 → 标题取首条用户消息前 16 字；状态为「对话中」。"""
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = app.state.store.create_session()
+    app.state.store.add_message(sid, "user", "帮我看看下个月去哪玩比较好呢")
+    t = client.get("/api/sessions").json()["sessions"][0]
+    assert t["title"] == "帮我看看下个月去哪玩比较好呢"[:16]
+    assert t["status"] == "chatting" and t["plan_dir"] is None
+
+
+def test_session_detail_rebuilds_result_card_and_english_url(tmp_path):
+    """重放详情要能还原结果卡六字段与 English 入口（2026-12-21 修）。
+
+    背景：detail 只活在实时 SSE 流里、历史没存；英文页是渲染时固化的静态文件。修复前
+    重放出来的结果卡是空壳、预览卡的 English 永远灰禁——实测 plan-d334f593 的
+    plan-en.html 在磁盘上却切不了英文。故详情接口按 tripData.json 重建 detail，
+    并按 plan-en.html 是否存在给出 en_plan_url。
+    """
+    runs = tmp_path / "runs"
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid, workdir = _seed_task(app, runs)
+    td = json.loads((Path(__file__).parent / "fixtures" /
+                     "beijing_trip.json").read_text(encoding="utf-8"))
+    (workdir / "tripData.json").write_text(json.dumps(td, ensure_ascii=False),
+                                           encoding="utf-8")
+    (workdir / "plan.html").write_text("<html></html>", encoding="utf-8")
+
+    d = client.get("/api/sessions/%s" % sid).json()
+    assert d["status"] == "finalized"
+    assert d["plan_url"] == "/t/%s" % workdir.name
+    assert d["en_plan_url"] is None            # 尚无英文页 → 不给出入口
+    assert d["detail"]["title"] == td["title"]
+    assert d["detail"]["date_range"] == td["dateRange"]
+    assert d["detail"]["days"] == len(td["days"])
+    assert d["detail"]["travelers"] == td["travelers"]
+    assert d["detail"]["total"] == td["budget"]["total"]
+    assert d["detail"]["per_person"] == td["budget"]["perPerson"]
+    assert d["detail"]["weather_summary"] == td["weather"]["summary"]
+    assert td["title"] in d["summary"]
+
+    # 英文页出现后 → 入口给出（前端据此启用 English 切换）
+    (workdir / "plan-en.html").write_text("<html></html>", encoding="utf-8")
+    d2 = client.get("/api/sessions/%s" % sid).json()
+    assert d2["en_plan_url"] == "/t/%s/plan-en.html" % workdir.name
+
+
+def test_session_detail_survives_broken_tripdata(tmp_path):
+    """tripData.json 坏掉/缺失时详情不炸：detail 置空、其余字段照常返回。"""
+    runs = tmp_path / "runs"
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid, workdir = _seed_task(app, runs)
+    (workdir / "tripData.json").write_text("{ 坏 JSON", encoding="utf-8")
+    d = client.get("/api/sessions/%s" % sid)
+    assert d.status_code == 200
+    assert d.json()["detail"] is None and d.json()["summary"] == ""
+
+
+def test_session_detail_returns_requirement_state(tmp_path):
+    """详情接口要吐需求状态（requirement + missing）：前端据此重建要素栏与开工按钮。
+
+    背景（2026-12-24 用户实测）：刷新后「已识别要素」栏与「开始规划」按钮整块消失——
+    它们只活在 SSE 的 state 事件里，而详情接口原先不返回需求状态（状态本身一直落库）。
+    """
+    runs = tmp_path / "runs"
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid, _ = _seed_task(app, runs)  # 只填了目的地「北京」
+
+    d = client.get("/api/sessions/%s" % sid).json()
+    assert d["requirement"]["destination"] == "北京"
+    # 核心四要素缺三 → 缺失清单按 missing_core() 的固定顺序给出
+    assert d["missing"] == ["start_date", "days", "party"]
+
+    # 要素补齐 → missing 清空（前端据此重建「开始规划」按钮）
+    st = app.state.store.get_state(sid)
+    st.apply_patch({"start_date": "2026-12-26", "days": 2, "adults": 2})
+    app.state.store.save_state(sid, st)
+    d2 = client.get("/api/sessions/%s" % sid).json()
+    assert d2["missing"] == []
+    assert d2["requirement"]["start_date"] == "2026-12-26"
+    assert d2["requirement"]["days"] == 2
+
+
+# ---- 文字摘要（要素齐后 CTA 第一阶段）：POST /api/summary ----
+
+def _seed_ready_session(app):
+    """建一个核心要素齐备（is_ready）的会话，返回 sid。"""
+    from trip_agent.requirement import RequirementState
+    store = app.state.store
+    sid = store.create_session()
+    store.save_state(sid, RequirementState(origin="成都", destination="北京",
+                                           start_date="2026-12-26", days=2,
+                                           adults=2, budget=8000))
+    store.add_message(sid, "user", "12月26号从成都去北京玩两天，两个人，预算8000")
+    return sid
+
+
+def test_api_summary_generates_text_and_marks_done(tmp_path, monkeypatch):
+    """要素齐 → 返回文字摘要；落一条 role="summary" 消息；详情给出 text_summary_done。"""
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _seed_ready_session(app)
+    assert client.get("/api/sessions/%s" % sid).json()["text_summary_done"] is False
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: "第 1 天：落地后逛前门大街；第 2 天：慕田峪长城。"
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+
+    r = client.post("/api/summary", json={"session_id": sid})
+    assert r.status_code == 200
+    assert r.json()["text"].startswith("第 1 天")
+
+    # 摘要存进历史（role=summary）→ 刷新/重放不丢，且详情据此把 CTA 切到第二阶段
+    msgs = app.state.store.get_messages(sid)
+    assert msgs[-1]["role"] == "summary" and "慕田峪" in msgs[-1]["content"]
+    d = client.get("/api/sessions/%s" % sid).json()
+    assert d["text_summary_done"] is True
+    assert d["messages"][-1]["role"] == "summary"
+
+
+def test_api_summary_prompt_includes_recent_corrections(tmp_path, monkeypatch):
+    """摘要生成必须看到最近对话：行程级修正（换景点）不落在要素字段里、只活在
+    对话中——不传历史就会"改了但新摘要照旧"（2026-12-24 用户实测：改长陵后
+    新摘要仍写长城）。"""
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _seed_ready_session(app)
+    app.state.store.add_message(sid, "user", "将长城改为长陵")
+
+    captured = {}
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+
+        def _chat(s, u, mt):
+            captured["system"], captured["user"] = s, u
+            return "【行程安排】第 2 天：长陵。"
+        llm._chat = _chat
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+
+    r = client.post("/api/summary", json={"session_id": sid})
+    assert r.status_code == 200
+    # 修正消息进入摘要提示词，且带有"以最近对话为准"的指令；系统提示词含修正要求
+    assert "将长城改为长陵" in captured["user"]
+    assert "最近对话" in captured["user"]
+    assert "修正" in captured["system"]
+
+
+def test_api_summary_requires_ready_state(tmp_path, monkeypatch):
+    """要素未齐 → 422 人话提示，且**不调用模型**（按钮本不该出现，防越权调用）。"""
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    from trip_agent.requirement import RequirementState
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    store = app.state.store
+    sid = store.create_session()
+    store.save_state(sid, RequirementState(destination="北京"))
+
+    factory_calls = []
+
+    def fake_llm_factory():
+        factory_calls.append(1)
+        return llm_mod.LLM(api_key="test")
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+
+    r = client.post("/api/summary", json={"session_id": sid})
+    assert r.status_code == 422
+    assert "核心要素还没齐" in r.json()["detail"]
+    assert factory_calls == []
+    assert len(store.get_messages(sid)) == 0
+
+
+def test_api_summary_maps_llm_failure_to_503(tmp_path, monkeypatch):
+    """模型失败 → 503 人话提示，且不落任何摘要消息（不让用户看到空白摘要）。"""
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    sid = _seed_ready_session(app)
+
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+
+        def boom(s, u, mt):
+            raise llm_mod.LLMError("429 用量上限")
+        llm._chat = boom
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+
+    r = client.post("/api/summary", json={"session_id": sid})
+    assert r.status_code == 503
+    assert "模型" in r.json()["detail"]
+    assert [m["role"] for m in app.state.store.get_messages(sid)] == ["user"]
+
