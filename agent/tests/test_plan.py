@@ -849,3 +849,29 @@ def test_build_itinerary_link_rules_only_when_enabled():
     assert fake.used == 1 and systems == [ORCHESTRATION_SYSTEM]
     assert data["days"][0]["activities"][1]["name"] == "三里屯太古里"       # 违规数据原样放行
     assert not any("【衔接提示" in t for t in data["tips"])
+
+# ---- B1 主题化：五主题枚举 + 北京机械兜底 imperial ----
+
+def test_theme_rule_in_orchestration_prompt():
+    """输出结构含 theme 规则，且五个枚举名与 generate.THEMES 单一来源一致（防漂移）。"""
+    from trip_agent.assets.generate import THEMES
+    assert "theme" in ORCHESTRATION_SYSTEM
+    for t in THEMES:
+        assert t in ORCHESTRATION_SYSTEM
+
+def test_theme_hint_overrides_llm_for_beijing():
+    """目的地北京：LLM 没给 theme（fixture 无该键）→ 机械兜底 imperial。"""
+    good = FIXTURE.read_text(encoding="utf-8")
+    llm = LLM_with(FakeLLM([good]))
+    data = build_itinerary(REQ, DIGEST, llm)
+    assert data["theme"] == "imperial"
+
+def test_theme_hint_ignores_other_cities():
+    """目的地青岛：LLM 给的 seaside 保留，兜底不越权覆盖。"""
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    payload["theme"] = "seaside"
+    good = json.dumps(payload, ensure_ascii=False)
+    llm = LLM_with(FakeLLM([good]))
+    req = TripRequest("成都", "青岛", "2026-12-19", 7, 2, 0, 0, None, [])
+    data = build_itinerary(req, DIGEST, llm)
+    assert data["theme"] == "seaside"

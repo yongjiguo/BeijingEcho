@@ -112,7 +112,8 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 - 餐点活动在 activities[j] 内追加 meal：{name(str), cuisine(str), perPerson(num), recommended(str), location(str)}
 - hotels[i]：{name(str), area(str), pricePerNight(num), highlights(str), rating(str)}
 - budget：{transport, accommodation, food, tickets, other} 五分类（每类 {items:[{name(str), cost(num)}], subtotal(num)}）＋ total(num) ＋ perPerson(num)；除五分类与 total/perPerson 外不得新增任何 budget 顶层键
-- tips[i]：str"""
+- tips[i]：str
+- theme（可选枚举）：classic / imperial / seaside / highland / snow —— 皇城古都→imperial，海滨→seaside，山地高原→highland，冰雪→snow，其余 classic"""
 
 # 衔接缓冲规则（深度模式 E4，Task 8）：enhancements.link_check 为真时追加在 ORCHESTRATION_SYSTEM
 # 末尾（普通模式 system prompt 逐字不变），与 validate._check_links 的两条规则同口径
@@ -327,6 +328,19 @@ def _fill_hotel_string_defaults(data: dict) -> None:
             for key in _HOTEL_STRING_FIELDS:
                 if hotel.get(key) is None:
                     hotel[key] = ""
+
+
+# 目的地主题兜底（B1）：req.destination 精确命中时机械覆盖 data["theme"]——
+# 确定性修正不消耗 LLM 重试，不信任 LLM 对主题的自选（与 _apply_booked_hotel 同层）
+THEME_HINTS = {"北京": "imperial"}
+
+
+def _apply_theme_hint(data: dict, req: TripRequest) -> None:
+    """目的地命中 THEME_HINTS → 覆盖 data["theme"]；未命中原样保留（LLM 值
+    或缺省由渲染层回落 classic）。theme 缺失/非枚举均安全。"""
+    hint = THEME_HINTS.get(req.destination)
+    if hint:
+        data["theme"] = hint
 
 
 def _apply_booked_hotel(data: dict, req: TripRequest) -> None:
@@ -584,6 +598,8 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                 # 是确定性计算，在 validate 前原地修复（warnings 忽略），不
                 # 消耗 LLM 重试；budget 非 dict 时 canonicalize/normalize 均
                 # 跳过，留给 validate 报 STRUCTURE 走重试。
+                # 目的地主题兜底（B1）：先于 canonicalize 确定性修正链第一棒
+                _apply_theme_hint(data, req)
                 _canonicalize_budget(data)
                 # 客人已自订住宿：hotels 固化为那一家、住宿费清零（须先于
                 # normalize 以重算 total/perPerson），确定性保证不消耗重试。
@@ -668,6 +684,10 @@ def translate_tripdata(data: dict, llm: LLM) -> dict:
             # 两轮反向改错 + total/perPerson 未同步求和）只能靠 fix_hint 回灌
             # 重试，而数值精确对齐恰是 LLM 弱项 → 重试耗尽 TranslateError、
             # 定版英文页静默缺失（plan-bbd38a35 实录）。
+            # theme 为枚举值机械透传（B1）：防 LLM 翻译丢键致双语页主题不一致；
+            # 非 str（None/缺失）不透传，英文页由渲染层回落 classic
+            if isinstance(data.get("theme"), str):
+                en_data["theme"] = data["theme"]
             _canonicalize_budget(en_data)
             _align_tickets_with_activities(en_data)
             if isinstance(en_data.get("budget"), (dict, type(None))):

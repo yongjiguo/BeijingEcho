@@ -25,6 +25,10 @@ EMBEDDED_RE = re.compile(r"const tripData = (\{.*?\n\})\s*;", re.S)
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
 DAY_LABEL_RE = re.compile(r"D\d+$")
 WEATHER_ICONS = {"sunny", "cloudy", "overcast", "rainy", "stormy", "snowy", "partlyCloudy"}
+# 行程页主题枚举（B1 单一来源）：LLM 编排输出 theme 枚举；plan.py 提示词按字面列出
+# 同样五个名字（测试断言两边一致防漂移）。classic 不写覆盖块，其余四主题经
+# template.html 的 [data-theme=...] 块覆盖九个 CSS 变量（primary/accent/grad-end/hero-grad）。
+THEMES = ("classic", "imperial", "seaside", "highland", "snow")
 
 # Page UI strings by locale. Body placeholders are {{UI_<KEY>}}; JS reads the same dict as `UI`.
 UI = {
@@ -352,6 +356,8 @@ def render(data, lang):
         "{{TOTAL_BUDGET}}": _fmt(budget.get("total", 0)),
         "{{PER_PERSON}}": _fmt(budget.get("perPerson", 0)),
         "{{GENERATION_DATE}}": html.escape(str(data.get("generationDate", ""))),
+        # 主题缺省/非枚举（含 None）一律回落 classic，无条件填充防止占位符残留
+        "{{TRIP_THEME}}": data.get("theme") if data.get("theme") in THEMES else "classic",
     }
     for key, value in ui.items():
         if key != "LANG" and not isinstance(value, dict):

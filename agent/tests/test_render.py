@@ -1,5 +1,5 @@
 # agent/tests/test_render.py
-import json, pathlib, subprocess, sys
+import json, pathlib, re, subprocess, sys
 from trip_agent.render.html import render_html
 from trip_agent.render.markdown import render_markdown
 
@@ -360,4 +360,38 @@ def test_reliability_range_label_bilingual(tmp_path):
         page.goto(en.resolve().as_uri()); page.wait_for_selector(".day-card", timeout=10_000)
         assert "Live lookup (price range)" in page.locator("#reliabilityList").text_content()
         browser.close()
+
+
+# ---- B1 主题化：data-theme 属性 + classic 零变化机器门 + imperial 九变量块 ----
+
+TEMPLATE = pathlib.Path(__file__).parent.parent / "trip_agent" / "assets" / "template.html"
+
+def test_theme_attribute_five_and_fallback(tmp_path):
+    for theme in ["classic", "imperial", "seaside", "highland", "snow"]:
+        d = json.loads(FIXTURE.read_text(encoding="utf-8")); d["theme"] = theme
+        out = render_html(d, tmp_path / ("t_%s.html" % theme))
+        assert ('data-theme="%s"' % theme) in out.read_text(encoding="utf-8")
+    d = json.loads(FIXTURE.read_text(encoding="utf-8")); d["theme"] = "neon"
+    out = render_html(d, tmp_path / "t_neon.html")
+    assert 'data-theme="classic"' in out.read_text(encoding="utf-8")
+    out = render_html(json.loads(FIXTURE.read_text(encoding="utf-8")), tmp_path / "t_none.html")
+    assert 'data-theme="classic"' in out.read_text(encoding="utf-8")
+
+def test_classic_theme_css_unchanged():
+    css = TEMPLATE.read_text(encoding="utf-8")
+    assert "--grad-end: #8B5CF6;" in css
+    assert "--hero-grad: linear-gradient(135deg, #0EA5E9 0%, #6366F1 50%, #8B5CF6 100%);" in css
+    assert '[data-theme="classic"]' not in css          # classic 不写覆盖块
+    assert "background: var(--hero-grad);" in css       # hero 纳入变量
+    assert css.count("var(--primary), var(--grad-end)") == 3  # 日期徽章/酒店卡/页脚线三处
+
+def test_imperial_block_nine_vars():
+    css = TEMPLATE.read_text(encoding="utf-8")
+    m = re.search(r'\[data-theme="imperial"\]\s*\{(.*?)\}', css, re.S)
+    assert m, "缺少 imperial 覆盖块"
+    block = m.group(1)
+    for token in ["#B91C1C", "#991B1B", "#FEE2E2", "#FEF2F2",
+                  "#D97706", "#B45309", "#FEF3C7", "--grad-end", "--hero-grad"]:
+        assert token in block
+    assert "#0EA5E9" not in block  # 不残留 classic 蓝
 

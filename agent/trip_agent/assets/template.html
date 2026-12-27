@@ -18,6 +18,7 @@
     --rose: #F43F5E;
     --rose-light: #FFF1F2;
     --violet: #8B5CF6;
+    --grad-end: #8B5CF6;
     --bg: #F8FAFC;
     --card: #FFFFFF;
     --text: #0C4A6E;
@@ -31,6 +32,7 @@
     --radius: 16px;
     --radius-sm: 10px;
     --transition: 200ms ease-out;
+    --hero-grad: linear-gradient(135deg, #0EA5E9 0%, #6366F1 50%, #8B5CF6 100%);
   }
 
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -55,7 +57,7 @@
   .hero {
     position: relative; border-radius: var(--radius); padding: 56px 44px 48px;
     margin-bottom: 36px; overflow: hidden; color: white;
-    background: linear-gradient(135deg, #0EA5E9 0%, #6366F1 50%, #8B5CF6 100%);
+    background: var(--hero-grad);
   }
   .hero::before {
     content: ''; position: absolute; inset: 0;
@@ -198,7 +200,7 @@
   .day-num {
     display: flex; align-items: center; justify-content: center;
     width: 40px; height: 40px; border-radius: var(--radius-sm);
-    background: linear-gradient(135deg, var(--primary), var(--violet));
+    background: linear-gradient(135deg, var(--primary), var(--grad-end));
     color: white; font-weight: 700; font-size: 0.85rem; flex-shrink: 0; margin-right: 14px;
   }
   .day-header-left { display: flex; align-items: center; }
@@ -268,7 +270,7 @@
   .hotel-card:hover { box-shadow: var(--shadow-lg); transform: translateY(-3px); }
   .hotel-badge {
     position: absolute; top: 14px; right: 14px;
-    background: linear-gradient(135deg, var(--primary), var(--violet));
+    background: linear-gradient(135deg, var(--primary), var(--grad-end));
     color: white; font-size: 0.72rem; font-weight: 600;
     padding: 3px 12px; border-radius: 99px;
   }
@@ -353,7 +355,7 @@
 
   /* ---- Footer ---- */
   .footer { text-align: center; padding: 28px 20px; color: var(--text-muted); font-size: 0.78rem; margin-top: 20px; }
-  .footer-line { width: 48px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--violet)); border-radius: 99px; margin: 0 auto 12px; }
+  .footer-line { width: 48px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--grad-end)); border-radius: 99px; margin: 0 auto 12px; }
   /* 内嵌形态（2026-12-26 用户要求）：对话预览卡 iframe 以 ?embed=1 加载时隐藏页尾
      免责声明区（对话里很占空间且信息重复）；独立打开正式页不受影响，保留完整页尾 */
   html.embed .footer { display: none; }
@@ -404,6 +406,32 @@
 
   /* ---- Focus ---- */
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+
+  /* ---- 主题覆盖（B1）：imperial 皇城 / seaside 海滨 / highland 山地 / snow 冰雪 ---- */
+  [data-theme="imperial"] {
+    --primary: #B91C1C; --primary-dark: #991B1B; --primary-light: #FEE2E2; --primary-50: #FEF2F2;
+    --accent: #D97706; --accent-dark: #B45309; --accent-light: #FEF3C7;
+    --grad-end: #D97706;
+    --hero-grad: linear-gradient(135deg, #B91C1C 0%, #991B1B 50%, #D97706 100%);
+  }
+  [data-theme="seaside"] {
+    --primary: #0E7490; --primary-dark: #0C647C; --primary-light: #CFFAFE; --primary-50: #ECFEFF;
+    --accent: #F97316; --accent-dark: #EA580C; --accent-light: #FFF7ED;
+    --grad-end: #F97316;
+    --hero-grad: linear-gradient(135deg, #0E7490 0%, #0C647C 50%, #F97316 100%);
+  }
+  [data-theme="highland"] {
+    --primary: #15803D; --primary-dark: #166534; --primary-light: #DCFCE7; --primary-50: #F0FDF4;
+    --accent: #CA8A04; --accent-dark: #A16207; --accent-light: #FEF9C3;
+    --grad-end: #CA8A04;
+    --hero-grad: linear-gradient(135deg, #15803D 0%, #166534 50%, #CA8A04 100%);
+  }
+  [data-theme="snow"] {
+    --primary: #0369A1; --primary-dark: #075985; --primary-light: #E0F2FE; --primary-50: #F0F9FF;
+    --accent: #7C3AED; --accent-dark: #6D28D9; --accent-light: #EDE9FE;
+    --grad-end: #7C3AED;
+    --hero-grad: linear-gradient(135deg, #0369A1 0%, #075985 50%, #7C3AED 100%);
+  }
 </style>
   <!-- 内嵌形态检测：URL 带 embed 参数时给 <html> 打 embed 类（配合上方 CSS 隐藏页尾）。
        独立打开（无参数）不打类，页尾完整保留。 -->
@@ -411,7 +439,10 @@
   try { if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed"); } catch (e) {}
   </script>
 </head>
-<body>
+<body data-theme="{{TRIP_THEME}}">
+<!-- B1 主题属性挂 body 而非 html：html 标签被 generate --check 与端到端测试按
+     `<html lang="xx">` 精确子串锁定，追加属性即失配；CSS 变量覆盖块挂在 body 上
+     经继承链对全部页面内容同样生效，classic 不写覆盖块外观逐字不变 -->
 <button type="button" class="back-agent" id="backAgent" hidden>
   <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></span>{{UI_BACK_AGENT}}
 </button>
