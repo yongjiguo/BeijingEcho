@@ -73,11 +73,13 @@ export async function chatStream({ sessionId, message }, onEvent) {
 }
 
 /**
- * POST /api/plan：body { session_id, destination_choice? }，SSE 流。
+ * POST /api/plan：body { session_id, destination_choice?, depth? }，SSE 流。
+ * depth（深度模式 Task 10）：仅深度生成为 "deep" 才带该键，普通路径请求体不变。
  */
-export async function planStream({ sessionId, destinationChoice }, onEvent) {
+export async function planStream({ sessionId, destinationChoice, depth }, onEvent) {
   const payload = { session_id: sessionId };
   if (destinationChoice) payload.destination_choice = destinationChoice;
+  if (depth) payload.depth = depth;
   return postStream("/api/plan", payload, onEvent);
 }
 

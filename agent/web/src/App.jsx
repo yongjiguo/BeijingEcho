@@ -58,7 +58,13 @@ function renderBlock(b, i, ctx) {
       );
     case "review":
       return (
-        <ReviewCard key={i} id={b.id} reviewUrl={b.reviewUrl} onFinalized={onReviewFinalized} />
+        <ReviewCard
+          key={i}
+          id={b.id}
+          reviewUrl={b.reviewUrl}
+          onFinalized={onReviewFinalized}
+          detail={b.detail}
+        />
       );
     case "cta":
       return (
@@ -74,8 +80,9 @@ function renderBlock(b, i, ctx) {
       // 自动重生成摘要期间的占位动效（替代按钮），新摘要到达时该块被移除
       return <SummaryLoading key={i} />;
     case "planning":
-      // 刷新恢复时后端 planning=true 的占位卡（替代开工按钮），轮询结束后重放
-      return <PlanningBlock key={i} />;
+      // 规划进行中的占位卡：刷新恢复时后端 planning=true 替代开工按钮（轮询结束后重放）；
+      // 深度生成起流前的 live 占位（deep=true，result/error 到达时移除）同走本卡。
+      return <PlanningBlock key={i} deep={!!b.deep} />;
     case "error":
       return <ErrorCard key={i} message={b.message} usage={b.usage} />;
     default:
@@ -188,7 +195,8 @@ export default function App() {
 
   const ctx = {
     onPick: startPlan,
-    onStartPlan: () => startPlan(null),
+    // CTA 主钮 onStart() / 深度钮 onStart("deep")：depth 透传给 startPlan（深度模式 Task 10）
+    onStartPlan: (depth) => startPlan(null, depth),
     previewLang,
     setPreviewLang,
     // 评审页点「最终定版」→ 把评审块换成结果卡 + 预览卡（定稿后结果回到对话）

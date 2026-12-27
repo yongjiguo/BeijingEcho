@@ -60,6 +60,9 @@ export default function ResultCard({ planUrl, summary, detail }) {
       <div className="result-banner">
         <Icon name="check" size={15} />
         行程规划完成，下滑浏览行程详情
+        {/* 深度产物徽章（深度模式 Task 10）：后端 detail.generation_mode === "deep"
+            时标记本稿由深度生成（更全面、含数据可靠度声明）。 */}
+        {d.generation_mode === "deep" && <span className="deep-badge">深度思考</span>}
       </div>
       <div className="result-body">
         {d.title && <div className="result-title">{d.title}</div>}

@@ -572,6 +572,38 @@ body {
   cursor: not-allowed;
 }
 .cta-card button.cta-start-btn:disabled::after { display: none; }
+/* ---- 深度生成（深度模式 Task 10）---- */
+/* 双钮同组：align-items:stretch 让单行主钮随两行文案的次钮等高（次钮自然高度压在
+   主钮之下，主钮高度不变、仅次钮被拉伸）；窄屏放不下时组内 flex-wrap 换行不断版。 */
+.cta-btns { display: inline-flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+/* 「深度生成初稿」次钮：白底描边不抢橙色主钮视觉，钮内两行（主文案 + 小字副文案）。
+   须置于 .cta-card button:disabled 之后并显式补 disabled 态（同 .cta-start-btn 口径）；
+   nowrap 防窄屏被 flex-shrink 压折中文（min-content 即全文宽度，钮不会被挤窄）。 */
+.cta-card button.cta-deep-btn {
+  flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  padding: 4px 18px; line-height: 1.25; white-space: nowrap;
+  background: var(--card); color: var(--primary-ink);
+  border: 1.5px solid var(--primary-ink); box-shadow: none;
+  transition: background .15s ease;
+}
+.cta-card button.cta-deep-btn:hover { background: var(--primary-soft); }
+.cta-card button.cta-deep-btn:disabled {
+  background: var(--card); border-color: var(--line); color: #94a3b8;
+  cursor: not-allowed; box-shadow: none;
+}
+.cta-deep-sub { font-size: 11.5px; font-weight: 500; line-height: 1.25; color: var(--muted); }
+.cta-card button.cta-deep-btn:disabled .cta-deep-sub { color: #94a3b8; }
+/* 「深度思考」徽章（结果卡横幅 / 评审卡标题旁）：与 .badge 同规格（11px / 999px 圆角 /
+   nowrap）的小胶囊，紫罗兰色与品牌蓝、橙区分，标识本稿由深度生成。 */
+.deep-badge {
+  display: inline-flex; align-items: center; flex-shrink: 0;
+  font-size: 11px; font-weight: 600; line-height: 1.5;
+  padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+  background: #ede9fe; color: #5b21b6;
+}
+/* 深度规划占位气泡：脑 emoji 前缀标识「深度思考中」——.summary-loading 为 inline-flex
+   + gap，::before 作为首项自然排布；三点波浪与普通占位同款。 */
+.planning-deep::before { content: "🧠"; }
 /* 「开始规划」右侧提示（2026-12-26 用户口径）：告知可走下方输入框直接对话改摘要。
    窄屏放不下时 flex-wrap 折到按钮下方，不挤压按钮 */
 .cta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

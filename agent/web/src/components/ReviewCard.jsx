@@ -4,6 +4,9 @@
 //   rv-ready     → 评审页就绪，收起 loading
 //   rv-submitted → 已提交修订，重载 iframe 显示新版本
 //   rv-finalized → 已定版，回调 onFinalized(id, {planUrl, enPlanUrl}) 把本卡换成结果卡 + 预览卡
+//
+// detail（深度模式 Task 10）：对话块携带的 detail（实时 result 事件 / 刷新重放接口重建），
+// generation_mode === "deep" 时标题旁挂「深度思考」徽章。
 import { useCallback, useEffect, useState } from "react";
 import Icon from "./Icon";
 
@@ -12,7 +15,8 @@ function dirOf(url) {
   return m ? m[1] : "";
 }
 
-export default function ReviewCard({ id, reviewUrl, onFinalized }) {
+export default function ReviewCard({ id, reviewUrl, onFinalized, detail }) {
+  const d = detail || {};
   const [loaded, setLoaded] = useState(false);
   const [note, setNote] = useState("");
   const [isErr, setIsErr] = useState(false);
@@ -74,6 +78,9 @@ export default function ReviewCard({ id, reviewUrl, onFinalized }) {
         <span className="review-title">
           <Icon name="pencil" size={15} />
           行程初稿 · 请评审
+          {/* 深度产物徽章（深度模式 Task 10）：紧随标题文字、折叠钮之前；
+              .review-title 本身 inline-flex + gap，徽章作为其末项即可对齐 */}
+          {d.generation_mode === "deep" && <span className="deep-badge">深度思考</span>}
         </span>
         <button
           type="button"

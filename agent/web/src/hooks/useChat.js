@@ -200,6 +200,9 @@ export function useChat() {
         upsertTimeline(data ? data.node : "", data ? data.message : "");
       } else if (ev === "result") {
         finishTimeline();
+        // 深度占位块收尾（深度模式 Task 10）：起流前追加的 live 占位（「深度思考中」）
+        // 在产物到达时移除，评审卡/结果卡紧接时间线之后。
+        setBlocks((prev) => prev.filter((b) => !(b.type === "planning" && b.live)));
         const detail = data ? data.detail : null;
         const reviewUrl = data ? data.review_url : "";
         // 评审闭环：规划完先在对话里出「评审块」（iframe 嵌评审页 + 三按钮），
@@ -235,6 +238,9 @@ export function useChat() {
           );
         }
       } else if (ev === "error") {
+        // 深度占位块收尾（深度模式 Task 10）：流失败同样移除 live 占位，错误卡不挂在
+        // 「深度思考中」下方误导用户。
+        setBlocks((prev) => prev.filter((b) => !(b.type === "planning" && b.live)));
         appendBlocks({
           type: "error",
           message: data && data.message ? data.message : "未知错误",
@@ -302,13 +308,22 @@ export function useChat() {
     [appendBlocks, runStream]
   );
 
-  /** 起规划：POST /api/plan（choice 非空时回显用户选择并作为 destination_choice）。 */
+  /**
+   * 起规划：POST /api/plan（choice 非空时回显用户选择并作为 destination_choice）。
+   * depth === "deep"（深度模式 Task 10）：请求体带 depth="deep" 触发深度生成，起流前
+   * 先追加一张 live 深度占位块（「深度思考中」）——深度规划耗时 2-4 分钟，不等首个
+   * progress 就给出即时反馈；result/error 到达时移除。普通路径（候选卡 onPick、CTA
+   * 主钮）depth 为 undefined，请求体与行为零变化。
+   */
   const startPlan = useCallback(
-    (choice) => {
+    (choice, depth) => {
       if (planBusyRef.current) return;
       if (choice) appendBlocks({ type: "message", role: "user", text: "选择目的地：" + choice });
+      if (depth === "deep") appendBlocks({ type: "planning", deep: true, live: true });
       runStream(
-        (ev) => planStream({ sessionId: sessionIdRef.current, destinationChoice: choice }, ev),
+        (ev) => planStream(
+          { sessionId: sessionIdRef.current, destinationChoice: choice, depth }, ev
+        ),
         { busyRef: planBusyRef, setBusy: setPlanning, setTyping: setPlanTyping, kind: "plan" }
       );
     },
@@ -411,8 +426,10 @@ export function useChat() {
       //（worker 在跑）→ 占位卡替代开工按钮——原口径要素齐 + 无 plan_dir 就还原 CTA，
       // 点击必然撞 BUSY 锁（实测截图连点 5 次全拒）。轮询详情接口，planning 转 false
       //（worker 收尾放锁、plan_dir 已落库）后整卡重放，产物块自然接上。
+      // deep（深度模式 Task 10）：planning_depth === "deep" 时还原「深度思考中」文案，
+      // 而非普通占位——刷新后用户仍知道当前跑的是深度规划。
       if (data && data.planning) {
-        next.push({ type: "planning" });
+        next.push({ type: "planning", deep: data.planning_depth === "deep" });
       } else if (missing.length === 0) {
         next.push({ type: "cta" });
       }
