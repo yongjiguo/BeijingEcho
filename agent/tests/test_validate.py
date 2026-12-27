@@ -215,14 +215,27 @@ def test_check_links_silent_without_arrival_or_departure():
     assert issues == []
 
 
-def test_check_links_silent_on_single_day_or_missing_times():
-    # 单日行程无返程日 → 规则②沉默（到达日规则①照常，此处合规）；time 非 HH:MM → 规则①沉默（不抛异常）
+def test_check_links_silent_on_missing_or_invalid_times():
+    # 锚点 time 非 HH:MM → 对应规则沉默（不抛异常）：落地 time 非法 → 规则①沉默；前往机场 time 非法 → 规则②沉默
     issues: list = []
-    _check_links({"days": [_day(_ARRIVAL_OK)]}, issues)
-    assert issues == []
-    issues = []
     _check_links(_two_days([_act("落地后", "落地首都机场 T3"), _act("15:30", "王府井步行街")], _SIGHTSEEING), issues)
     assert issues == []
+    issues = []
+    _check_links(_two_days(_SIGHTSEEING, [_act("10:00", "北海公园", "1.5h"), _act("起飞前", "前往机场 T3")]), issues)
+    assert issues == []
+
+
+def test_check_links_single_day_applies_both_rules():
+    """F2 裁定：单日行程不豁免规则②——days[0] 即 days[-1]，到达/返程两条规则各自独立判断。"""
+    # 同一天既到达又返程：14:45 落地 → 15:30 首个真实活动（< 16:15，规则①违规）；
+    # 末个真实活动 10:00 北海公园 1.5h → 11:30 前往机场（11:30 结束 > 09:30，规则②违规）→ 恰 2 条
+    issues: list = []
+    _check_links({"days": [_day([_act("14:45", "落地首都机场 T3"), _act("15:30", "王府井步行街"),
+                                _act("10:00", "北海公园", "1.5h"), _act("11:30", "前往机场 T3")])]}, issues)
+    assert [i.issue_type for i in issues] == [LINK_CHECK, LINK_CHECK]
+    assert [i.path for i in issues] == ["days[0].activities", "days[-1].activities"]
+    assert issues[0].message.startswith("落地 14:45 后首个活动 15:30 开始")
+    assert issues[1].message.startswith("末个活动 11:30 结束，距前往机场 11:30 不足 2 小时")
 
 
 def test_check_links_departure_treats_meal_as_real_activity():

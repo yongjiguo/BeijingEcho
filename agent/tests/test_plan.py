@@ -759,10 +759,10 @@ def _link_ok_fixture() -> dict:
     return raw
 
 
-def _link_bad_fixture() -> dict:
-    """到达日衔接违规：落地 14:45 后 15:45 直接排首个真实活动（< 16:15）；其余同 _link_ok_fixture。"""
+def _link_bad_fixture(time="15:45") -> dict:
+    """到达日衔接违规：落地 14:45 后 {time}（缺省 15:45）直接排首个真实活动（< 16:15）；其余同 _link_ok_fixture。"""
     raw = _link_ok_fixture()
-    raw["days"][0]["activities"][1] = {"time": "15:45", "name": "三里屯太古里", "duration": "1h",
+    raw["days"][0]["activities"][1] = {"time": time, "name": "三里屯太古里", "duration": "1h",
                                        "cost": 0, "transport": "", "note": ""}
     return raw
 
@@ -792,6 +792,25 @@ def test_build_itinerary_link_retry_once_then_degrades():
     assert data["tips"][-1] == _LINK_TIP                    # 衔接提示追加在 tips 末尾
     assert "[LINK_CHECK]" in users[1] and "16:15" in users[1]  # 首次违规照常回灌重排（含 fix_hint 时间点）
     assert users[1].count("[LINK_CHECK]") == 1
+
+
+def test_build_itinerary_link_check_on_last_attempt_degrades():
+    """F1 裁定：LINK_CHECK 首现于末轮（无剩余重试）同样降级不阻塞——max_retries=1 共 2 轮：
+    第 1 轮仅 TIME_ORDER 违规（照常重试，衔接额度未动），第 2 轮仅衔接违规 → 不抛、返回 dict，
+    tips 末尾追加「【衔接提示】…」，LLM 恰调用 2 次（而非抛 ItineraryError）。"""
+    from trip_agent.enhancements import deep_preset
+    round1 = _link_ok_fixture()
+    acts = round1["days"][0]["activities"]
+    acts[0], acts[1] = acts[1], acts[0]           # 落地/取车对调 → TIME_ORDER；首个真实活动仍 17:15 ≥ 16:15，不触发 LINK_CHECK
+    assert [i.issue_type for i in validate_trip(round1, link_check=True)] == ["TIME_ORDER"]
+    fake = FakeLLM([json.dumps(round1, ensure_ascii=False),
+                    json.dumps(_link_bad_fixture("15:30"), ensure_ascii=False)])
+    llm, systems, users = _recording_llm(fake)
+    data = build_itinerary(REQ, DIGEST, llm, max_retries=1, enhancements=deep_preset())
+    assert isinstance(data, dict) and fake.used == 2        # 首轮 + 1 次重试；末轮衔接违规不再重排、也不抛
+    assert data["tips"][-1].startswith("【衔接提示】") and "15:30" in data["tips"][-1]
+    assert validate_trip(data) == []                        # 降级结果可出稿
+    assert "[LINK_CHECK]" not in users[1]                   # 第 1 轮无衔接问题，重试 prompt 不含 LINK_CHECK
 
 
 def test_build_itinerary_link_retry_fixes():

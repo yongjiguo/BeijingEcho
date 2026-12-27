@@ -387,15 +387,16 @@ def _check_departure_link(day, issues: list[Issue]) -> None:
 
 def _check_links(data: dict, issues: list[Issue]) -> None:
     """衔接缓冲（深度模式 E4）：到达日落地 → 首个真实活动 ≥ 90 分钟；返程日末个真实活动
-    结束 → 前往机场 ≥ 120 分钟。days 非列表/为空、单日行程（无返程日）或识别不到落地/
-    返程活动时对应规则沉默；只有 validate_trip(link_check=True) 才调用（普通模式零变化）。
+    结束 → 前往机场 ≥ 120 分钟。days 非列表/为空或识别不到落地/返程活动时对应规则沉默；
+    单日行程 days[0] 即 days[-1]，两条规则各自独立判断（不豁免规则②）。
+    只有 validate_trip(link_check=True) 才调用（普通模式零变化）。
     """
     days = data.get("days")
     if not isinstance(days, list):
         return
     if days and isinstance(days[0], dict):
         _check_arrival_link(days[0], issues)
-    if len(days) >= 2 and isinstance(days[-1], dict):
+    if days and isinstance(days[-1], dict):
         _check_departure_link(days[-1], issues)
 
 

@@ -545,8 +545,9 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     附录注入（Task 7，E1）不经此开关：distill 已按 enhancements.appendix 把附录写进
     digest.appendix，_base_user_prompt 据此注入。
     link_check（Task 8，E4）：为真时 system 追加 LINK_RULES_BLOCK、validate_trip 开启衔接
-    校验；LINK_CHECK 问题只触发 1 次重排，再出现则丢弃并把「【衔接提示】+ message」追加进
-    data["tips"]（降级不阻塞出稿；其余 issue 的重试逻辑不变）。普通模式不校验衔接，零变化。
+    校验；LINK_CHECK 问题只触发 1 次重排，再出现或首现于末轮（无剩余重试）则丢弃并把
+    「【衔接提示】+ message」追加进 data["tips"]（降级不阻塞出稿；其余 issue 的重试逻辑不变）。
+    普通模式不校验衔接，零变化。
     events（可选，深度模式 Task 3）：每次 llm.complete_json 尝试退出时发 timing 事件
     （stage=orchestrate.attempt<N>，N 从 1 起，解析失败那轮也发）；缺省 None 静默。
     """
@@ -610,9 +611,10 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                     data, expected_party=(req.adults, req.children, req.elders),
                     link_check=link_check)
                 if link_check and any(i.issue_type == LINK_CHECK for i in issues):
-                    if link_retry_used:
-                        # 降级（E4 D5）：衔接重排额度已用完仍违规 → 丢弃 LINK_CHECK，把警示写进
-                        # tips 供用户自行调整，不阻塞出稿；剩余 issue（若有）照常回灌重试。
+                    if link_retry_used or attempt == max_attempts:
+                        # 降级（E4 D5）：衔接重排额度已用完、或首现即末轮（无剩余重试）仍违规
+                        # → 丢弃 LINK_CHECK，把警示写进 tips 供用户自行调整，不阻塞出稿；
+                        # 剩余 issue（若有）照常回灌重试。
                         if not isinstance(data.get("tips"), list):
                             data["tips"] = []
                         for iss in issues:
@@ -622,7 +624,7 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                                     data["tips"].append(tip)
                         issues = [i for i in issues if i.issue_type != LINK_CHECK]
                     else:
-                        link_retry_used = True  # 首次出现：照常回灌重排（额度 1 次）
+                        link_retry_used = True  # 首次出现且仍有重试额度：照常回灌重排（额度 1 次）
                 if not issues:
                     return data
         retry_note = _retry_suffix(issues)
