@@ -15,7 +15,7 @@ export default function PlanningBlock({ deep }) {
       <div className="avatar"><AgentAvatar size={30} /></div>
       <div className={"bubble assistant summary-loading" + (deep ? " planning-deep" : "")}>
         {deep
-          ? "深度思考中，更全面的行程约 2-4 分钟，完成后自动刷新"
+          ? "深度思考中，更全面的行程约 1-2 分钟，完成后自动刷新"
           : "行程规划进行中，完成后自动刷新"}
         <span className="dots" aria-hidden="true"><i /><i /><i /></span>
       </div>

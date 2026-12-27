@@ -81,7 +81,7 @@ export default function PlanCta({ onStart, onSummary, summaryDone, summarizing }
             }}
           >
             🧠 深度生成初稿
-            <span className="cta-deep-sub">更全面，约 2-4 分钟</span>
+            <span className="cta-deep-sub">更全面，约 1-2 分钟</span>
           </button>
         </div>
         {/* 右侧提示（2026-12-26 用户口径）：告知可不经按钮、直接在下方输入框
