@@ -211,12 +211,18 @@ def _render_history(history: list[dict] | None) -> str:
 def _base_user_prompt(req: TripRequest, digest: DigestCard,
                       insights: list[dict] | None = None,
                       history: list[dict] | None = None) -> str:
+    """编排 user prompt：精选卡文本 → 附录块（深度模式 E1，digest.appendix 非空时
+    "\n\n"+附录，已含 OPEN/CLOSE UGC 边界）→ 【用户行程请求】→ 对话/规则/自订住宿块 → 指令。
+
+    appendix 为 ""（普通模式）时 prompt 与引入前逐字一致。
+    """
     rules = _render_insights(insights)
     rules_block = f"\n\n{rules}" if rules else ""
     history_block = _render_history(history)
     history_block = f"\n\n{history_block}" if history_block else ""
+    appendix_block = f"\n\n{digest.appendix}" if digest.appendix else ""
     return (
-        f"{render_digest_text(digest)}\n\n"
+        f"{render_digest_text(digest)}{appendix_block}\n\n"
         f"【用户行程请求】{json.dumps(asdict(req), ensure_ascii=False)}"
         f"{history_block}{rules_block}{_booked_hotel_block(req)}\n\n"
         "请综合以上研究精选卡与用户请求编排行程：只输出一个 JSON 对象，即完整 tripData。"
@@ -529,7 +535,8 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     history（可选，2026-12-24 修）：最近对话——行程级修正（换景点等）只活在对话里，
     注入后 N4 才能编排出与摘要/修正一致的行程；缺省 None 时 prompt 不含对话块。
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
-    本任务只接受并忽略（appendix 注入 / link_check 由后续任务实现），prompt 与引入前一致。
+    附录注入（Task 7，E1）不经此开关：distill 已按 enhancements.appendix 把附录写进
+    digest.appendix，_base_user_prompt 据此注入；link_check 由后续任务实现。
     events（可选，深度模式 Task 3）：每次 llm.complete_json 尝试退出时发 timing 事件
     （stage=orchestrate.attempt<N>，N 从 1 起，解析失败那轮也发）；缺省 None 静默。
     """

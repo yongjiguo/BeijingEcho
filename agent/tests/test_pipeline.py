@@ -338,16 +338,42 @@ def _run_recording(out_dir: pathlib.Path, **kw):
     return result, seen
 
 
+def _strip_appendix(prompt: str) -> str:
+    """剔除 deep 编排 user prompt 中「恰一段」附录块（前导 "\\n\\n" + APPENDIX_OPEN…APPENDIX_CLOSE）。
+
+    无附录（附录材料全空）→ 原样返回；边界多于一处 / 不成对 / 位置不在
+    精选卡之后、【用户行程请求】之前 → AssertionError。
+    """
+    from trip_agent.distill import APPENDIX_CLOSE, APPENDIX_OPEN
+    assert prompt.count(APPENDIX_OPEN) == prompt.count(APPENDIX_CLOSE) <= 1
+    if APPENDIX_OPEN not in prompt:
+        return prompt
+    start = prompt.index(APPENDIX_OPEN)
+    end = prompt.index(APPENDIX_CLOSE) + len(APPENDIX_CLOSE)
+    assert start < prompt.index(APPENDIX_CLOSE)                   # OPEN 在 CLOSE 之前
+    assert prompt[start - 2:start] == "\n\n"                      # appendix_block = "\n\n" + 附录
+    assert prompt[end:end + len("\n\n【用户行程请求】")] == "\n\n【用户行程请求】"  # 紧贴请求段之前
+    return prompt[:start - 2] + prompt[end:]
+
+
 def test_pipeline_deep_preset_identical_to_default(tmp_path):
     """零行为变化硬标准：deep_preset（全开）与缺省（全关）的编排 prompt、sources 采集落盘
     逐字一致；tripData 与翻译输入仅多出 E7 声明两键（Task 4 起 declare 已实现：
     generationMode/reliability 由代码机械写入、不经 LLM，随数据流动进英文翻译），
-    剔除两键后逐字一致——其余四项（appendix/food/xhs_detail/link_check）尚未实现，仍零变化。"""
+    剔除两键后逐字一致。
+
+    Task 7（E1）起编排 user prompt 另有恰一段附录块（APPENDIX_OPEN…APPENDIX_CLOSE，
+    UGC 边界内），剔除后与缺省逐字一致；system prompt、调用次数不变。
+    本文件 FT 假件没有 search_notes/fetch_detail → xhs_details 为空，search_poi 回 None
+    → poi_facts 为空，food 为空，但 search_hotels 回 1 家 → 附录只含「酒店详情」一节
+    （非空，剔除路径真实生效）；若假件材料全空则附录为 ""、prompt 本就一致，剔除为恒等。"""
     from trip_agent.pipeline import deep_preset
     base, base_seen = _run_recording(tmp_path / "base")
     deep, deep_seen = _run_recording(tmp_path / "deep", enhancements=deep_preset())
     assert base_seen and len(deep_seen) == len(base_seen)
-    assert deep_seen[0] == base_seen[0]                     # 编排 prompt 逐字一致（声明在编排之后写入）
+    assert deep_seen[0][0] == base_seen[0][0]                     # system prompt 逐字一致
+    assert base.digest.appendix == "" and deep.digest.appendix   # 普通无附录、深度有附录（酒店节）
+    assert _strip_appendix(deep_seen[0][1]) == base_seen[0][1]    # 剔除附录块后编排 user prompt 逐字一致
     en_in = json.loads(deep_seen[1][1])                     # 翻译输入 = tripData JSON，随数据多出声明两键（spec D7）
     assert en_in.pop("generationMode") == "deep"
     assert en_in.pop("reliability") == deep.digest.reliability
