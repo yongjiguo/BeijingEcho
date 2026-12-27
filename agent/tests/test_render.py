@@ -51,9 +51,9 @@ def test_render_html_lang_attribute(tmp_path):
     # fixture 无顶层 lang 字段，故走显式 lang 参数：默认 zh → zh-CN，传 en → en
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     zh_out = render_html(data, tmp_path / "plan_zh.html")
-    assert '<html lang="zh-CN">' in zh_out.read_text(encoding="utf-8")
+    assert '<html lang="zh-CN"' in zh_out.read_text(encoding="utf-8")
     en_out = render_html(data, tmp_path / "plan_en.html", lang="en")
-    assert '<html lang="en">' in en_out.read_text(encoding="utf-8")
+    assert '<html lang="en"' in en_out.read_text(encoding="utf-8")
 
 # ---- 英文版共生成：render_markdown(lang="en")（默认 zh 完全向后兼容） ----
 

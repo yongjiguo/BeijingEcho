@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{LANG}}">
+<html lang="{{LANG}}" data-theme="{{TRIP_THEME}}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -439,10 +439,9 @@
   try { if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed"); } catch (e) {}
   </script>
 </head>
-<body data-theme="{{TRIP_THEME}}">
-<!-- B1 主题属性挂 body 而非 html：html 标签被 generate --check 与端到端测试按
-     `<html lang="xx">` 精确子串锁定，追加属性即失配；CSS 变量覆盖块挂在 body 上
-     经继承链对全部页面内容同样生效，classic 不写覆盖块外观逐字不变 -->
+<body>
+<!-- B1 主题属性 data-theme 挂 html 根元素（spec §5.1），四主题覆盖块经 CSS 变量
+     继承对全部页面内容生效；classic 不写覆盖块，外观逐字不变 -->
 <button type="button" class="back-agent" id="backAgent" hidden>
   <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></span>{{UI_BACK_AGENT}}
 </button>

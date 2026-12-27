@@ -382,7 +382,7 @@ def check(data, output_path, lang):
     if left:
         print("FAIL 残留占位符: %s" % left)
         failed = True
-    if ('<html lang="%s">' % UI[lang]["LANG"]) not in page:
+    if ('<html lang="%s"' % UI[lang]["LANG"]) not in page:
         print("FAIL 页面 lang 属性与 --lang %s 不符" % lang)
         failed = True
     m = EMBEDDED_RE.search(page)

@@ -100,7 +100,7 @@ def test_pipeline_generates_english_artifacts(tmp_path):
     assert result.en_md_path == tmp_path / "plan-en.md"
     assert result.en_html_path.exists() and result.en_md_path.exists()
     en_html = result.en_html_path.read_text(encoding="utf-8")
-    assert '<html lang="en">' in en_html and _EN_TITLE in en_html
+    assert '<html lang="en"' in en_html and _EN_TITLE in en_html
     en_md = result.en_md_path.read_text(encoding="utf-8")
     assert f"# {_EN_TITLE}" in en_md and "## Daily Itinerary" in en_md
     # 中文主产物不受影响
