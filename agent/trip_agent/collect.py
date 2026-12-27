@@ -299,8 +299,8 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     "crowd" 键（恒置于 xhs_detail 之后）；有材料 → 参考、无（xhs 不可用/搜索空）→
     估算。为假或无儿童老人时 crowd_notes=[]、不落盘、不加键。
 
-    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights（及 food、xhs_detail）各路
-    在池任务内计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用
+    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights（及 food、xhs_detail、
+    crowd）各路在池任务内计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用
     events）；本地游不发 collect.flights。既有 n3 事件零变化。
     """
     enhancements = enhancements or normal_preset()
