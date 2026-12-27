@@ -18,6 +18,11 @@ xhs_detail=True 时另写 xhs_details.json）→ events("n3", "采集完成")。
 - xhs_detail（深度模式 E3，仅 enhancements.xhs_detail=True 时存在）：对 xhs_notes 的
   top 2 笔记抓详情，有详情 → 参考；否则 → 估算（与 xhs_notes 口径一致）
 
+增量实体采集（深度模式 Task 12，`collect_entities`，独立于 collect 主流程）：对评审修订
+新增的景点/酒店即时采集——poi 走 search_poi 事实命中 → 实查，未命中 / hotel 走 web_search →
+参考，再失败 → 跳过；任何异常都吞掉（降级不阻塞）。产出 {"context": 逐行资料,
+"reliability": {原名: 等级}}（key 为实体原名而非维度名），供修订 prompt 回灌。
+
 工具方法经 `_resolve` 解析：顶层直挂方法（测试 FakeTools 风格）优先，
 其次子客户端属性（`Tools` dataclass 真实结构 tools.flyai.search_hotels 等）。
 """
@@ -344,3 +349,64 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         food=food,
         xhs_details=xhs_details,
     )
+
+
+def _safe_call(fn: Callable | None, *args) -> list[dict]:
+    """工具调用兜底：无工具 / 异常 / 空返回一律 → []；只保留 dict 项。"""
+    if fn is None:
+        return []
+    try:
+        data = fn(*args)
+    except Exception:
+        return []
+    return [d for d in (data or []) if isinstance(d, dict)]
+
+
+def collect_entities(dest: str, entities: list[dict], tools: object) -> dict:
+    """增量实体采集（深度模式 Task 12）：对评审修订新增的 0-3 个景点/酒店即时采集，
+    产出可直接塞进修订 prompt 的资料行；降级不阻塞——任何异常都吞掉，绝不抛。
+
+    poi：flyai search_poi(dest, POI_CATEGORY)（同 dest/类目结果相同，多个 poi 只调一次）
+    按规范化名（去括号后缀）取首个命中 → 整条 fact 作 json、等级「实查」；未命中 / 工具
+    失败 → web_search「dest name 门票 开放时间」有结果 → 前 3 条作 json、等级「参考」。
+    hotel：web_search「dest name 价格」有结果 → 前 3 条、等级「参考」。再失败 → 跳过该
+    实体（不写 reliability）。kind 不在 poi/hotel 或名字规范化后为空 → 跳过。
+
+    返回 {"context": str, "reliability": {原名: 等级}}：context 每实体一行
+    `- 【景点】原名：{json}` / `- 【酒店】原名：{json}`，按输入顺序以换行符拼接；
+    全部跳过 → {"context": "", "reliability": {}}。
+    """
+    # review → plan → distill → collect 已成依赖链，模块级导入 review 会循环，故调用时再导入
+    from .review import normalize_entity_name
+
+    try:
+        poi_fn = _resolve(tools, "search_poi", "flyai")
+        web_fn = _resolve(tools, "web_search", "search")
+        poi_facts: list[dict] | None = None  # 惰性：首个 poi 才调 search_poi，结果供后续 poi 复用
+        lines: list[str] = []
+        reliability: dict[str, str] = {}
+        for entity in entities:
+            kind = entity.get("kind")
+            name = entity.get("name")
+            norm = normalize_entity_name(name)
+            if kind not in ("poi", "hotel") or not norm:
+                continue
+            if kind == "poi":
+                if poi_facts is None:
+                    poi_facts = _safe_call(poi_fn, dest, POI_CATEGORY)
+                fact = next((d for d in poi_facts
+                             if normalize_entity_name(d.get("name")) == norm), None)
+                if fact is not None:
+                    lines.append(f"- 【景点】{name}：{json.dumps(fact, ensure_ascii=False)}")
+                    reliability[name] = "实查"
+                    continue
+                label, query = "景点", f"{dest} {name} 门票 开放时间"
+            else:
+                label, query = "酒店", f"{dest} {name} 价格"
+            results = _safe_call(web_fn, query)
+            if results:
+                lines.append(f"- 【{label}】{name}：{json.dumps(results[:3], ensure_ascii=False)}")
+                reliability[name] = "参考"
+        return {"context": "\n".join(lines), "reliability": reliability}
+    except Exception:
+        return {"context": "", "reliability": {}}

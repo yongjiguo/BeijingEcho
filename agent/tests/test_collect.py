@@ -5,7 +5,7 @@ from datetime import date
 from types import SimpleNamespace
 from trip_agent.models import TripRequest
 from trip_agent.tools import Tools
-from trip_agent.collect import collect
+from trip_agent.collect import collect, collect_entities
 from trip_agent.enhancements import Enhancements
 from trip_agent.kb import KB
 
@@ -399,3 +399,117 @@ def test_collect_xhs_details_cross_city_and_after_food(tmp_path):
     assert [d["id"] for d in b.xhs_details] == ["n1", "n2"]
     assert (tmp_path / "sources" / "food.json").exists()
     assert (tmp_path / "sources" / "xhs_details.json").exists()
+
+
+# ---- 深度模式 Task 12：实体增量采集器 collect_entities（景点事实优先、搜索兜底、失败降级） ----
+
+class EnrichTools:  # 顶层直挂假件：记录调用；poi / web 为固定返回值
+    def __init__(self, poi=None, web=None):
+        self.calls = []
+        self.poi, self.web = poi, web
+
+    def search_poi(self, city, category):
+        self.calls.append(("poi", city, category))
+        return self.poi
+
+    def web_search(self, q):
+        self.calls.append(("web", q))
+        return self.web
+
+
+WEB = [{"title": "恭王府攻略", "snippet": "门票 40 元，8:30-17:00"}]
+EMPTY = {"context": "", "reliability": {}}
+
+
+def test_collect_entities_poi_fact_hit():
+    """poi：search_poi(dest, 人文古迹) 结果按规范化名命中（括号后缀不参与比对，非取第一个）→
+    行文本 `- 【景点】原名：{fact json}`、等级「实查」；命中则不走 web_search。"""
+    from trip_agent.collect import POI_CATEGORY
+    fact = {"name": "恭王府", "ticket": 40, "hours": "8:30-17:00"}
+    t = EnrichTools(poi=[{"name": "景山公园", "ticket": 2}, fact])
+    out = collect_entities("北京", [{"kind": "poi", "name": "恭王府（后花园）"}], t)
+    assert "恭王府" in out["context"] and out["reliability"] == {"恭王府（后花园）": "实查"}
+    assert out["context"] == '- 【景点】恭王府（后花园）：{"name": "恭王府", "ticket": 40, "hours": "8:30-17:00"}'
+    assert t.calls == [("poi", "北京", POI_CATEGORY)]                 # 类目固定人文古迹；未走搜索兜底
+
+
+def test_collect_entities_falls_back_to_web_then_empty():
+    """poi 未命中 → web_search「dest name 门票 开放时间」有结果 → 前 3 条 json、等级「参考」；
+    web 也 None / [] / 无工具 → 该实体跳过：{"context": "", "reliability": {}}。"""
+    from trip_agent.collect import POI_CATEGORY
+    t = EnrichTools(poi=[{"name": "景山公园"}], web=WEB)
+    out = collect_entities("北京", [{"kind": "poi", "name": "恭王府"}], t)
+    assert out == {"context": '- 【景点】恭王府：' + json.dumps(WEB, ensure_ascii=False),
+                   "reliability": {"恭王府": "参考"}}
+    assert t.calls == [("poi", "北京", POI_CATEGORY), ("web", "北京 恭王府 门票 开放时间")]
+
+    t2 = EnrichTools(poi=None, web=None)                                # poi 工具无结果 + web 无结果
+    assert collect_entities("北京", [{"kind": "poi", "name": "恭王府"}], t2) == EMPTY
+    assert collect_entities("北京", [{"kind": "poi", "name": "恭王府"}], object()) == EMPTY  # 啥工具都没有
+    assert collect_entities("北京", [], EnrichTools()) == EMPTY          # 无新增实体
+
+
+def test_collect_entities_hotel_web_reference():
+    """hotel：web_search「dest name 价格」有结果 → 只取前 3 条 json、等级「参考」；
+    web 空 → 跳过；全程不调 search_poi。"""
+    web = [{"title": f"北京饭店报价 {i}", "snippet": "…"} for i in range(5)]
+    t = EnrichTools(web=web)
+    out = collect_entities("北京", [{"kind": "hotel", "name": "北京饭店"}], t)
+    assert out == {"context": '- 【酒店】北京饭店：' + json.dumps(web[:3], ensure_ascii=False),
+                   "reliability": {"北京饭店": "参考"}}
+    assert t.calls == [("web", "北京 北京饭店 价格")]
+
+    t2 = EnrichTools(web=[])
+    assert collect_entities("北京", [{"kind": "hotel", "name": "北京饭店"}], t2) == EMPTY
+    assert t2.calls == [("web", "北京 北京饭店 价格")]                      # 空结果也算调用过
+
+
+def test_collect_entities_tool_raises_returns_empty():
+    """search_poi 与 web_search 都抛 RuntimeError → {"context": "", "reliability": {}}，不抛；
+    非法实体（非 dict）同样被外层兜底吞掉。"""
+    class _Raises(EnrichTools):
+        def search_poi(self, city, category):
+            self.calls.append(("poi", city, category))
+            raise RuntimeError("flyai CLI exit=1")
+
+        def web_search(self, q):
+            self.calls.append(("web", q))
+            raise RuntimeError("search timeout")
+
+    t = _Raises()
+    out = collect_entities("北京", [{"kind": "poi", "name": "恭王府"}, {"kind": "hotel", "name": "北京饭店"}], t)
+    assert out == EMPTY
+    assert [c[0] for c in t.calls] == ["poi", "web", "web"]             # 两路都确被调用并抛出
+    assert collect_entities("北京", ["not-a-dict"], EnrichTools()) == EMPTY
+
+
+def test_collect_entities_order_and_single_poi_fetch():
+    """多实体按输入顺序逐行拼接；多个 poi 共用一次 search_poi（同 dest/类目，不重复外呼）；
+    未知 kind 跳过；reliability 以原名为 key。"""
+    t = EnrichTools(poi=[{"name": "恭王府", "ticket": 40}, {"name": "景山公园", "ticket": 2}], web=WEB)
+    ents = [{"kind": "hotel", "name": "北京饭店"}, {"kind": "poi", "name": "景山公园"},
+            {"kind": "restaurant", "name": "全聚德"}, {"kind": "poi", "name": "恭王府（后花园）"}]
+    out = collect_entities("北京", ents, t)
+    assert out["context"].splitlines() == [
+        "- 【酒店】北京饭店：" + json.dumps(WEB, ensure_ascii=False),
+        '- 【景点】景山公园：{"name": "景山公园", "ticket": 2}',
+        '- 【景点】恭王府（后花园）：{"name": "恭王府", "ticket": 40}',
+    ]
+    assert out["reliability"] == {"北京饭店": "参考", "景山公园": "实查", "恭王府（后花园）": "实查"}
+    assert [c[0] for c in t.calls] == ["web", "poi"]                   # hotel 先走 web；两 poi 只触发一次 search_poi
+    assert "全聚德" not in out["context"]
+
+
+def test_collect_entities_walks_nested_tools_clients():
+    """真实 Tools 形状（嵌套 flyai / search 客户端）也能解析：poi 走 tools.flyai.search_poi，
+    兜底 / hotel 走 tools.search.web_search。"""
+    tools = Tools(
+        flyai=SimpleNamespace(search_poi=lambda city, category: [
+            {"name": "颐和园", "ticketInfo": {"price": 30}}, {"name": "景山公园"}]),
+        search=SimpleNamespace(web_search=lambda q: WEB),
+    )
+    ents = [{"kind": "poi", "name": "颐和园（昆明湖）"}, {"kind": "poi", "name": "北海公园"},
+            {"kind": "hotel", "name": "北京饭店"}]
+    out = collect_entities("北京", ents, tools)
+    assert out["reliability"] == {"颐和园（昆明湖）": "实查", "北海公园": "参考", "北京饭店": "参考"}
+    assert out["context"].count("\n") == 2 and "- 【酒店】北京饭店" in out["context"]
