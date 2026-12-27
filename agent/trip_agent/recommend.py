@@ -359,7 +359,7 @@ def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> C
     fit_map = _name_map(phase_c, "candidates", "fit_reason")
     note_map = _name_map(phase_c, "candidates", "xhs_note")  # B4：讨论印证复用同款 map
 
-    # ---- 组装六键候选卡（缺一补默认，防 KeyError 穿透） ----
+    # ---- 组装七键候选卡（缺一补默认，防 KeyError 穿透） ----
     candidates = [
         {
             "name": row["name"],
