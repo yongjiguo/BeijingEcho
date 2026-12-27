@@ -287,6 +287,35 @@ def test_chat_candidates_via_hard_gate(monkeypatch, tmp_path):
     assert cand["candidates"][0]["rain_days"] is not None
     assert any(ev == "state" and "destination" in data["missing"] for ev, data in events)
 
+def test_candidates_event_carries_dropped(monkeypatch, tmp_path):
+    """B5：SSE candidates 事件透出 dropped（severe 剔除候选及其理由）——
+    monkeypatch recommend_destinations 返回带 dropped 的 CandidateCard，事件原样透传。"""
+    from types import SimpleNamespace
+    from trip_agent.recommend import CandidateCard
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    import trip_agent.api as api_mod
+    import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
+    responses = iter([
+        '{"reply": "想去暖和的地方呀", "patch": {"origin":"成都","start_date":"2026-12-26","days":4,"adults":2}, "destination_vague": true}',
+    ])
+    def fake_llm_factory():
+        llm = llm_mod.LLM(api_key="test")
+        llm._chat = lambda s, u, mt: next(responses)
+        return llm
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(fake_llm_factory))
+    monkeypatch.setattr(api_mod, "_default_tools", lambda: SimpleNamespace())
+    dropped = [{"name": "x", "reason": "r"}]
+    card = CandidateCard(
+        candidates=[{"name": "y", "transport_est": "", "rain_days": None, "weather_note": "",
+                     "fit_reason": "", "xhs_note": "", "season_note": ""}],
+        reply="推荐y", dropped=dropped)
+    monkeypatch.setattr(api_mod, "recommend_destinations", lambda state, llm, tools: card)
+    r = client.post("/api/chat", json={"message": "12月底从成都出发去暖和的地方玩4天，两个人"})
+    events = _parse_sse(r.text)
+    cand = next(data for ev, data in events if ev == "candidates")
+    assert cand["dropped"] == dropped  # dropped 键随 candidates 事件透出
+
 # ---- 方案 A（用户验收反馈）：要素齐后须显式确认才起规划，防"追问与自动开工矛盾" ----
 
 def test_chat_ready_with_confirm_word_starts_plan(monkeypatch, tmp_path):

@@ -193,7 +193,7 @@ export function useChat() {
       } else if (ev === "candidates") {
         const reply = data && data.reply;
         if (reply) appendBlocks({ type: "message", role: "assistant", text: reply });
-        appendBlocks({ type: "candidates", candidates: (data && data.candidates) || [] });
+        appendBlocks({ type: "candidates", candidates: (data && data.candidates) || [], dropped: (data && data.dropped) || [] });
       } else if (ev === "progress") {
         // 规划已开工 → 移除「开始规划」CTA（不再需要，且避免旧按钮残留）。
         setBlocks((prev) => prev.filter((b) => b.type !== "cta"));

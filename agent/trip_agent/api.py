@@ -831,7 +831,8 @@ def create_app(db_path: Path, runs_dir: Path,
                 card = recommend_destinations(state, chat_mod._default_llm(),
                                               _default_tools())
                 yield _sse("candidates",
-                           {"candidates": card.candidates, "reply": card.reply})
+                           {"candidates": card.candidates, "reply": card.reply,
+                            "dropped": card.dropped})  # B5：severe 剔除候选随事件透出
             elif confirm_branch:
                 # 用户显式确认 → 起规划（同 /api/plan 桥接；同样带最近对话）
                 yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})

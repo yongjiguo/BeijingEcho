@@ -2,12 +2,15 @@
 
 接口契约（Task 5 编排消费）：
 - recommend_destinations(state, llm, tools) -> CandidateCard
-- CandidateCard dataclass：candidates（list[dict]，每项逐字锁定六键
-  name / transport_est / rain_days / weather_note / fit_reason / xhs_note）+ reply 文案
+- CandidateCard dataclass：candidates（list[dict]，每项逐字锁定七键
+  name / transport_est / rain_days / weather_note / fit_reason / xhs_note /
+  season_note）+ reply 文案 + dropped（B5 severe 季节风险剔除候选 [{"name", "reason"}]）
 
 流程（spec §5 N2 降级版 + B4 推荐反推），三次 LLM 调用顺序固定：
 - Phase A 候选生成：prompt 携带出发地/出行月份/人群（adults/elders/children）/
-  偏好/天数，要求输出 {"candidates": [{"name", "reason"}]}（3-5 个）；B4 起此前
+  偏好/天数，要求输出 {"candidates": [{name/reason/season_note/season_risk}],
+  "dropped": [{"name", "reason"}]}（3-5 个；B5 起 season_risk=severe 机械剔除进
+  dropped，全 severe 时取回最轻一个保底 ≥1 候选）；B4 起此前
   先调飞猪 keyword-search 取「{出发地}出发 {days}日游」在售商品标题（前 10 条）
   注入市场参考块（带边界句，防幻觉归因）——LLM 从真实在售目的地里选
 - Phase B2 天气：ThreadPoolExecutor(max_workers=4) 并行查各候选未来 days 天
@@ -27,15 +30,15 @@
 1 次小红书（且仅候选 ≥2 时）。工具缺失/异常/None 一律静默降级为 []，
 prompt 恢复无证据块基线形态（零行为变化护栏见 test_b4_no_tools_prompt_unchanged）。
 
-candidate 六键缺一必须补默认（防 KeyError 穿透到下游）：name 缺失的候选
-项直接丢弃；transport_est / fit_reason / xhs_note 缺失补 ""；rain_days /
-weather_note 按天气规则取值。测试模式：LLM._chat 实例属性覆盖（LLM_with）
+candidate 七键缺一必须补默认（防 KeyError 穿透到下游）：name 缺失的候选
+项直接丢弃；transport_est / fit_reason / xhs_note / season_note 缺失补 ""；
+rain_days / weather_note 按天气规则取值。测试模式：LLM._chat 实例属性覆盖（LLM_with）
 + FakeTools 鸭子类型传入，全程不真实外呼。
 """
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from .llm import LLM
@@ -48,6 +51,7 @@ from .tools import Tools
 RAIN_KEYWORDS = ("rain", "drizzle", "thunder", "showers", "雨", "雷")
 WEATHER_UNAVAILABLE = "天气数据暂不可用"
 MAX_CANDIDATES = 5  # Phase A 上限（prompt 要求 3-5 个，超出的机械截断）
+SEASON_RISKS = ("none", "minor", "severe")  # season_risk 白名单（其它值容错为 none）
 WEATHER_WORKERS = 4
 
 RECOMMEND_SYSTEM = (
@@ -56,8 +60,11 @@ RECOMMEND_SYSTEM = (
 )
 
 PHASE_A_INSTRUCTION = (
-    '请推荐 3-5 个适合的目的地。只输出 JSON：'
-    '{"candidates": [{"name": "目的地名", "reason": "推荐理由"}]}'
+    '请推荐 3-5 个适合的目的地，并结合出行月份评估各候选的季节适配度'
+    '（不适合的放入 dropped）。只输出 JSON：'
+    '{"candidates": [{"name": "目的地名", "reason": "推荐理由", '
+    '"season_note": "一句话季节提示", "season_risk": "none|minor|severe"}], '
+    '"dropped": [{"name": "不适合的目的地", "reason": "排除理由"}]}'
 )
 PHASE_B_INSTRUCTION = (
     '请基于常识估算从出发地到各候选地的交通方式、耗时与人均费用。只输出 JSON：'
@@ -73,10 +80,11 @@ PHASE_C_INSTRUCTION = (
 
 @dataclass
 class CandidateCard:
-    """N2 推荐卡：候选五键列表 + 对比 reply 文案。"""
+    """N2 推荐卡：候选七键列表 + 对比 reply 文案 + severe 剔除候选（B5）。"""
 
     candidates: list[dict]
     reply: str
+    dropped: list[dict] = field(default_factory=list)  # [{"name", "reason"}]，无 season_risk 键
 
 
 def _month_text(start_date: str | None) -> str:
@@ -214,6 +222,51 @@ def _name_map(data: dict, list_key: str, value_key: str) -> dict[str, str]:
     return mapping
 
 
+def _pick_candidates(phase_a: dict) -> tuple[list[dict], list[dict]]:
+    """B5 Phase A 解析：候选（name 缺失丢弃、重复名去重、超 MAX_CANDIDATES 截断）
+    + season_risk=severe 机械剔除进 dropped；剔除后 picked 为空且 dropped 非空
+    → 取回 dropped 里 season_risk 最轻的一个（并列取原序首，稳定可测）保底，
+    保证至少 1 个候选。
+
+    返回 (picked, dropped)：
+    - picked 项 {"name", "reason", "season_note", "season_risk"}（note 缺省 ""，
+      risk 缺省/不在白名单 → "none"）
+    - dropped 项 {"name", "reason"}（note 非空时 reason 组合「（季节提示：note）」）
+    """
+    raw = phase_a.get("candidates") if isinstance(phase_a, dict) else None
+    items: list[dict] = []
+    seen: set[str] = set()
+    for item in raw or []:
+        name = str(item.get("name", "")).strip() if isinstance(item, dict) else ""
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        reason = item.get("reason")
+        note = item.get("season_note")
+        risk = item.get("season_risk")
+        items.append({
+            "name": name,
+            "reason": str(reason) if reason is not None else "",
+            "season_note": str(note) if note is not None else "",
+            "season_risk": risk if risk in SEASON_RISKS else "none",  # 无效值容错
+        })
+    kept: list[dict] = []   # 非 severe 候选（结构化 picked 项）
+    severe: list[dict] = []  # severe 候选（待进 dropped；保底取回时从中移除）
+    for item in items:
+        (severe if item["season_risk"] == "severe" else kept).append(item)
+    if not kept and severe:  # 保底：剔除后为空 → 取回最轻者（并列取原序首）
+        idx = min(range(len(severe)),
+                  key=lambda i: SEASON_RISKS.index(severe[i]["season_risk"]))
+        kept = [severe.pop(idx)]
+    dropped: list[dict] = []
+    for item in severe:
+        reason = item["reason"]
+        if item["season_note"]:
+            reason = f"{reason}（季节提示：{item['season_note']}）"
+        dropped.append({"name": item["name"], "reason": reason})
+    return kept[:MAX_CANDIDATES], dropped
+
+
 def _resolve(tools: object, name: str, *clients: str) -> Callable | None:
     """按名字解析工具方法：顶层直挂优先，其次 tools.<client>.<name>；都没有 → None。
     （与 collect.py 同款风格：兼容测试 FakeTools 顶层形态与真实 Tools 聚合形态。）"""
@@ -273,22 +326,12 @@ def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> C
     """N2 目的地推荐：Phase A 候选 → Phase B2 并行天气 → Phase B 交通 → Phase C 文案。
     B4：Phase A 前飞猪反推在售线路（1 次外呼）；候选 ≥2 时 Phase C 前小红书验证
     （1 次外呼）；全程外部调用 ≤2 次。"""
-    # ---- Phase A：候选生成（name 缺失的候选丢弃，超 5 个截断）；先取飞猪在售标题作市场参考 ----
+    # ---- Phase A：候选生成（name 缺失丢弃/重复去重/超 5 截断；B5 severe 机械剔除）----
+    # 先取飞猪在售标题作市场参考
     market_titles = _flyai_titles(tools, state)
     phase_a = llm.complete_json(RECOMMEND_SYSTEM, _phase_a_user(state, market_titles))
-    raw = phase_a.get("candidates") if isinstance(phase_a, dict) else None
-    picked: list[tuple[str, str]] = []  # (name, reason)
-    seen: set[str] = set()
-    for item in raw or []:
-        name = str(item.get("name", "")).strip() if isinstance(item, dict) else ""
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        reason = item.get("reason") if isinstance(item, dict) else None
-        picked.append((name, str(reason) if reason is not None else ""))
-        if len(picked) >= MAX_CANDIDATES:
-            break
-    names = [name for name, _ in picked]
+    picked, dropped = _pick_candidates(phase_a)  # 项为结构化 dict（name/reason/season_note/season_risk）
+    names = [item["name"] for item in picked]
 
     # ---- Phase B2：并行天气 ----
     forecasts = _fetch_all_forecasts(tools, names, state.days or 0)
@@ -299,14 +342,15 @@ def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> C
 
     # ---- Phase C：对比文案 ----
     rows = []
-    for name, reason in picked:
-        rain_days, weather_note = _weather_of(forecasts.get(name, []))
+    for item in picked:
+        rain_days, weather_note = _weather_of(forecasts.get(item["name"], []))
         rows.append({
-            "name": name,
-            "reason": reason,
+            "name": item["name"],
+            "reason": item["reason"],
+            "season_note": item["season_note"],  # B5：季节提示随对比数据入 Phase C
             "rain_days": rain_days,
             "weather_note": weather_note,
-            "transport_est": est_map.get(name, ""),
+            "transport_est": est_map.get(item["name"], ""),
         })
     # ---- Phase C：对比文案；候选 ≥2 时先取小红书近期讨论标题作舆情参考（第 2 次外呼） ----
     xhs_titles = _xhs_titles(tools, names[:2], state) if len(names) >= 2 else []
@@ -324,7 +368,8 @@ def recommend_destinations(state: RequirementState, llm: LLM, tools: Tools) -> C
             "weather_note": row["weather_note"],
             "fit_reason": fit_map.get(row["name"], ""),
             "xhs_note": note_map.get(row["name"], ""),
+            "season_note": row["season_note"],  # B5：候选卡携带季节提示（缺省 ""）
         }
         for row in rows
     ]
-    return CandidateCard(candidates=candidates, reply=reply)
+    return CandidateCard(candidates=candidates, reply=reply, dropped=dropped)

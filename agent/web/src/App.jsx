@@ -31,7 +31,7 @@ function renderBlock(b, i, ctx) {
     case "requirement":
       return <RequirementBar key={i} requirement={b.requirement} missing={b.missing} />;
     case "candidates":
-      return <CandidateGrid key={i} candidates={b.candidates} onPick={onPick} />;
+      return <CandidateGrid key={i} candidates={b.candidates} dropped={b.dropped} onPick={onPick} />;
     case "timeline":
       return (
         <StepTimeline key={i} steps={b.steps} current={b.current} finished={b.finished} />

@@ -1,6 +1,6 @@
 # agent/tests/test_recommend.py
 from trip_agent.recommend import (recommend_destinations, CandidateCard, _rain_days_of,
-                                  _month_label, PHASE_C_INSTRUCTION)
+                                  _month_label, PHASE_C_INSTRUCTION, _pick_candidates)
 from trip_agent.requirement import RequirementState
 from trip_agent.llm import LLM
 
@@ -62,7 +62,7 @@ def test_candidate_fields_default_filled():
     assert names == ["西双版纳", "桂林"]  # 无 name 候选已丢弃，顺序保留
     banna = card.candidates[0]
     assert set(banna.keys()) == {"name", "transport_est", "rain_days", "weather_note",
-                                 "fit_reason", "xhs_note"}  # B4 起候选卡为六键
+                                 "fit_reason", "xhs_note", "season_note"}  # B5 起候选卡为七键
     assert banna["transport_est"] == "" and banna["fit_reason"] == ""
     assert banna["rain_days"] == 0  # FakeTools 对非大理返回 sunny
     guilin = card.candidates[1]
@@ -188,8 +188,11 @@ def test_b4_no_tools_prompt_unchanged():
         "- 偏好：无特别偏好\n"
         "- 行程天数：5 天\n"
         "- 目的地：由你推荐\n\n"
-        "请推荐 3-5 个适合的目的地。只输出 JSON："
-        '{"candidates": [{"name": "目的地名", "reason": "推荐理由"}]}'
+        "请推荐 3-5 个适合的目的地，并结合出行月份评估各候选的季节适配度"
+        "（不适合的放入 dropped）。只输出 JSON："
+        '{"candidates": [{"name": "目的地名", "reason": "推荐理由", '
+        '"season_note": "一句话季节提示", "season_risk": "none|minor|severe"}], '
+        '"dropped": [{"name": "不适合的目的地", "reason": "排除理由"}]}'
     )
     assert prompts[1] == (
         "出发地：成都\n预算：未提供\n候选目的地：三亚、大理\n\n"
@@ -197,9 +200,9 @@ def test_b4_no_tools_prompt_unchanged():
         '{"estimates": [{"name": "目的地名", "transport_est": "如：直飞约2.5h ≈¥900/人"}]}'
     )
     expected_rows = repr([
-        {"name": "三亚", "reason": "12月温暖", "rain_days": 0,
+        {"name": "三亚", "reason": "12月温暖", "season_note": "", "rain_days": 0,
          "weather_note": "天气覆盖未来 5 天，均温 15℃", "transport_est": "直飞约2.5h ≈¥900/人"},
-        {"name": "大理", "reason": "风花雪月", "rain_days": 5,
+        {"name": "大理", "reason": "风花雪月", "season_note": "", "rain_days": 5,
          "weather_note": "天气覆盖未来 5 天，均温 15℃", "transport_est": "中转约6h ≈¥700/人"},
     ])
     assert prompts[2] == f"【候选对比数据】\n{expected_rows}\n\n{PHASE_C_INSTRUCTION}"
@@ -242,3 +245,100 @@ def test_b4_days_missing_skips_flyai():
     card = recommend_destinations(state, llm, tools)
     assert tools.flyai_queries == []
     assert "【市场在售线路" not in prompts[0]
+
+# ---------- B5 季节陷阱：season_note 标注 + severe 剔除 + dropped 透出 ----------
+
+def test_b5_severe_dropped_with_reason():
+    """severe(三亚) 被机械剔除进 dropped（reason 组合季节提示），picked 只含 minor(大理)
+    且候选卡带 season_note；Phase C 入参 rows 携带 season_note、不含被剔除候选。"""
+    prompts: list[str] = []
+    llm = _recording_llm([
+        '{"candidates": [{"name": "三亚", "reason": "海岛度假", "season_note": "1月海况不稳", "season_risk": "severe"}, '
+        '{"name": "大理", "reason": "风花雪月", "season_note": "冬季观鸟佳", "season_risk": "minor"}]}',
+        '{"estimates": [{"name": "大理", "transport_est": "中转约6h ≈¥700/人"}]}',
+        '{"reply": "推荐大理。", "candidates": [{"name": "大理", "fit_reason": "四季宜人"}]}',
+    ], prompts)
+    state = RequirementState(origin="成都", start_date="2026-01-10", days=4, adults=2)
+    card = recommend_destinations(state, llm, FakeTools())
+    assert [c["name"] for c in card.candidates] == ["大理"]  # severe 三亚已被剔除
+    assert card.candidates[0]["season_note"] == "冬季观鸟佳"
+    assert card.dropped == [{"name": "三亚", "reason": "海岛度假（季节提示：1月海况不稳）"}]
+    assert "season_note" in prompts[2] and "冬季观鸟佳" in prompts[2]  # Phase C rows 带季节提示
+    assert "1月海况不稳" not in prompts[2]  # 被剔除候选不进 Phase C
+
+def test_b5_all_severe_keeps_least_risky():
+    """全 severe → 剔除后 picked 为空 → 从 dropped 取回 season_risk 最轻的一个
+    （并列取序首，稳定可测），保证至少 1 个候选；dropped == 其余全部。"""
+    llm = LLM_with([
+        '{"candidates": [{"name": "呼伦贝尔", "reason": "草原骑马", "season_note": "1月草枯封草", "season_risk": "severe"}, '
+        '{"name": "西双版纳雨林", "reason": "徒步雨林", "season_note": "雨季蚂蟥多", "season_risk": "severe"}]}',
+        '{"estimates": [{"name": "呼伦贝尔", "transport_est": "直飞约3h"}]}',
+        '{"reply": "推荐呼伦贝尔。", "candidates": [{"name": "呼伦贝尔", "fit_reason": "唯一可行"}]}',
+    ])
+    state = RequirementState(origin="成都", start_date="2026-01-10", days=4, adults=2)
+    card = recommend_destinations(state, llm, FakeTools())
+    assert len(card.candidates) == 1  # 保底：至少 1 个候选
+    assert card.candidates[0]["name"] == "呼伦贝尔"  # 取 dropped 序首（最轻并列者）
+    assert card.candidates[0]["season_note"] == "1月草枯封草"
+    assert card.dropped == [{"name": "西双版纳雨林", "reason": "徒步雨林（季节提示：雨季蚂蟥多）"}]
+
+def test_b5_invalid_risk_treated_none():
+    """season_risk 非白名单值（"unknown"）→ 视为 none：候选保留、不进 dropped。"""
+    llm = LLM_with([
+        '{"candidates": [{"name": "厦门", "reason": "海滨", "season_note": "夏季台风", "season_risk": "unknown"}]}',
+        '{"estimates": [{"name": "厦门", "transport_est": "直飞约2.5h"}]}',
+        '{"reply": "推荐厦门。", "candidates": [{"name": "厦门", "fit_reason": "海滨"}]}',
+    ])
+    state = RequirementState(origin="成都", start_date="2026-12-26", days=4, adults=2)
+    card = recommend_destinations(state, llm, FakeTools())
+    assert [c["name"] for c in card.candidates] == ["厦门"]  # 无效 risk 不剔除
+    assert card.candidates[0]["season_note"] == "夏季台风"  # note 保留
+    assert card.dropped == []
+
+def test_b5_missing_fields_backward_compatible():
+    """旧形状 Phase A（无 season_* 无 dropped）→ 候选卡仍锁定六键（缺省回填不变），
+    season_note 缺省 ""、card.dropped == []（向后兼容，输出与现状一致）。"""
+    llm = LLM_with([
+        '{"candidates": [{"name": "三亚", "reason": "12月温暖"}, {"name": "大理", "reason": "风花雪月"}]}',
+        '{"estimates": [{"name": "三亚", "transport_est": "直飞约2.5h"}]}',
+        '{"reply": "推荐三亚。", "candidates": [{"name": "三亚", "fit_reason": "晴暖直飞"}]}',
+    ])
+    state = RequirementState(origin="成都", start_date="2026-12-26", days=5, adults=2)
+    card = recommend_destinations(state, llm, FakeTools())
+    assert [c["name"] for c in card.candidates] == ["三亚", "大理"]
+    sanya = card.candidates[0]
+    assert set(sanya.keys()) == {"name", "transport_est", "rain_days", "weather_note",
+                                 "fit_reason", "xhs_note", "season_note"}  # 六键 + season_note
+    assert sanya["season_note"] == "" and sanya["fit_reason"] == "晴暖直飞"
+    assert card.dropped == []
+
+def test_pick_candidates_unit():
+    """_pick_candidates 直调：混合 none/minor/severe → picked 顺序与四字段、dropped
+    内容（note 非空组合「（季节提示：…）」，note 空用原 reason）；无效 risk → none；
+    空/非 dict 输入 → ([], [])。"""
+    phase_a = {
+        "candidates": [
+            {"name": "甲", "reason": "r1", "season_note": "n1", "season_risk": "none"},
+            {"name": "乙", "reason": "r2", "season_note": "n2", "season_risk": "minor"},
+            {"name": "丙", "reason": "r3", "season_note": "n3", "season_risk": "severe"},
+            {"name": "丁", "reason": "r4"},                                # 缺省 → note ""/risk none
+            {"name": "丙", "reason": "dup"},                              # 重复名去重
+            {"reason": "noname"},                                         # 无 name 丢弃
+            {"name": "戊", "reason": "r5", "season_risk": "unknown"},     # 无效 risk → none
+            {"name": "己", "reason": "r6", "season_risk": "severe"},      # note 空 → 原 reason
+        ]
+    }
+    picked, dropped = _pick_candidates(phase_a)
+    assert picked == [
+        {"name": "甲", "reason": "r1", "season_note": "n1", "season_risk": "none"},
+        {"name": "乙", "reason": "r2", "season_note": "n2", "season_risk": "minor"},
+        {"name": "丁", "reason": "r4", "season_note": "", "season_risk": "none"},
+        {"name": "戊", "reason": "r5", "season_note": "", "season_risk": "none"},
+    ]
+    assert dropped == [
+        {"name": "丙", "reason": "r3（季节提示：n3）"},
+        {"name": "己", "reason": "r6"},  # season_note 为空 → 原样 reason
+    ]
+    assert _pick_candidates({}) == ([], [])
+    assert _pick_candidates({"candidates": []}) == ([], [])
+    assert _pick_candidates(None) == ([], [])
