@@ -14,8 +14,9 @@ xhs_detail=True 时另写 xhs_details.json）→ events("n3", "采集完成")。
 - flights 本地游（origin 为空或 origin == destination）：不查机票，标 本地游
 - weather：get_forecast 非空 → 实查；空 → 估算
 - xhs_notes：非 None → 参考；None → 估算
-- food（深度模式 E2，仅 enhancements.food=True 时存在）：flyai 美食类目有结果 → 实查；
-  否则小红书「目的地 美食 人均[ 亲子| 老人]」兜底，沿用 xhs 口径（参考 / 估算）
+- food（深度模式 E2，仅 enhancements.food=True 时存在）：小红书「目的地 美食 人均
+  [ 亲子| 老人]」主源有结果 → 参考；空 → web_search「dest 美食 推荐」兜底有结果 →
+  参考；皆空/异常 → 估算
 - xhs_detail（深度模式 E3，仅 enhancements.xhs_detail=True 时存在）：对 xhs_notes 的
   top 2 笔记抓详情，有详情 → 参考；否则 → 估算（与 xhs_notes 口径一致）
 
@@ -48,9 +49,8 @@ FACT_TTL_DAYS = 30
 # flyai CLI 的 --category 只接受固定枚举（自然风光/人文古迹/历史古迹/博物馆/园林花园…），
 # 旧值「景点」非法 → CLI exit=1 → 维度静默降级为空。取覆盖面最广的「人文古迹」。
 POI_CATEGORY = "人文古迹"
-# E2 美食路：flyai 美食类目（优先）；兜底走小红书人均笔记，只取 3 条（精选卡餐点 cap 5）
-FOOD_CATEGORY = "美食"
 XHS_LIMIT = 5
+# E2 美食路：小红书人均笔记为主源，只取 3 条（精选卡餐点 cap 5）；主源空 → web_search 兜底
 XHS_FOOD_LIMIT = 3
 # E3 笔记详情：对搜索到的 top 2 高赞笔记抓全文（深度模式）
 XHS_DETAIL_LIMIT = 2
@@ -66,8 +66,9 @@ EventFn = Callable[[str, str], None]
 class ResearchBundle:
     """N3 采集产物（Task 5 消费）。reliability 取值见模块 docstring。
 
-    food（深度模式 E2）：笔记形状 [{"title": 名称, "content": json 串}]，供 distill
-    `_meal_candidates` 线索字过滤直接消费；普通模式恒为空，且 reliability 无 "food" 键。
+    food（深度模式 E2）：笔记形状 [{"title", "content"}]（小红书笔记原样，或主源空时
+    web 结果经 _food_from_web 整形），供 distill `_meal_candidates` 线索字过滤直接消费；
+    普通模式恒为空，且 reliability 无 "food" 键。
 
     xhs_details（深度模式 E3）：xhs_notes 的 top 2 笔记全文（get_feed_detail 原样 dict，
     单篇失败跳过），供编排附录消费；普通模式恒为空，且 reliability 无 "xhs_detail" 键。
@@ -201,26 +202,35 @@ def _run_xhs(fn: Callable | None, keyword: str, limit: int = XHS_LIMIT) -> tuple
 
 
 def _collect_food(req: TripRequest, tools: object, xhs_fn: Callable | None) -> tuple[list[dict], str]:
-    """美食维度（深度模式 E2）：flyai 美食类目优先 → 实查；无结果/异常 → 小红书兜底（参考/估算）。
+    """美食维度（深度模式 E2）：小红书人均笔记为主源 → 参考；主源空时 web_search 兜底
+    （结果经 _food_from_web 整形）→ 参考；两路皆空 / 无工具 / 异常 → 估算。
 
-    flyai 结果整形为笔记形状 {"title": 名称, "content": json 串}，供 distill._meal_candidates
-    的线索字过滤直接消费。人群标签（B3）：有儿童加"亲子"、否则有老人加"老人"。
-    普通模式不调本函数（零行为变化）。
+    人群标签（B3）：有儿童加"亲子"、否则有老人加"老人"。web 兜底调用 try/except 包裹
+    （异常等价 web 空）。产物为笔记形状 {"title", "content"}，供 distill._meal_candidates
+    的线索字过滤直接消费。普通模式不调本函数（零行为变化）。
     """
     dest = req.destination
-    fly = _resolve(tools, "search_poi", "flyai")
-    raw: list | None = None
-    if fly is not None:
-        try:
-            raw = fly(dest, FOOD_CATEGORY)
-        except Exception:
-            raw = None
-    items = [d for d in (raw or []) if isinstance(d, dict) and d.get("name")]
-    if items:
-        return [{"title": d["name"], "content": json.dumps(d, ensure_ascii=False)}
-                for d in items], "实查"
     tag = " 亲子" if req.children else (" 老人" if req.elders else "")
-    return _run_xhs(xhs_fn, f"{dest} 美食 人均{tag}", XHS_FOOD_LIMIT)
+    food, rel = _run_xhs(xhs_fn, f"{dest} 美食 人均{tag}", XHS_FOOD_LIMIT)
+    if food:
+        return food, rel
+    web_fn = _resolve(tools, "web_search", "search")
+    if web_fn is not None:
+        try:
+            web = web_fn(f"{dest} 美食 推荐")
+        except Exception:
+            web = []
+        web = [d for d in (web or []) if isinstance(d, dict)]
+        if web:
+            return _food_from_web(web), "参考"
+    return [], "估算"
+
+
+def _food_from_web(results: list[dict]) -> list[dict]:
+    """web_search 结果整形为笔记形状：title 原样，content 取 snippet、缺 snippet 落整条 json。"""
+    return [{"title": r.get("title"),
+             "content": r.get("snippet") or json.dumps(r, ensure_ascii=False)}
+            for r in results]
 
 
 def _fetch_xhs_details(tools: object, notes: list[dict],

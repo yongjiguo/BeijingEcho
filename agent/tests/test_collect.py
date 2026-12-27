@@ -163,7 +163,7 @@ def test_collect_queries_flights_when_cross_city(tmp_path):
     assert bundle.flights and bundle.flights[0]["flightNo"] == "CA1"
 
 
-# ---- 深度模式 Task 5：E2 美食采集路（flyai 美食类目优先、小红书人均笔记兜底、B3 人群标签） ----
+# ---- 深度模式 T3：E2 美食采集修复（小红书主源 + web_search 兜底、B3 人群标签；flyai 死分支已删） ----
 
 REQ = TripRequest(None, "北京", "2026-12-19", 3, 2, 0, 0, None, [])  # 本地游，无儿童/老人
 
@@ -175,19 +175,23 @@ class FoodTools:  # 顶层直挂假件
     def search_flights(self, *a): return None
     def search_poi(self, city, category):
         self.categories.append(category)
-        return [{"name": "四季民福烤鸭店", "perPerson": 120}] if category == "美食" else None
+        return [{"name": "景山公园", "ticketInfo": {"price": 2}}]
     def search_notes(self, keyword, limit=5):
         self.keywords.append(keyword); return None
     def get_forecast(self, city, days): return [{"condition": "sunny", "high": 3, "low": -5}]
 
 
 class _FoodFallbackTools(FoodTools):
-    """search_poi 恒 None（含美食类目）→ 美食路走小红书兜底；notes 为 search_notes 的返回值。"""
+    """search_poi 恒 None；search_notes 记录 keyword/limit 并返回 notes；
+    web_search 记录查询词并返回 web（web_raises=True 时抛异常）——供美食 web 兜底断言。"""
 
-    def __init__(self, notes):
+    def __init__(self, notes, web=None, web_raises=False):
         super().__init__()
         self.notes = notes
         self.limits = []
+        self.web = web
+        self.web_raises = web_raises
+        self.web_queries = []
 
     def search_poi(self, city, category):
         self.categories.append(category)
@@ -198,32 +202,40 @@ class _FoodFallbackTools(FoodTools):
         self.limits.append(limit)
         return self.notes
 
+    def web_search(self, q):
+        self.web_queries.append(q)
+        if self.web_raises:
+            raise RuntimeError("search timeout")
+        return self.web
+
 
 def _timing_stages(events):
     return {json.loads(m)["stage"] for n, m in events if n == "timing"}
 
 
-def test_collect_food_when_enabled(tmp_path):
-    """food=True：flyai 美食类目命中 → 整形为笔记形状 {title, content=json 串}，标"实查"，
-    落 sources/food.json；flyai 命中则不走小红书兜底；food 键置于 xhs_notes 之后。"""
-    from trip_agent.collect import FOOD_CATEGORY
-    t = FoodTools()
+def test_collect_food_xhs_primary(tmp_path):
+    """food=True：小红书为主源——search_notes 有结果 → food 即笔记原样透传、标"参考"；
+    flyai search_poi 不再有美食路（categories 仅 POI 一路，flyai 死分支已删）；food 键
+    置于 xhs_notes 之后；落 sources/food.json；池任务内计时 stage=collect.food。"""
+    from trip_agent.collect import XHS_FOOD_LIMIT
+    notes = [{"title": "北京烤鸭人均攻略", "content": "四季民福 人均 150"}]
+    t = _FoodFallbackTools(notes)
     events = []
     b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path,
                 lambda n, m: events.append((n, m)), enhancements=Enhancements(food=True))
-    assert b.food == [{"title": "四季民福烤鸭店", "content": b.food[0]["content"]}]
-    assert "四季民福" in b.food[0]["content"] and "perPerson" in b.food[0]["content"]
-    assert json.loads(b.food[0]["content"]) == {"name": "四季民福烤鸭店", "perPerson": 120}  # content 为 json 串
-    assert b.reliability["food"] == "实查"
+    assert b.food == notes and b.reliability["food"] == "参考"
+    assert t.categories == ["人文古迹"]                              # 美食路不调 search_poi（仅 POI 一路）
+    assert t.keywords.count("北京 美食 人均") == 1                    # 主源关键词（无人群标签）
+    assert t.limits[t.keywords.index("北京 美食 人均")] == XHS_FOOD_LIMIT  # 只取 3 条
+    assert t.limits[t.keywords.index("北京 旅游 攻略")] == 5           # 攻略一路仍取 5 条（不变）
+    assert t.web_queries == []                                       # 主源命中 → 不走 web 兜底
     assert list(b.reliability) == ["flights", "hotels", "poi_facts", "weather", "xhs_notes", "food"]
     assert json.loads((tmp_path / "sources" / "food.json").read_text(encoding="utf-8")) == b.food
-    assert t.categories == ["人文古迹", FOOD_CATEGORY]              # POI 一路 + 美食一路（美食类目）
-    assert t.keywords == ["北京 旅游 攻略"]                          # flyai 命中 → 不调小红书美食兜底
-    assert "collect.food" in _timing_stages(events)                # 池任务内计时，stage=collect.food
+    assert "collect.food" in _timing_stages(events)                  # 池任务内计时，stage=collect.food
 
 
 def test_collect_food_disabled_unchanged(tmp_path):
-    """普通模式（food 缺省 False）零变化：不调美食类目、不查美食关键词、不写 food.json、
+    """普通模式（food 缺省 False）零变化：不查美食关键词、不写 food.json、
     reliability 键集合与顺序不变、不发 collect.food 打点。"""
     t = FoodTools()
     events = []
@@ -236,30 +248,76 @@ def test_collect_food_disabled_unchanged(tmp_path):
     assert "collect.food" not in _timing_stages(events)
 
 
-def test_collect_food_falls_back_to_xhs_then_estimate(tmp_path):
-    """flyai 美食类目无结果 → 小红书「目的地 美食 人均」兜底（只取 XHS_FOOD_LIMIT 条）：
-    search_notes 有结果 → "参考"（笔记原样透传）；返回 None / 无小红书客户端 → "估算"。"""
-    from trip_agent.collect import XHS_FOOD_LIMIT
-    notes = [{"title": "北京烤鸭人均攻略", "content": "四季民福 人均 150"}]
-    t = _FoodFallbackTools(notes)
+def test_collect_food_web_fallback(tmp_path):
+    """主源空（search_notes None / 空列表）→ web_search「dest 美食 推荐」兜底：
+    结果经 _food_from_web 整形为笔记形状 [{"title", "content": snippet}]，标"参考"。"""
+    t = _FoodFallbackTools(None, web=[{"title": "北京必吃榜", "snippet": "烤鸭 涮肉"}])
     b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
                 enhancements=Enhancements(food=True))
-    assert b.reliability["food"] == "参考" and b.food == notes
-    assert t.keywords.count("北京 美食 人均") == 1                    # 美食路兜底关键词（无人群标签）
-    assert t.limits[t.keywords.index("北京 美食 人均")] == XHS_FOOD_LIMIT
-    assert t.limits[t.keywords.index("北京 旅游 攻略")] == 5           # 攻略一路仍取 5 条（不变）
+    assert b.food == [{"title": "北京必吃榜", "content": "烤鸭 涮肉"}]
+    assert b.reliability["food"] == "参考"
+    assert t.web_queries == ["北京 美食 推荐"]
 
-    t2 = _FoodFallbackTools(None)
+    t2 = _FoodFallbackTools([], web=[{"title": "t", "snippet": "s"}])   # 主源空列表同样触发兜底
     b2 = collect(REQ, KB(tmp_path / "kb.sqlite"), t2, tmp_path, lambda n, m: None,
                  enhancements=Enhancements(food=True))
-    assert b2.reliability["food"] == "估算" and b2.food == []
+    assert b2.reliability["food"] == "参考"
 
-    class _NoXhsTools(_FoodFallbackTools):                           # 连 search_notes 都没有 → xhs_fn 为 None
-        search_notes = None
-    t3 = _NoXhsTools(None)
-    b3 = collect(REQ, KB(tmp_path / "kb.sqlite"), t3, tmp_path, lambda n, m: None,
+
+def test_collect_food_all_empty_estimates(tmp_path):
+    """主源空 + web 空 / 无 web_search 工具 → ([], "估算")，food.json 落 []。"""
+    t = _FoodFallbackTools(None, web=[])
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(food=True))
+    assert b.food == [] and b.reliability["food"] == "估算"
+    assert t.web_queries == ["北京 美食 推荐"]                       # web 被调过但无结果
+    assert json.loads((tmp_path / "sources" / "food.json").read_text(encoding="utf-8")) == []
+
+    t2 = _FoodFallbackTools(None)                                    # 连 web_search 都没有
+    b2 = collect(REQ, KB(tmp_path / "kb.sqlite"), t2, tmp_path, lambda n, m: None,
                  enhancements=Enhancements(food=True))
-    assert b3.reliability["food"] == "估算" and b3.reliability["xhs_notes"] == "估算"
+    assert b2.food == [] and b2.reliability["food"] == "估算"
+
+
+def test_collect_food_xhs_raises_degrades(tmp_path):
+    """search_notes 抛 RuntimeError、web_search 也抛 → food == [] 且
+    reliability["food"] == "估算"；collect 不抛，其余各路照常。"""
+    class _RaisesNotes(_FoodFallbackTools):
+        def search_notes(self, keyword, limit=5):
+            self.keywords.append(keyword)
+            self.limits.append(limit)
+            raise RuntimeError("xhs CLI exit=1")
+    t = _RaisesNotes(None, web_raises=True)
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(food=True))
+    assert b.food == [] and b.reliability["food"] == "估算"
+    assert b.reliability["hotels"] == "实查" and b.reliability["weather"] == "实查"
+    assert json.loads((tmp_path / "sources" / "food.json").read_text(encoding="utf-8")) == []
+
+
+def test_food_from_web_shape():
+    """_food_from_web：snippet 有 → content 取 snippet；snippet 缺失落整条 json 串。"""
+    from trip_agent.collect import _food_from_web
+    assert _food_from_web([{"title": "t", "snippet": "s"}]) == [{"title": "t", "content": "s"}]
+    assert _food_from_web([{"title": "t2"}]) == [
+        {"title": "t2", "content": json.dumps({"title": "t2"}, ensure_ascii=False)}]
+
+
+def test_collect_food_without_xhs_uses_web(tmp_path):
+    """连 search_notes 都没有（xhs_fn None）→ 主源直接空 → web 兜底照常生效（参考）；
+    web 也无结果 → 估算。"""
+    class _NoXhsTools(_FoodFallbackTools):                           # search_notes 缺失 → xhs_fn 为 None
+        search_notes = None
+    t = _NoXhsTools(None, web=[{"title": "w", "snippet": "ws"}])
+    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(food=True))
+    assert b.food == [{"title": "w", "content": "ws"}] and b.reliability["food"] == "参考"
+    assert b.reliability["xhs_notes"] == "估算"
+
+    t2 = _NoXhsTools(None)
+    b2 = collect(REQ, KB(tmp_path / "kb.sqlite"), t2, tmp_path, lambda n, m: None,
+                 enhancements=Enhancements(food=True))
+    assert b2.food == [] and b2.reliability["food"] == "估算"
 
 
 def test_collect_food_xhs_keyword_has_crowd_tag(tmp_path):
@@ -277,24 +335,6 @@ def test_collect_food_xhs_keyword_has_crowd_tag(tmp_path):
     assert food_keyword(0, 1) == "北京 美食 人均 老人"
     assert food_keyword(2, 2) == "北京 美食 人均 亲子"
     assert food_keyword(0, 0) == "北京 美食 人均"
-
-
-def test_collect_food_tool_raises_degrades(tmp_path):
-    """search_poi(美食) 抛异常（如 CLI exit≠0）→ 该路视为无结果走兜底；小红书也 None →
-    food == [] 且 reliability["food"] == "估算"；collect 不抛，其余各路照常。"""
-    class _RaisesTools(_FoodFallbackTools):
-        def search_poi(self, city, category):
-            self.categories.append(category)
-            if category == "美食":
-                raise RuntimeError("flyai CLI exit=1")
-            return None
-    t = _RaisesTools(None)
-    b = collect(REQ, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
-                enhancements=Enhancements(food=True))
-    assert "美食" in t.categories                                   # 美食类目确被调用并抛出
-    assert b.food == [] and b.reliability["food"] == "估算"
-    assert b.reliability["hotels"] == "实查" and b.reliability["weather"] == "实查"
-    assert json.loads((tmp_path / "sources" / "food.json").read_text(encoding="utf-8")) == []
 
 
 # ---- 深度模式 Task 6：E3 小红书高赞详情（xhs_detail=True 时对 top 2 笔记抓全文，失败降级） ----
@@ -394,7 +434,7 @@ def test_collect_xhs_details_cross_city_and_after_food(tmp_path):
     req = TripRequest("成都", "北京", "2026-12-19", 3, 2, 0, 0, None, [])
     b = collect(req, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
                 enhancements=Enhancements(food=True, xhs_detail=True))
-    assert b.reliability["flights"] == "估算" and b.reliability["food"] == "实查"
+    assert b.reliability["flights"] == "估算" and b.reliability["food"] == "参考"  # 小红书主源命中
     assert list(b.reliability) == ["flights", "hotels", "poi_facts", "weather", "xhs_notes", "food", "xhs_detail"]
     assert [d["id"] for d in b.xhs_details] == ["n1", "n2"]
     assert (tmp_path / "sources" / "food.json").exists()
