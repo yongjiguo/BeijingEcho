@@ -1,4 +1,4 @@
-"""trip_agent.enhancements — 深度模式增强项配置（五布尔开关 + 两档预设）。
+"""trip_agent.enhancements — 深度模式增强项配置（六布尔开关 + 两档预设）。
 
 深度模式 = 在生成初稿管线上按开关加增强项（docs/superpowers/specs/
 2026-12-27-deep-mode-design.md §3.2）。本模块只定义配置对象与预设，
@@ -23,6 +23,7 @@ class Enhancements:
     xhs_detail：E3 小红书高赞详情（collect 抓 top2 正文）
     link_check：E4 衔接验证（validate _check_links + 重排）
     declare：E7 可靠度声明区（机械汇总写入 tripData，不经 LLM）
+    crowd：B3 人群适配评估（collect 抓带娃/无障碍笔记+详情，附录【人群适配资料】）
     """
 
     appendix: bool = False
@@ -30,6 +31,7 @@ class Enhancements:
     xhs_detail: bool = False
     link_check: bool = False
     declare: bool = False
+    crowd: bool = False
 
 
 def normal_preset() -> Enhancements:
@@ -39,4 +41,4 @@ def normal_preset() -> Enhancements:
 
 def deep_preset() -> Enhancements:
     """深度模式预设：全部增强项开启。"""
-    return Enhancements(True, True, True, True, True)
+    return Enhancements(True, True, True, True, True, True)

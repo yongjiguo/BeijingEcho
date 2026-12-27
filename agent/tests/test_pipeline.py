@@ -299,8 +299,8 @@ def test_pipeline_cancel_none_unchanged(tmp_path):
 
 def test_enhancements_presets():
     from trip_agent.enhancements import Enhancements, normal_preset, deep_preset
-    assert normal_preset() == Enhancements(False, False, False, False, False)
-    assert deep_preset() == Enhancements(True, True, True, True, True)
+    assert normal_preset() == Enhancements(False, False, False, False, False, False)
+    assert deep_preset() == Enhancements(True, True, True, True, True, True)
 
 
 def test_pipeline_accepts_enhancements_without_behavior_change(tmp_path, monkeypatch):

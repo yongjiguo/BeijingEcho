@@ -360,3 +360,14 @@ def test_flight_options_nested_and_flat():
 def test_flight_line_renders_route():
     text = render_digest_text(DigestCard("", [{"flightNo": "KN5158", "depTime": "22:05", "arrTime": "00:30", "adultPrice": "340.00"}], [], [], [], [], reliability={}))
     assert "- KN5158 22:05→00:30 ¥340.00" in text
+
+
+# ---- 批C Task 8：附录第五节【人群适配资料】（排在【美食参考】之后） ----
+
+def test_appendix_crowd_section_after_food():
+    notes = [{"title": "带娃故宫", "desc": "午门有无障碍坡道，母婴室在箭亭"}]
+    a = build_appendix(bundle_full(crowd_notes=notes,
+                                   food=[{"title": "烤鸭", "content": "人均150"}]))
+    assert a.index("【人群适配资料】") > a.index("【美食参考】")
+    assert "午门有无障碍坡道" in a
+    assert "【人群适配资料】" not in build_appendix(bundle_full())

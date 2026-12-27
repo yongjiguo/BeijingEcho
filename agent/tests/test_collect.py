@@ -583,3 +583,67 @@ def test_hotels_exact_price_keeps_exact(tmp_path):
     req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
     bundle = collect(req, kb, ExactPriceTools(), tmp_path, lambda n, m: None)
     assert bundle.reliability["hotels"] == "实查"
+
+
+# ---- 批C Task 8：B3 人群适配采集（crowd=True 且有儿童/老人 → 小红书人群路 + 详情） ----
+
+def test_collect_crowd_when_children(tmp_path):
+    """crowd=True 且 children=1：查「北京 带娃 婴儿车 母婴室」（limit=2）→ 抓详情；
+    crowd_notes==详情、reliability["crowd"]=="参考" 且置于末位、crowd.json 落盘、
+    stage=collect.crowd 打点。"""
+    t = DetailTools()
+    events = []
+    req = TripRequest(None, "北京", "2026-12-19", 3, 2, 1, 0, None, [])
+    b = collect(req, KB(tmp_path / "kb.sqlite"), t, tmp_path,
+                lambda n, m: events.append((n, m)),
+                enhancements=Enhancements(crowd=True))
+    assert [k for k in t.keywords if "带娃" in k] == ["北京 带娃 婴儿车 母婴室"]
+    assert [d["id"] for d in b.crowd_notes] == ["n1", "n2"]
+    assert t.fetched == [("n1", "t1"), ("n2", None)]
+    assert b.reliability["crowd"] == "参考"
+    assert list(b.reliability)[-1] == "crowd"
+    assert json.loads((tmp_path / "sources" / "crowd.json").read_text(encoding="utf-8")) == b.crowd_notes
+    assert "collect.crowd" in _timing_stages(events)
+
+
+def test_collect_crowd_elders_keyword(tmp_path):
+    """crowd=True 且仅 elders=1：查「北京 带老人 无障碍 轮椅」，有详情 → 参考。"""
+    t = DetailTools()
+    req = TripRequest(None, "北京", "2026-12-19", 3, 2, 0, 1, None, [])
+    b = collect(req, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(crowd=True))
+    assert [k for k in t.keywords if "带老人" in k] == ["北京 带老人 无障碍 轮椅"]
+    assert b.crowd_notes and b.reliability["crowd"] == "参考"
+
+
+def test_collect_crowd_not_triggered(tmp_path):
+    """gate：crowd=True 但无儿童老人 → 不查人群词、无 crowd 键、不落 crowd.json；
+    crowd=False 但有儿童 → 同样零行为。"""
+    req = TripRequest(None, "北京", "2026-12-19", 3, 2, 0, 0, None, [])
+    t1 = DetailTools()
+    b1 = collect(req, KB(tmp_path / "kb1.sqlite"), t1, tmp_path, lambda n, m: None,
+                 enhancements=Enhancements(crowd=True))
+    assert not any("带娃" in k or "带老人" in k for k in t1.keywords)
+    assert "crowd" not in b1.reliability and b1.crowd_notes == []
+    assert not (tmp_path / "sources" / "crowd.json").exists()
+    req2 = TripRequest(None, "北京", "2026-12-19", 3, 2, 1, 0, None, [])
+    t2 = DetailTools()
+    b2 = collect(req2, KB(tmp_path / "kb2.sqlite"), t2, tmp_path, lambda n, m: None)
+    assert not any("带娃" in k for k in t2.keywords)
+    assert "crowd" not in b2.reliability
+
+
+def test_collect_crowd_xhs_none_estimates(tmp_path):
+    """xhs 不可用（search_notes 回 None）→ crowd_notes==[]、fetch_detail 不被调、
+    reliability["crowd"]=="估算"、crowd.json 落 []。"""
+    class _NoNotes(DetailTools):
+        def search_notes(self, keyword, limit=5):
+            self.keywords.append(keyword)
+            return None
+    t = _NoNotes()
+    req = TripRequest(None, "北京", "2026-12-19", 3, 2, 1, 0, None, [])
+    b = collect(req, KB(tmp_path / "kb.sqlite"), t, tmp_path, lambda n, m: None,
+                enhancements=Enhancements(crowd=True))
+    assert b.crowd_notes == [] and t.fetched == []
+    assert b.reliability["crowd"] == "估算"
+    assert json.loads((tmp_path / "sources" / "crowd.json").read_text(encoding="utf-8")) == []

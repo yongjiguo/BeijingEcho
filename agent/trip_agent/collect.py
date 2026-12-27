@@ -54,6 +54,8 @@ XHS_LIMIT = 5
 XHS_FOOD_LIMIT = 3
 # E3 笔记详情：对搜索到的 top 2 高赞笔记抓全文（深度模式）
 XHS_DETAIL_LIMIT = 2
+# B3 人群适配：取 2 条笔记并抓详情（儿童优先带娃词，否则老人无障碍词）
+XHS_CROWD_LIMIT = 2
 MAX_WORKERS = 4
 # 本地游（origin 为空或同城）：无跨城交通，机票维度跳过并标注此值
 LOCAL_TRAVEL = "本地游"
@@ -72,6 +74,10 @@ class ResearchBundle:
 
     xhs_details（深度模式 E3）：xhs_notes 的 top 2 笔记全文（get_feed_detail 原样 dict，
     单篇失败跳过），供编排附录消费；普通模式恒为空，且 reliability 无 "xhs_detail" 键。
+
+    crowd_notes（深度模式 B3）：人群适配材料——取 2 条带娃/无障碍笔记并抓详情
+    （有详情用详情，否则用搜索笔记原样）；仅 crowd=True 且有儿童/老人时非空，
+    普通/无人群恒为空，且 reliability 无 "crowd" 键。
     """
 
     flights: list[dict]
@@ -83,6 +89,7 @@ class ResearchBundle:
     reliability: dict[str, str]
     food: list[dict] = field(default_factory=list)
     xhs_details: list[dict] = field(default_factory=list)
+    crowd_notes: list[dict] = field(default_factory=list)
 
 
 def _resolve(tools: object, name: str, *clients: str) -> Callable | None:
@@ -258,6 +265,21 @@ def _fetch_xhs_details(tools: object, notes: list[dict],
     return out
 
 
+def _collect_crowd(req: TripRequest, tools: object, xhs_fn: Callable | None) -> tuple[list[dict], str]:
+    """人群适配维度（深度模式 B3）：儿童优先 → 「{dest} 带娃 婴儿车 母婴室」，否则老人 →
+    「{dest} 带老人 无障碍 轮椅」（调用方已 gate 住无人群的情况，函数内兜底 → ([], "估算")）。
+    取 XHS_CROWD_LIMIT 条笔记 → _fetch_xhs_details 抓详情，有详情用详情；
+    有材料 → 「参考」/ 无 → 「估算」。
+    """
+    dest = req.destination
+    keyword = f"{dest} 带娃 婴儿车 母婴室" if req.children else f"{dest} 带老人 无障碍 轮椅"
+    notes, _ = _run_xhs(xhs_fn, keyword, XHS_CROWD_LIMIT)
+    if not notes:
+        return [], "估算"
+    details = _fetch_xhs_details(tools, notes, XHS_CROWD_LIMIT)
+    return details or notes, "参考"
+
+
 def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             events: EventFn,
             enhancements: Enhancements | None = None) -> ResearchBundle:
@@ -270,6 +292,12 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     xhs_notes 的 top 2 笔记抓全文（collect.xhs_detail 打点，串行小步 +3-8s），结果落
     sources/xhs_details.json、reliability 加 "xhs_detail" 键（置于 food 之后）；为假时
     xhs_details=[]、不落盘、不加键、不调 fetch_detail。
+    crowd=True（B3，Task 8）：且有儿童/老人（gate：children or elders，两者皆无则零
+    行为）时，在 E3 之后同池串行小步——儿童优先查「{dest} 带娃 婴儿车 母婴室」、否则
+    老人查「{dest} 带老人 无障碍 轮椅」，取 2 条笔记并抓详情（有详情用详情，否则用
+    搜索笔记原样；collect.crowd 打点），结果落 sources/crowd.json、reliability 加
+    "crowd" 键（恒置于 xhs_detail 之后）；有材料 → 参考、无（xhs 不可用/搜索空）→
+    估算。为假或无儿童老人时 crowd_notes=[]、不落盘、不加键。
 
     耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights（及 food、xhs_detail）各路
     在池任务内计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用
@@ -301,6 +329,7 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
 
     food: list[dict] = []  # E2：普通模式恒空；food=True 时由池任务回填
     xhs_details: list[dict] = []  # E3：普通模式恒空；xhs_detail=True 时由池任务回填
+    crowd: list[dict] = []  # B3：普通/无人群恒空；crowd=True 且有儿童/老人时由池任务回填
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         fut_hotels = pool.submit(_timed_task, "collect.hotels", _flyai_or_search, fly_hotels,
                                  (req.destination, req.start_date, check_out),
@@ -333,6 +362,9 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         if enhancements.xhs_detail:  # E3：依赖 xhs_notes，须等 collect.xhs 结束后再提交（同池串行小步）
             xhs_details = pool.submit(_timed_task, "collect.xhs_detail",
                                       _fetch_xhs_details, tools, xhs_notes).result()
+        if enhancements.crowd and (req.children or req.elders):  # B3：人群适配（E3 后同池串行小步）
+            crowd, rel_crowd = pool.submit(_timed_task, "collect.crowd",
+                                           _collect_crowd, req, tools, xhs_fn).result()
 
     dumps = [("flights", flights), ("hotels", hotels), ("pois", pois),
              ("xhs", xhs_notes), ("weather", weather)]
@@ -349,6 +381,9 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     if enhancements.xhs_detail:
         dumps.append(("xhs_details", xhs_details))
         reliability["xhs_detail"] = "参考" if xhs_details else "估算"
+    if enhancements.crowd and (req.children or req.elders):
+        dumps.append(("crowd", crowd))
+        reliability["crowd"] = rel_crowd
     for name, payload in dumps:
         _dump(sources_dir / f"{name}.json", payload)
 
@@ -363,6 +398,7 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         reliability=reliability,
         food=food,
         xhs_details=xhs_details,
+        crowd_notes=crowd,
     )
 
 

@@ -339,14 +339,20 @@ def _food_lines(food: list[dict]) -> list[str]:
     return lines
 
 
+def _crowd_lines(notes: list[dict]) -> list[str]:
+    """人群适配资料逐条（B3）：与笔记详情同款形状容错与上限（≤ 500 字、R2 中和）。"""
+    return _xhs_detail_lines(notes)
+
+
 def _appendix_sections(bundle: ResearchBundle) -> list[str]:
-    """附录四节文本（节顺序 ① 笔记详情 ② POI 事实 ③ 酒店 top 5 ④ 美食），空材料节为空串。"""
+    """附录五节文本（节顺序 ① 笔记详情 ② POI 事实 ③ 酒店 top 5 ④ 美食 ⑤ 人群适配资料），空材料节为空串。"""
     sections: list[str] = []
     for title, lines in (
         ("【笔记详情】", _xhs_detail_lines(bundle.xhs_details)),
         ("【POI 事实】", _poi_fact_lines(bundle.poi_facts)),
         ("【酒店详情】", _hotel_lines(bundle.hotels)),
         ("【美食参考】", _food_lines(bundle.food)),
+        ("【人群适配资料】", _crowd_lines(bundle.crowd_notes)),
     ):
         if lines:
             sections.append("\n".join([title, *lines]))
@@ -382,7 +388,7 @@ def _fit_chars(prefix: str, text: str, token_budget: int) -> str:
 def build_appendix(bundle: ResearchBundle, token_budget: int = APPENDIX_TOKEN_BUDGET) -> str:
     """ResearchBundle → 编排附录文本（E1）：独立 token 预算，不计入精选卡预算。
 
-    节顺序 ① 笔记详情 ② POI 事实 ③ 酒店 top 5 ④ 美食，按序累加；放不下的那一节按字符
+    节顺序 ① 笔记详情 ② POI 事实 ③ 酒店 top 5 ④ 美食 ⑤ 人群适配资料，按序累加；放不下的那一节按字符
     截到剩余预算（二分最大前缀）后停止——尾部截断、先保前节。预算含 OPEN/CLOSE 边界行
     （整体估算 tokens ≤ token_budget）；材料全空或预算连边界都放不下 → ""。
     非空时整体包 APPENDIX_OPEN … APPENDIX_CLOSE（各占一行，R2：UGC 只在边界内出现）。
