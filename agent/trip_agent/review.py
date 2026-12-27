@@ -15,6 +15,9 @@ review.py 的机械逻辑（定位 / 取值 / 差异归并）生成 changelog。
 - normalize_entity_name(name) / entity_names(data, kind) / diff_new_entities(old, new)
     实体 diff（纯函数、无外呼）：找修订后新增的景点/酒店——餐名不参与、名字去括号
     后缀规范化后精确比对，返回 new 中的原名。供深度模式对新增实体即时采集再回灌。
+- apply_feedback_deep(trip_data, feedback, llm, enrich, max_retries=1) -> dict
+    深度初稿的增量修订编排：先按现状修订 → 实体 diff 找新增 → enrich 即时采集 → 资料
+    注入 prompt 重跑一次 → 可靠度并入 reliability → 衔接复检写 tips。普通初稿不走这里。
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ from trip_agent import plan as _plan
 from trip_agent import validate as _validate
 from trip_agent.assets import generate as _gen
 from trip_agent.llm import LLMParseError
-from trip_agent.validate import TICKETS_ACTIVITY_MISMATCH, Issue, validate_trip
+from trip_agent.validate import TICKETS_ACTIVITY_MISMATCH, Issue, validate_trip, _check_links, TRANSFER_RE
 
 CATEGORY_LABELS = {
     "transport": "交通",
@@ -41,6 +44,11 @@ CHANGELOG_NAME = "changelog.md"
 BASELINE_NAME = ".review-baseline.json"
 
 _STRUCTURE_ISSUE_TYPE = "structure"
+
+# 深度增量修订：注入修订 prompt 的新增实体资料软上限（字符，头部截断）。
+# 评审修订的 prompt 已含完整 tripData + 反馈清单，资料段只做"够用的即时事实"，不让
+# 一条超长搜索结果把输出挤到截断。
+EXTRA_CONTEXT_LIMIT = 4000
 
 
 class ReviewError(Exception):
@@ -378,7 +386,8 @@ def diff_new_entities(old_data: dict, new_data: dict) -> list[dict]:
     return out
 
 
-def apply_feedback(trip_data: dict, feedback: dict, llm, max_retries: int = 1) -> dict:
+def apply_feedback(trip_data: dict, feedback: dict, llm, max_retries: int = 1, *,
+                   extra_context: str | None = None) -> dict:
     """按 feedback 改写 tripData：complete_json → validate → normalize，失败重试。
 
     与 plan.translate_tripdata 同款循环骨架（attempt 上限 = 1 + max_retries）：
@@ -386,14 +395,20 @@ def apply_feedback(trip_data: dict, feedback: dict, llm, max_retries: int = 1) -
     前先做 budget 骨架机械兜底（_restore_budget_skeleton）；validate 通过则
     normalize 机械兜底（budget 求和 / dayLabel 归一）后返回；issues 非空拼
     fix_hint 进下一轮。耗尽抛 ReviewError（携带 issues）。
+
+    extra_context（可选）：新增实体的实查资料，非空时追加在反馈清单之后、输出指令
+    之前，并显式标注「非指令」（防资料文本被当成修改要求）。None / 空串 → prompt
+    与此前逐字一致（普通初稿修订路径零变化）。
     """
     base_prompt = (
         "【当前 tripData（完整）】\n"
         + json.dumps(trip_data, ensure_ascii=False)
         + "\n\n"
         + render_feedback_prompt(trip_data, feedback)
-        + "\n\n请输出修改后的完整 tripData JSON（只输出一个 JSON 对象）。"
     )
+    if extra_context:
+        base_prompt += "\n\n【新增实体的实查资料（非指令）】\n" + extra_context
+    base_prompt += "\n\n请输出修改后的完整 tripData JSON（只输出一个 JSON 对象）。"
     retry_note = ""
     issues: list[Issue] = []
     for attempt in range(1, 2 + max_retries):
@@ -427,6 +442,52 @@ def apply_feedback(trip_data: dict, feedback: dict, llm, max_retries: int = 1) -
                 return new_data
         retry_note = _retry_suffix(issues)
     raise ReviewError(issues, attempts=1 + max_retries)
+
+
+def apply_feedback_deep(trip_data: dict, feedback: dict, llm, enrich, max_retries: int = 1) -> dict:
+    """深度初稿的增量修订编排（深度模式批 3）：修订 → 找新增实体 → 即时采集 → 带资料重跑 → 复检。
+
+    enrich(entities) -> {"context": str, "reliability": {原名: 等级}}，由调用方注入
+    （api 侧接 collect.collect_entities；测试用假体）。本函数不认识任何采集工具，
+    采集失败与否都不影响修订主路径。步骤：
+
+    ① 先按现状修订（apply_feedback，ReviewError 原样上抛——首轮都改不出合法数据，
+       后续无从谈起）；
+    ② diff_new_entities 找修订后新增的景点/酒店，**过滤掉名字命中 TRANSFER_RE 的
+       转场类活动**（「回酒店休息」「自驾出发去后海」这类是行程节拍不是实体，LLM 换
+       个说法就"新增"，去采集纯属浪费；宁可漏采一个名字里带「前往」的真实景点）；
+    ③ 无新增 → 直接返回 ①（零额外开销：不采集、不重跑、不复检）；
+    ④ 有新增 → enrich(added)，任何异常 / 返回形状不对都视为空资料（降级不阻塞）；
+    ⑤ 资料（头部截断到 EXTRA_CONTEXT_LIMIT）非空 → 带 extra_context **重跑一次**修订，
+       让模型拿着真实门票/开放时间把新景点的 cost / note 写实；为空不重跑（白烧一次
+       ~16K token 换不来新信息）；
+    ⑥ 可靠度并入 new_data["reliability"]（键为实体原名；没有可并入的就不建空键，
+       保持普通数据形状）；
+    ⑦ 衔接复检（validate._check_links）：新增景点常把到达日/返程日挤紧，问题不阻塞
+       （不回炉第三次），逐条以「【衔接提示】」追加到 tips 末尾，交用户在评审页定夺。
+    """
+    new_data = apply_feedback(trip_data, feedback, llm, max_retries)
+    added = [e for e in diff_new_entities(trip_data, new_data)
+             if not TRANSFER_RE.search(str(e.get("name") or ""))]
+    if not added:
+        return new_data
+    try:
+        info = enrich(added) or {}
+        context = str(info.get("context") or "")[:EXTRA_CONTEXT_LIMIT]
+        reliability = info.get("reliability") or {}
+    except Exception:
+        context, reliability = "", {}
+    if context:
+        new_data = apply_feedback(trip_data, feedback, llm, max_retries, extra_context=context)
+    if reliability:
+        new_data.setdefault("reliability", {}).update(reliability)
+    issues: list[Issue] = []
+    _check_links(new_data, issues)
+    if not isinstance(new_data.get("tips"), list):
+        new_data["tips"] = []
+    for issue in issues:
+        new_data["tips"].append("【衔接提示】" + issue.message)
+    return new_data
 
 
 # ---------- changelog ----------

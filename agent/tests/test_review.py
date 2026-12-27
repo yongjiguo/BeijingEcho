@@ -214,3 +214,176 @@ def test_diff_reports_new_poi_and_hotel():
     new["days"][0]["activities"].append({"time": "20:00", "name": "司马台长城（夜游）", "duration": "1h", "cost": 0, "transport": "", "note": ""})
     new["hotels"].append({"name": "北京饭店", "area": "", "pricePerNight": 800, "highlights": "", "rating": "4.6"})
     assert diff_new_entities(old, new) == [{"kind": "poi", "name": "司马台长城（夜游）"}, {"kind": "hotel", "name": "北京饭店"}]
+
+
+# ---------- 深度初稿增量修订（批 3 Task 13）：新增实体即时采集 → 注入二次修订 → 衔接复检 ----------
+
+def _with_new_poi(day_idx: int = 0, name: str = "司马台长城（夜游）", time: str = "20:00") -> dict:
+    """fixture 深拷贝 + 追加一个 fixture 里没有的景点（cost 0 → 门票合计不变，validate 可过）。"""
+    new = json.loads(json.dumps(load()))
+    new["days"][day_idx]["activities"].append(
+        {"time": time, "name": name, "duration": "1h", "cost": 0, "transport": "", "note": ""})
+    return new
+
+
+def test_apply_feedback_deep_enriches_new_entity_and_merges_reliability():
+    """修订新增景点 → enrich 收到 [{kind, 原名}] → 资料注入 prompt 重跑一次 → 可靠度并入 reliability。
+
+    景点名用「司马台长城（夜游）」：fixture 已有「慕田峪长城」，加「慕田峪长城（夜游）」
+    规范化后同名不算新增（见 test_diff_reports_new_poi_and_hotel）。
+    """
+    old = load()
+    new = _with_new_poi()
+    prompts = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: (prompts.append(u), json.dumps(new, ensure_ascii=False))[1]
+    seen = {}
+
+    def enrich(ents):
+        seen["ents"] = ents
+        return {"context": "- 【景点】司马台长城（夜游）：{\"ticket\": 40}",
+                "reliability": {"司马台长城（夜游）": "实查"}}
+
+    out = review.apply_feedback_deep(old, budget_feedback(), llm, enrich)
+    assert seen["ents"] == [{"kind": "poi", "name": "司马台长城（夜游）"}]
+    # 首轮按现状修订（无资料段）；有新增且资料非空 → 带资料重跑一次
+    assert len(prompts) == 2
+    assert "【新增实体的实查资料" not in prompts[0]
+    assert "【新增实体的实查资料（非指令）】\n- 【景点】司马台长城（夜游）" in prompts[1]
+    # 资料段在反馈清单之后、输出指令句之前
+    assert prompts[1].index("【逐条调整】") < prompts[1].index("【新增实体的实查资料") < prompts[1].index("请输出修改后的完整 tripData JSON")
+    assert out["reliability"]["司马台长城（夜游）"] == "实查"
+    assert validate_trip(out) == []
+
+
+def test_apply_feedback_deep_truncates_extra_context_to_soft_limit():
+    """资料软上限 4000 字符、头部截断：尾部标记不得进入 prompt。"""
+    old = load()
+    new = _with_new_poi()
+    prompts = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: (prompts.append(u), json.dumps(new, ensure_ascii=False))[1]
+    context = "甲" * 4000 + "乙" * 100
+
+    def enrich(ents):
+        return {"context": context, "reliability": {"司马台长城（夜游）": "参考"}}
+
+    review.apply_feedback_deep(old, budget_feedback(), llm, enrich)
+    assert len(prompts) == 2
+    assert "乙" not in prompts[1]
+    assert prompts[1].count("甲") == 4000
+
+
+def test_apply_feedback_deep_skips_transfer_like_entities():
+    """裁定 1：名字命中 TRANSFER_RE 的新增活动（回酒店/出发等转场）不采集，只采集真实景点。"""
+    old = load()
+    new = _with_new_poi(day_idx=1, name="回酒店休息", time="20:00")
+    new["days"][2]["activities"].append(
+        {"time": "20:30", "name": "司马台长城（夜游）", "duration": "1h", "cost": 0, "transport": "", "note": ""})
+    assert [e["name"] for e in diff_new_entities(old, new)] == ["回酒店休息", "司马台长城（夜游）"]
+    prompts = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: (prompts.append(u), json.dumps(new, ensure_ascii=False))[1]
+    seen = {}
+
+    def enrich(ents):
+        seen["ents"] = ents
+        return {"context": "- 【景点】司马台长城（夜游）：{}", "reliability": {"司马台长城（夜游）": "实查"}}
+
+    out = review.apply_feedback_deep(old, budget_feedback(), llm, enrich)
+    assert seen["ents"] == [{"kind": "poi", "name": "司马台长城（夜游）"}]
+    assert "回酒店休息" not in prompts[1].split("【新增实体的实查资料")[1]
+    assert list(out["reliability"]) == ["司马台长城（夜游）"]
+
+
+def test_apply_feedback_deep_no_new_entity_zero_extra_cost():
+    """无新增实体：不调 enrich、只 1 次 LLM（FakeLLM 队列空会 AssertionError）、直接返回首轮结果。"""
+    old = load()
+    new = json.loads(json.dumps(old))
+    new["days"][1]["activities"][2]["meal"]["name"] = "换一家涮肉店"   # 餐名变化不算新增
+    fake = FakeLLM([json.dumps(new, ensure_ascii=False)])             # 仅 1 条响应
+
+    def enrich(ents):
+        raise AssertionError("无新增实体不应采集")
+
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+    assert fake.used == 1
+    assert "reliability" not in out
+    assert out["days"][1]["activities"][2]["meal"]["name"] == "换一家涮肉店"
+    # 裁定 ③：无新增直接返回，不走衔接复检 → tips 原样
+    assert out["tips"] == old["tips"]
+
+
+def test_apply_feedback_deep_enrich_raises_degrades():
+    """enrich 抛异常 → 视为空资料：返回首轮 new_data（新增景点仍在），不重跑、无 reliability 键。"""
+    old = load()
+    new = _with_new_poi()
+    fake = FakeLLM([json.dumps(new, ensure_ascii=False)])             # 仅 1 条：重跑即队列空报错
+
+    def enrich(ents):
+        raise RuntimeError("采集工具炸了")
+
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+    assert fake.used == 1
+    assert "reliability" not in out
+    assert out["days"][0]["activities"][-1]["name"] == "司马台长城（夜游）"
+
+
+def test_apply_feedback_deep_appends_link_warning():
+    """有新增但 enrich 资料为空 → 不重跑；对首轮结果做衔接复检，问题以【衔接提示】追加进 tips。
+
+    到达日改为 落地 14:45 → 取行李 15:00（转场，跳过）→ 王府井 15:30（首个真实活动，
+    早于 14:45+90min=16:15）→ 触发 LINK_CHECK。
+    """
+    old = load()
+    new = _with_new_poi()
+    new["days"][0]["activities"] = [
+        {"time": "14:45", "name": "落地首都机场 T3（EK306）", "duration": "1h", "cost": 0, "transport": "", "note": ""},
+        {"time": "15:00", "name": "取行李", "duration": "0.2h", "cost": 0, "transport": "", "note": ""},
+        {"time": "15:30", "name": "王府井步行街", "duration": "0.75h", "cost": 0, "transport": "", "note": ""},
+        {"time": "20:00", "name": "司马台长城（夜游）", "duration": "1h", "cost": 0, "transport": "", "note": ""},
+    ]
+    assert validate_trip(new) == []
+    fake = FakeLLM([json.dumps(new, ensure_ascii=False)])             # 仅 1 条：资料为空不重跑
+    called = {"n": 0}
+
+    def enrich(ents):
+        called["n"] += 1
+        return {"context": "", "reliability": {}}
+
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+    assert fake.used == 1 and called["n"] == 1
+    assert "reliability" not in out
+    added = out["tips"][len(old["tips"]):]
+    assert out["tips"][:len(old["tips"])] == old["tips"]   # 既有贴士不动，只在末尾追加
+    assert added and all(t.startswith("【衔接提示】") for t in added)
+    assert any("落地 14:45 后首个活动 15:30" in t for t in added)
+
+
+def test_apply_feedback_deep_propagates_review_error():
+    """首轮修订就失败 → ReviewError 原样上抛，不进入 diff/采集。"""
+    old = load()
+    old["budget"] = {}
+    bad = json.loads(json.dumps(old))
+    payload = json.dumps(bad, ensure_ascii=False)
+    fake = FakeLLM([payload, payload])
+
+    def enrich(ents):
+        raise AssertionError("首轮修订失败不应采集")
+
+    with pytest.raises(review.ReviewError):
+        review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake), enrich)
+
+
+def test_apply_feedback_extra_context_default_keeps_prompt_unchanged():
+    """extra_context 缺省 None → prompt 与改动前逐字一致（普通初稿修订路径零变化）。"""
+    old = load()
+    prompts = []
+    llm = LLM(api_key="test")
+    llm._chat = lambda s, u, m: (prompts.append(u), json.dumps(load(), ensure_ascii=False))[1]
+    review.apply_feedback(old, budget_feedback(), llm)
+    expected = ("【当前 tripData（完整）】\n" + json.dumps(old, ensure_ascii=False) + "\n\n"
+                + review.render_feedback_prompt(old, budget_feedback())
+                + "\n\n请输出修改后的完整 tripData JSON（只输出一个 JSON 对象）。")
+    assert prompts == [expected]
+    assert "新增实体的实查资料" not in prompts[0]

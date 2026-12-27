@@ -1726,6 +1726,119 @@ def test_review_submit_precheck_skips_when_tickets_untouched(monkeypatch, tmp_pa
     assert called["n"] == 1  # 预检没拦，确实走到了构造模型
 
 
+def test_review_submit_deep_uses_enrichment(monkeypatch, tmp_path):
+    """深度初稿（generationMode=="deep"）评审提交走 apply_feedback_deep，enrich 接 collect_entities。
+
+    dest 由任务列表里 plan_dir == body.dir 的行取 destination；工具集经 api._default_tools
+    惰性构造。普通初稿（无 generationMode）→ apply_feedback_deep 不被调用，原路径照旧。
+    """
+    runs = tmp_path / "runs"
+    workdir = runs / "plan-x"
+    workdir.mkdir(parents=True)
+    fixture = json.loads((Path(__file__).parent / "fixtures" /
+                          "beijing_trip.json").read_text(encoding="utf-8"))
+    deep = json.loads(json.dumps(fixture))
+    deep["generationMode"] = "deep"
+    (workdir / "tripData.json").write_text(
+        json.dumps(deep, ensure_ascii=False), encoding="utf-8")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    # 预置会话：目的地北京、计划目录 plan-x → 深度分支据此取 dest
+    from trip_agent.requirement import RequirementState
+    sid = app.state.store.create_session()
+    app.state.store.save_state(sid, RequirementState(destination="北京"))
+    app.state.store.set_plan_dir(sid, "plan-x")
+
+    import trip_agent.api as api_mod
+    import trip_agent.chat as chat_mod
+    import trip_agent.collect as collect_mod
+    import trip_agent.review as review_mod
+
+    sentinel_tools = object()
+    monkeypatch.setattr(api_mod, "_default_tools", lambda: sentinel_tools)
+    llm_stub = object()
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(lambda: llm_stub))
+    collected = {}
+
+    def fake_collect(dest, ents, tools):
+        collected["args"] = (dest, ents, tools)
+        return {"context": "", "reliability": {}}
+
+    monkeypatch.setattr(collect_mod, "collect_entities", fake_collect)
+    deep_calls = []
+
+    def fake_deep(old, fb, llm, enrich, max_retries=1):
+        deep_calls.append((old, fb, llm, enrich))
+        enrich([{"kind": "poi", "name": "司马台长城（夜游）"}])   # 模拟有新增实体 → 触发采集
+        return old
+
+    monkeypatch.setattr(review_mod, "apply_feedback_deep", fake_deep)
+    normal_calls = []
+    monkeypatch.setattr(review_mod, "apply_feedback",
+                        lambda old, fb, llm, *a, **k: normal_calls.append(old) or old)
+
+    body = {"dir": "plan-x", "version": 1, "overall": "", "edits": []}
+    r = client.post("/api/review/submit", json=body)
+    assert r.status_code == 200 and r.json()["ok"]
+    assert r.json()["review_file"] == "plan-review-v1.html"
+    assert len(deep_calls) == 1
+    old_arg, fb_arg, llm_arg, _ = deep_calls[0]
+    assert old_arg == deep and llm_arg is llm_stub
+    assert fb_arg["dir"] == "plan-x" and fb_arg["edits"] == []
+    assert collected["args"] == ("北京", [{"kind": "poi", "name": "司马台长城（夜游）"}], sentinel_tools)
+    assert normal_calls == []
+
+    # 普通初稿（无 generationMode）→ apply_feedback_deep 不被调用、不采集，apply_feedback 照旧
+    deep_calls.clear(); collected.clear()
+    (workdir / "tripData.json").write_text(
+        json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
+    r2 = client.post("/api/review/submit", json={**body, "version": 2})
+    assert r2.status_code == 200 and r2.json()["review_file"] == "plan-review-v2.html"
+    assert deep_calls == [] and collected == {}
+    assert normal_calls == [fixture]
+
+
+def test_review_submit_deep_without_destination_skips_collection(monkeypatch, tmp_path):
+    """深度初稿但任务列表里找不到对应 plan_dir（或目的地为空）→ enrich 返回空资料，不采集。"""
+    runs = tmp_path / "runs"
+    workdir = runs / "plan-x"
+    workdir.mkdir(parents=True)
+    fixture = json.loads((Path(__file__).parent / "fixtures" /
+                          "beijing_trip.json").read_text(encoding="utf-8"))
+    deep = json.loads(json.dumps(fixture))
+    deep["generationMode"] = "deep"
+    (workdir / "tripData.json").write_text(
+        json.dumps(deep, ensure_ascii=False), encoding="utf-8")
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+
+    import trip_agent.api as api_mod
+    import trip_agent.chat as chat_mod
+    import trip_agent.collect as collect_mod
+    import trip_agent.review as review_mod
+
+    def no_tools():
+        raise AssertionError("无目的地不应构造工具集")
+
+    monkeypatch.setattr(api_mod, "_default_tools", no_tools)
+    monkeypatch.setattr(chat_mod, "_default_llm", staticmethod(lambda: object()))
+
+    def boom(*a, **k):
+        raise AssertionError("无目的地不应采集")
+
+    monkeypatch.setattr(collect_mod, "collect_entities", boom)
+    seen = {}
+
+    def fake_deep(old, fb, llm, enrich, max_retries=1):
+        seen["enrich"] = enrich
+        return old
+
+    monkeypatch.setattr(review_mod, "apply_feedback_deep", fake_deep)
+    r = client.post("/api/review/submit", json={"dir": "plan-x", "version": 1, "overall": "", "edits": []})
+    assert r.status_code == 200
+    assert seen["enrich"]([{"kind": "poi", "name": "X"}]) == {"context": "", "reliability": {}}
+
+
 # ---- 任务列表（会话 = 一个任务，2026-12-20 用户确认口径） ----
 
 

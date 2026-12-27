@@ -84,6 +84,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from trip_agent import chat as chat_mod
+from trip_agent import collect as collect_mod
 from trip_agent import pipeline
 from trip_agent import review as review_mod
 from trip_agent.cancel import CancelToken, PipelineCancelled
@@ -961,6 +962,11 @@ def create_app(db_path: Path, runs_dir: Path,
         调用模型前先做指令可行性预检（review.infeasible_ticket_removal）：门票预算与
         行程景点硬绑定，「只删门票不改景点」的指令自相矛盾，直接以 422 + 人话提示
         回前端（前端既有 toast 会展示 detail），省一次注定无解的模型调用。
+
+        深度初稿（tripData.generationMode == "deep"）走 review.apply_feedback_deep：
+        修订后若新增了景点/酒店，即时采集资料（collect.collect_entities，目的地取自
+        任务列表里 plan_dir == body.dir 的会话；取不到目的地就不采集）注入 prompt
+        重跑一次，可靠度并入 reliability、衔接复检写 tips。普通初稿路径不变。
         """
         workdir = _review_workdir(body.dir)
         with _review_locks_guard:
@@ -981,7 +987,15 @@ def create_app(db_path: Path, runs_dir: Path,
                 raise HTTPException(status_code=422, detail=infeasible)
             llm = chat_mod._default_llm()
             try:
-                new_data = review_mod.apply_feedback(old_data, feedback, llm)
+                if old_data.get("generationMode") == "deep":
+                    store = SessionStore(db_path)  # 每请求新建实例
+                    dest = next((s.get("destination") for s in store.list_sessions()
+                                 if s.get("plan_dir") == body.dir), None)
+                    enrich = ((lambda ents: collect_mod.collect_entities(dest, ents, _default_tools()))
+                              if dest else (lambda ents: {"context": "", "reliability": {}}))
+                    new_data = review_mod.apply_feedback_deep(old_data, feedback, llm, enrich)
+                else:
+                    new_data = review_mod.apply_feedback(old_data, feedback, llm)
             except review_mod.ReviewError as exc:
                 raise HTTPException(status_code=422, detail=str(exc))
             except (LLMError, LLMParseError) as exc:
