@@ -6,7 +6,7 @@
 - flight_options：前 3 条 {flightNo, depTime, adultPrice}
 - hotel_cards：按 score 降序 top 8（同分按 price 升序），投影 {name, price, score}
 - poi_cards：bundle.pois + bundle.poi_facts 合并投影 {name, ticket, hours}
-- meal_candidates：xhs_notes 中 title/content 含"店/餐/吃"的前 5 条 {name: title}
+- meal_candidates：xhs_notes ∪ food（深度模式 E2 美食路，笔记形状）中 title/content 含"店/餐/吃"的前 5 条 {name: title}
 - xhs_takeaways：笔记要点 list[str]，每条截 80 字
 
 token 预算降档（估算 len(text) // 2，中文近似）：超预算按
@@ -170,7 +170,7 @@ def _poi_cards(bundle: ResearchBundle) -> list[dict]:
 
 
 def _meal_candidates(notes: list[dict]) -> list[dict]:
-    """xhs_notes 中 title/content 含餐厅线索字的前 MEAL_MAX 条，{name: title}。"""
+    """notes（xhs_notes ∪ food）中 title/content 含餐厅线索字的前 MEAL_MAX 条，{name: title}。"""
     out: list[dict] = []
     for note in notes:
         if not isinstance(note, dict):
@@ -216,13 +216,14 @@ def distill(bundle: ResearchBundle, req: TripRequest,
     """ResearchBundle → DigestCard 精选卡（超 token 预算按序降档）。
 
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
-    本任务只接受并忽略（appendix 由后续任务实现），行为与引入前一致。
+    餐点候选 = xhs_notes ∪ bundle.food（E2，Task 5；普通模式 food 为空，逐字不变）。
+    本任务对 enhancements 只接受并忽略（appendix 由后续任务实现）。
     """
     enhancements = enhancements or normal_preset()
     hotels = _hotel_cards(bundle.hotels)
     flights = _flight_options(bundle.flights)
     poi_cards = _poi_cards(bundle)
-    meals = _meal_candidates(bundle.xhs_notes)
+    meals = _meal_candidates(bundle.xhs_notes + bundle.food)  # E2：美食路（笔记形状）并入餐点候选
     takeaways = _takeaways(bundle.xhs_notes)
     reliability = dict(bundle.reliability)  # 逐维度可靠度随卡透传（Task 7 prompt 可引用）
 

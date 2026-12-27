@@ -2,8 +2,9 @@
 
 流程：events("n3", "开始采集") → poi 事实逐 key 查 KB（命中未过期→直接用；
 过期/miss→search_poi→put_fact 回写）→ 并行（ThreadPoolExecutor, 4 workers）
-调 flights/hotels/weather/xhs → 各维度按可靠度策略标注 → 原始返回写
-workdir/sources/{flights,hotels,pois,xhs,weather}.json → events("n3", "采集完成")。
+调 flights/hotels/weather/xhs（深度模式 food=True 时加美食一路）→ 各维度按
+可靠度策略标注 → 原始返回写 workdir/sources/{flights,hotels,pois,xhs,weather}.json
+（food=True 时另写 food.json）→ events("n3", "采集完成")。
 
 可靠度（reliability 每维度取值限于 实查 / 实查(缓存) / 参考 / 估算 / 本地游）：
 - poi_facts：KB 命中未过期 → 实查(缓存)；miss/过期后 search_poi 成功 → 实查；失败 → 参考
@@ -11,6 +12,8 @@ workdir/sources/{flights,hotels,pois,xhs,weather}.json → events("n3", "采集�
 - flights 本地游（origin 为空或 origin == destination）：不查机票，标 本地游
 - weather：get_forecast 非空 → 实查；空 → 估算
 - xhs_notes：非 None → 参考；None → 估算
+- food（深度模式 E2，仅 enhancements.food=True 时存在）：flyai 美食类目有结果 → 实查；
+  否则小红书「目的地 美食 人均[ 亲子| 老人]」兜底，沿用 xhs 口径（参考 / 估算）
 
 工具方法经 `_resolve` 解析：顶层直挂方法（测试 FakeTools 风格）优先，
 其次子客户端属性（`Tools` dataclass 真实结构 tools.flyai.search_hotels 等）。
@@ -19,7 +22,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
@@ -35,7 +38,10 @@ FACT_TTL_DAYS = 30
 # flyai CLI 的 --category 只接受固定枚举（自然风光/人文古迹/历史古迹/博物馆/园林花园…），
 # 旧值「景点」非法 → CLI exit=1 → 维度静默降级为空。取覆盖面最广的「人文古迹」。
 POI_CATEGORY = "人文古迹"
+# E2 美食路：flyai 美食类目（优先）；兜底走小红书人均笔记，只取 3 条（精选卡餐点 cap 5）
+FOOD_CATEGORY = "美食"
 XHS_LIMIT = 5
+XHS_FOOD_LIMIT = 3
 MAX_WORKERS = 4
 # 本地游（origin 为空或同城）：无跨城交通，机票维度跳过并标注此值
 LOCAL_TRAVEL = "本地游"
@@ -46,7 +52,11 @@ EventFn = Callable[[str, str], None]
 
 @dataclass
 class ResearchBundle:
-    """N3 采集产物（Task 5 消费）。reliability 取值见模块 docstring。"""
+    """N3 采集产物（Task 5 消费）。reliability 取值见模块 docstring。
+
+    food（深度模式 E2）：笔记形状 [{"title": 名称, "content": json 串}]，供 distill
+    `_meal_candidates` 线索字过滤直接消费；普通模式恒为空，且 reliability 无 "food" 键。
+    """
 
     flights: list[dict]
     hotels: list[dict]
@@ -55,6 +65,7 @@ class ResearchBundle:
     xhs_notes: list[dict]
     weather: list[dict]
     reliability: dict[str, str]
+    food: list[dict] = field(default_factory=list)
 
 
 def _resolve(tools: object, name: str, *clients: str) -> Callable | None:
@@ -158,19 +169,42 @@ def _run_weather(fn: Callable | None, city: str, days: int) -> tuple[list[dict],
     return [d for d in data if isinstance(d, dict)], ("实查" if data else "估算")
 
 
-def _run_xhs(fn: Callable | None, keyword: str) -> tuple[list[dict], str]:
-    """xhs 维度：非 None→参考；None/异常→估算。"""
+def _run_xhs(fn: Callable | None, keyword: str, limit: int = XHS_LIMIT) -> tuple[list[dict], str]:
+    """xhs 维度：非 None→参考；None/异常→估算。limit 为取笔记条数（美食兜底路取 3）。"""
     data: list | None
     if fn is None:
         data = None
     else:
         try:
-            data = fn(keyword, XHS_LIMIT)
+            data = fn(keyword, limit)
         except Exception:
             data = None
     if data is None:
         return [], "估算"
     return [d for d in data if isinstance(d, dict)], "参考"
+
+
+def _collect_food(req: TripRequest, tools: object, xhs_fn: Callable | None) -> tuple[list[dict], str]:
+    """美食维度（深度模式 E2）：flyai 美食类目优先 → 实查；无结果/异常 → 小红书兜底（参考/估算）。
+
+    flyai 结果整形为笔记形状 {"title": 名称, "content": json 串}，供 distill._meal_candidates
+    的线索字过滤直接消费。人群标签（B3）：有儿童加"亲子"、否则有老人加"老人"。
+    普通模式不调本函数（零行为变化）。
+    """
+    dest = req.destination
+    fly = _resolve(tools, "search_poi", "flyai")
+    raw: list | None = None
+    if fly is not None:
+        try:
+            raw = fly(dest, FOOD_CATEGORY)
+        except Exception:
+            raw = None
+    items = [d for d in (raw or []) if isinstance(d, dict) and d.get("name")]
+    if items:
+        return [{"title": d["name"], "content": json.dumps(d, ensure_ascii=False)}
+                for d in items], "实查"
+    tag = " 亲子" if req.children else (" 老人" if req.elders else "")
+    return _run_xhs(xhs_fn, f"{dest} 美食 人均{tag}", XHS_FOOD_LIMIT)
 
 
 def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
@@ -179,9 +213,11 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     """N3 采集编排：KB 前置 → 并行采集 → 降级标注 → sources 存档。
 
     enhancements（可选，深度模式 Task 2）：增强项开关，缺省 None → normal_preset()。
-    本任务只接受并忽略（food / xhs_detail 两路采集由后续任务实现），行为与引入前一致。
+    food=True（E2，Task 5）：并行池加美食一路（collect.food 打点），结果落 sources/food.json、
+    reliability 加 "food" 键（置于 xhs_notes 之后）；为假时 food=[]、不落盘、不加键。
+    xhs_detail 仍由后续任务实现，接受并忽略。
 
-    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights 各路在池任务内
+    耗时打点（深度模式 Task 3）：hotels / weather / xhs / flights（及 food）各路在池任务内
     计时，退出时经 events 发 timing 事件（stage=collect.<路>，worker 线程调用 events）；
     本地游不发 collect.flights。既有 n3 事件零变化。
     """
@@ -209,6 +245,7 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         with timed(events, stage):
             return fn(*args)
 
+    food: list[dict] = []  # E2：普通模式恒空；food=True 时由池任务回填
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         fut_hotels = pool.submit(_timed_task, "collect.hotels", _flyai_or_search, fly_hotels,
                                  (req.destination, req.start_date, check_out),
@@ -221,6 +258,8 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             fut_flights = pool.submit(_timed_task, "collect.flights", _flyai_or_search, fly_flights,
                                       (req.origin, req.destination, req.start_date),
                                       f"{req.origin} 到 {req.destination} 机票 价格", web_fn)
+        if enhancements.food:  # E2：深度模式加美食一路（与 hotels 等同池并行）
+            fut_food = pool.submit(_timed_task, "collect.food", _collect_food, req, tools, xhs_fn)
 
         hotels, rel_hotels = fut_hotels.result()
         weather, rel_weather = fut_weather.result()
@@ -230,9 +269,22 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             rel_flights = LOCAL_TRAVEL
         else:
             flights, rel_flights = fut_flights.result()
+        if enhancements.food:
+            food, rel_food = fut_food.result()
 
-    for name, payload in (("flights", flights), ("hotels", hotels), ("pois", pois),
-                          ("xhs", xhs_notes), ("weather", weather)):
+    dumps = [("flights", flights), ("hotels", hotels), ("pois", pois),
+             ("xhs", xhs_notes), ("weather", weather)]
+    reliability = {
+        "flights": rel_flights,
+        "hotels": rel_hotels,
+        "poi_facts": rel_poi,
+        "weather": rel_weather,
+        "xhs_notes": rel_xhs,
+    }
+    if enhancements.food:
+        dumps.append(("food", food))
+        reliability["food"] = rel_food
+    for name, payload in dumps:
         _dump(sources_dir / f"{name}.json", payload)
 
     events(EVENT_NODE, "采集完成")
@@ -243,11 +295,6 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         poi_facts=poi_facts,
         xhs_notes=xhs_notes,
         weather=weather,
-        reliability={
-            "flights": rel_flights,
-            "hotels": rel_hotels,
-            "poi_facts": rel_poi,
-            "weather": rel_weather,
-            "xhs_notes": rel_xhs,
-        },
+        reliability=reliability,
+        food=food,
     )

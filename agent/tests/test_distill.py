@@ -91,6 +91,27 @@ def test_meal_candidates_clue_and_cap5():
     assert card.meal_candidates == [{"name": "烤鸭店探店"}, {"name": "吃遍北京"},
                                     {"name": "小吃街"}, {"name": "早点店"}, {"name": "快餐店"}]
 
+def test_meal_candidates_merge_food_notes():
+    """深度模式 Task 5：餐点候选 = xhs_notes ∪ food（E2 美食路，笔记形状 {title, content=json 串}）。
+    xhs 为空时 food 独立入选；与 xhs 笔记同一线索字过滤口径、共用 cap 5（xhs 在前，food 补位）。"""
+    food = [{"title": "南门涮肉（天坛总店）",
+             "content": '{"name": "南门涮肉（天坛总店）", "perPerson": 110}'}]
+    card = distill(bundle_full(food=food), REQ)
+    assert card.meal_candidates == [{"name": "南门涮肉（天坛总店）"}]
+    # 名称无线索字、content 含线索字 → 入选（过滤口径与 xhs 笔记一致）
+    food2 = [{"title": "四季民福", "content": '{"name": "四季民福", "note": "烤鸭餐厅"}'}]
+    assert distill(bundle_full(food=food2), REQ).meal_candidates == [{"name": "四季民福"}]
+    # 并集顺序：xhs 在前、food 在后；xhs 已满 cap 5 → food 不补位
+    xhs = [{"title": f"小吃街{i}", "content": ""} for i in range(3)]
+    card = distill(bundle_full(xhs_notes=xhs, food=food), REQ)
+    assert [m["name"] for m in card.meal_candidates] == [
+        "小吃街0", "小吃街1", "小吃街2", "南门涮肉（天坛总店）"]
+    xhs5 = [{"title": f"小吃街{i}", "content": ""} for i in range(5)]
+    card = distill(bundle_full(xhs_notes=xhs5, food=food), REQ)
+    assert [m["name"] for m in card.meal_candidates] == [f"小吃街{i}" for i in range(5)]
+    # 普通模式 food 为空（缺省）→ 与引入前逐字一致
+    assert distill(bundle_full(), REQ).meal_candidates == []
+
 def test_takeaways_truncated_to_80():
     xhs = [{"title": "避坑指南", "content": "坑" * 200}]
     card = distill(bundle_with([], xhs), REQ)
