@@ -6,7 +6,8 @@ from trip_agent.collect import ResearchBundle
 from trip_agent.distill import (
     APPENDIX_CLOSE, APPENDIX_HOTEL_TOP, APPENDIX_OPEN, APPENDIX_POI_MAX_CHARS,
     APPENDIX_TOKEN_BUDGET, APPENDIX_XHS_DETAIL_MAX_CHARS, DigestCard,
-    _estimate_tokens, build_appendix, distill, render_digest_text,
+    _estimate_tokens, _flight_options, _hotel_cards, build_appendix, distill,
+    render_digest_text,
 )
 from trip_agent.enhancements import deep_preset, normal_preset
 
@@ -65,10 +66,11 @@ def test_flight_options_top3():
     flights = [{"flightNo": f"CA{i}", "depTime": "07:00", "adultPrice": 900 + i}
                for i in range(5)]
     card = distill(bundle_full(flights=flights), REQ)
+    # Task 2 契约：扁平形状统一补 arrTime 键（取不到 → None）
     assert card.flight_options == [
-        {"flightNo": "CA0", "depTime": "07:00", "adultPrice": 900},
-        {"flightNo": "CA1", "depTime": "07:00", "adultPrice": 901},
-        {"flightNo": "CA2", "depTime": "07:00", "adultPrice": 902},
+        {"flightNo": "CA0", "depTime": "07:00", "arrTime": None, "adultPrice": 900},
+        {"flightNo": "CA1", "depTime": "07:00", "arrTime": None, "adultPrice": 901},
+        {"flightNo": "CA2", "depTime": "07:00", "arrTime": None, "adultPrice": 902},
     ]
 
 def test_poi_cards_merge_pois_and_facts():
@@ -337,3 +339,24 @@ def test_appendix_not_rendered_and_not_counted_in_digest_budget():
     tight = _estimate_tokens(render_digest_text(normal))
     deep_tight = distill(bundle, REQ, token_budget=tight, enhancements=deep_preset())
     assert deep_tight.appendix and len(deep_tight.hotel_cards) == len(normal.hotel_cards) == 6
+
+
+# ---- Task 2（飞猪真实形状适配）：酒店掩码价 / 航班嵌套 journeys[0].segments[0] ----
+
+HOTEL_REAL = {"name": "速8精选酒店北京国贸西大望路店", "price": "¥2xx", "rate": "4.5"}
+FLIGHT_REAL = {"journeys": [{"segments": [{"marketingTransportNo": "KN5158", "depDateTime": "2027-01-15 22:05:00", "arrDateTime": "2027-01-16 00:30:00"}]}], "ticketPrice": "340.00"}
+
+def test_hotel_cards_strip_yuan_and_fallback_rate():
+    c = _hotel_cards([HOTEL_REAL])[0]; assert c == {"name": HOTEL_REAL["name"], "price": "2xx", "score": "4.5"}
+def test_hotel_cards_sorts_mixed_prices_without_error():
+    cards = _hotel_cards([{"name": "A", "price": "¥1xx"}, {"name": "B", "price": 318}, {"name": "C", "price": "¥9xx"}])
+    assert [c["name"] for c in cards] == ["A", "B", "C"]
+def test_hotel_line_no_double_yuan_no_none():
+    text = render_digest_text(DigestCard("", [], [{"name": "A", "price": "2xx", "score": None}], [], [], [], reliability={}))
+    assert "- A ¥2xx" in text and "None" not in text and "¥¥" not in text
+def test_flight_options_nested_and_flat():
+    assert _flight_options([FLIGHT_REAL]) == [{"flightNo": "KN5158", "depTime": "22:05", "arrTime": "00:30", "adultPrice": "340.00"}]
+    assert _flight_options([{"flightNo": "CA4101", "depTime": "08:00", "adultPrice": 900}]) == [{"flightNo": "CA4101", "depTime": "08:00", "arrTime": None, "adultPrice": 900}]
+def test_flight_line_renders_route():
+    text = render_digest_text(DigestCard("", [{"flightNo": "KN5158", "depTime": "22:05", "arrTime": "00:30", "adultPrice": "340.00"}], [], [], [], [], reliability={}))
+    assert "- KN5158 22:05→00:30 ¥340.00" in text

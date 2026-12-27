@@ -342,3 +342,22 @@ def test_deep_badge_and_reliability_section(tmp_path):
         assert not page.is_visible("#deepBadge") and not page.is_visible("#sec-reliability")
         browser.close()
 
+
+def test_reliability_range_label_bilingual(tmp_path):
+    """深度数据 reliability={"hotels": "实查(区间)"}（飞猪酒店掩码价）→ 中文页芯片含
+    「实时查询(价格区间)」，英文页含「Live lookup (price range)」（UI.REL_LEVEL 补键映射）。"""
+    from playwright.sync_api import sync_playwright
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    data["generationMode"] = "deep"
+    data["reliability"] = {"hotels": "实查(区间)"}
+    zh = render_html(data, tmp_path / "plan.html")
+    en = render_html(data, tmp_path / "plan-en.html", lang="en")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(locale="zh-CN").new_page()
+        page.goto(zh.resolve().as_uri()); page.wait_for_selector(".day-card", timeout=10_000)
+        assert "实时查询(价格区间)" in page.locator("#reliabilityList").text_content()
+        page.goto(en.resolve().as_uri()); page.wait_for_selector(".day-card", timeout=10_000)
+        assert "Live lookup (price range)" in page.locator("#reliabilityList").text_content()
+        browser.close()
+

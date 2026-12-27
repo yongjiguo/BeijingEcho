@@ -84,7 +84,7 @@ UI = {
         "DEEP_BADGE": "深度思考",
         "REL_DIM": {"flights": "大交通", "hotels": "住宿", "poi_facts": "景点",
                     "weather": "天气", "xhs_notes": "小红书攻略", "food": "美食", "xhs_detail": "笔记详情"},
-        "REL_LEVEL": {"实查": "实时查询", "实查(缓存)": "知识库缓存", "参考": "网络参考",
+        "REL_LEVEL": {"实查": "实时查询", "实查(区间)": "实时查询(价格区间)", "实查(缓存)": "知识库缓存", "参考": "网络参考",
                       "估算": "估算", "本地游": "本地出行"},
     },
     "en": {
@@ -141,7 +141,7 @@ UI = {
         "DEEP_BADGE": "Deep Research",
         "REL_DIM": {"flights": "Transport", "hotels": "Hotels", "poi_facts": "Attractions",
                     "weather": "Weather", "xhs_notes": "Xiaohongshu guides", "food": "Food", "xhs_detail": "Note details"},
-        "REL_LEVEL": {"实查": "Live lookup", "实查(缓存)": "KB cache", "参考": "Web reference",
+        "REL_LEVEL": {"实查": "Live lookup", "实查(区间)": "Live lookup (price range)", "实查(缓存)": "KB cache", "参考": "Web reference",
                       "估算": "Estimated", "本地游": "Local trip"},
     },
 }

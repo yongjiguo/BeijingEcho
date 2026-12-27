@@ -7,9 +7,10 @@
 workdir/sources/{flights,hotels,pois,xhs,weather}.json（food=True 时另写 food.json，
 xhs_detail=True 时另写 xhs_details.json）→ events("n3", "采集完成")。
 
-可靠度（reliability 每维度取值限于 实查 / 实查(缓存) / 参考 / 估算 / 本地游）：
+可靠度（reliability 每维度取值限于 实查 / 实查(区间) / 实查(缓存) / 参考 / 估算 / 本地游）：
 - poi_facts：KB 命中未过期 → 实查(缓存)；miss/过期后 search_poi 成功 → 实查；失败 → 参考
-- hotels/flights：flyai 成功 → 实查；flyai None → web_search 兜底有结果 → 参考；search 也空/异常 → 估算
+- hotels/flights：flyai 成功 → 实查（仅 hotels：任一价格为含 "x" 的掩码串时 → 实查(区间)）；
+  flyai None → web_search 兜底有结果 → 参考；search 也空/异常 → 估算
 - flights 本地游（origin 为空或 origin == destination）：不查机票，标 本地游
 - weather：get_forecast 非空 → 实查；空 → 估算
 - xhs_notes：非 None → 参考；None → 估算
@@ -306,6 +307,10 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
             fut_food = pool.submit(_timed_task, "collect.food", _collect_food, req, tools, xhs_fn)
 
         hotels, rel_hotels = fut_hotels.result()
+        # 飞猪真实返回的酒店价是掩码串（如「¥2xx」，平台隐藏真实价）→ 非精确报价，
+        # 标「实查(区间)」供页面/模型区分（Task 2：仅覆写「实查」，含 "x" 判定）
+        if rel_hotels == "实查" and any("x" in str(h.get("price")) for h in hotels):
+            rel_hotels = "实查(区间)"
         weather, rel_weather = fut_weather.result()
         xhs_notes, rel_xhs = fut_xhs.result()
         if is_local:

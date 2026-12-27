@@ -3,8 +3,10 @@
 把 N3 采集产物压缩为结构化精选卡（Task 7 prompt 组装消费）：
 - weather_summary：一行逐日摘要（"D0 晴 -5~3℃；D1 …"，日编号与页面 dayLabel 同基准 D0 起），
   空数据兜底"暂无天气数据"
-- flight_options：前 3 条 {flightNo, depTime, adultPrice}
+- flight_options：前 3 条 {flightNo, depTime, arrTime, adultPrice}（兼容扁平与飞猪真实嵌套
+  journeys[0].segments[0]；arrTime 取不到 → None）
 - hotel_cards：按 score 降序 top 8（同分按 price 升序），投影 {name, price, score}
+  （price 为去 ¥/￥ 前缀的掩码串原样，如 "2xx"；score 缺失用 rate 兜底）
 - poi_cards：bundle.pois + bundle.poi_facts 合并投影 {name, ticket, hours}
 - meal_candidates：xhs_notes ∪ food（深度模式 E2 美食路，笔记形状）中 title/content 含"店/餐/吃"的前 5 条 {name: title}
 - xhs_takeaways：笔记要点 list[str]，每条截 80 字
@@ -24,6 +26,7 @@ APPENDIX_OPEN … APPENDIX_CLOSE 边界内（R2：UGC 只能作为事实来源�
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from .collect import ResearchBundle
@@ -139,24 +142,75 @@ def _daily_temp(d: dict) -> str:
     return " ".join(x for x in (f"D{d.get('day')}", cond) if x)
 
 
+def _price_sort_key(price) -> float:
+    """价格排序键：掩码 x 视为 0 补位后取首个数字串（"¥2xx" → 200.0，318 → 318.0）；
+    解析失败 → 0.0（掩码串/缺失值参与数值排序不再 TypeError）。"""
+    m = re.search(r"\d+", str(price).lower().replace("x", "0"))
+    return float(m.group()) if m else 0.0
+
+
 def _hotel_cards(hotels: list[dict]) -> list[dict]:
-    """score 降序、同分 price 升序，投影 {name, price, score}。"""
+    """score 降序、同分 price 升序，投影 {name, price, score}。
+
+    飞猪真实返回：price 为掩码串（如 "¥2xx"，去 ¥/￥ 前缀原样保留）、评分键为 rate
+    （score 缺失用 rate 兜底）；排序键用 _price_sort_key，score 兼容字符串数值。
+    """
     items = [h for h in hotels if isinstance(h, dict)]
-    items.sort(key=lambda h: (-(h.get("score") if h.get("score") is not None else 0),
-                              h.get("price") if h.get("price") is not None else 0))
-    return [{"name": h.get("name"), "price": h.get("price"), "score": h.get("score")}
+
+    def _score(h: dict):
+        s = h.get("score") if h.get("score") is not None else h.get("rate")
+        return s if s is not None else 0
+
+    def _score_key(h: dict) -> float:
+        try:
+            return -float(_score(h))
+        except (TypeError, ValueError):
+            return 0.0  # 非数值评分（如文字评级）不参与降序比较
+
+    items.sort(key=lambda h: (_score_key(h), _price_sort_key(h.get("price"))))
+    return [{"name": h.get("name"),
+             "price": str(h.get("price") or "").lstrip("¥￥"),
+             "score": h.get("score") if h.get("score") is not None else h.get("rate")}
             for h in items]
 
 
+def _hhmm(dt) -> str | None:
+    """'2027-01-15 22:05:00' → '22:05'（[-8:-3]）；非字符串/过短 → None。"""
+    return dt[-8:-3] if isinstance(dt, str) and len(dt) >= 8 else None
+
+
 def _flight_options(flights: list[dict]) -> list[dict]:
+    """航班投影 {flightNo, depTime, arrTime, adultPrice}，兼容两种形状：
+
+    - 飞猪真实嵌套：journeys[0].segments[0]，flightNo=marketingTransportNo、
+      depTime/arrTime 取 depDateTime/arrDateTime 的 [-8:-3]（缺 → None）、
+      adultPrice=顶层 ticketPrice；
+    - 扁平（旧 fixture / web 兜底）：字段直读，arrTime=None。
+    航班号取不到（如本地游 {"mode","note"}）→ 跳过，不出空 bullet。
+    """
     out = []
     for f in flights:
         if not isinstance(f, dict):
             continue
-        if f.get("flightNo") is None:  # 无有效航班号（如本地游 {"mode","note"}）→ 跳过，不出空 bullet
+        seg = None
+        journeys = f.get("journeys")
+        if isinstance(journeys, list) and journeys and isinstance(journeys[0], dict):
+            segments = journeys[0].get("segments")
+            if isinstance(segments, list) and segments and isinstance(segments[0], dict):
+                seg = segments[0]
+        if seg is not None:  # 飞猪真实嵌套形状
+            card = {"flightNo": seg.get("marketingTransportNo"),
+                    "depTime": _hhmm(seg.get("depDateTime")),
+                    "arrTime": _hhmm(seg.get("arrDateTime")),
+                    "adultPrice": f.get("ticketPrice")}
+        elif f.get("flightNo") is not None:  # 扁平形状
+            card = {"flightNo": f.get("flightNo"), "depTime": f.get("depTime"),
+                    "arrTime": None, "adultPrice": f.get("adultPrice")}
+        else:
+            continue  # 无有效航班号（如本地游 {"mode","note"}）→ 跳过，不出空 bullet
+        if card["flightNo"] is None:
             continue
-        out.append({"flightNo": f.get("flightNo"), "depTime": f.get("depTime"),
-                    "adultPrice": f.get("adultPrice")})
+        out.append(card)
         if len(out) >= FLIGHT_TOP:
             break
     return out
@@ -428,13 +482,18 @@ def render_digest_text(digest: DigestCard) -> str:
         lines.append(_section_title(_DIGEST_STEPS[1], digest.reliability))
         for f in digest.flight_options:
             head = " ".join(str(f[k]) for k in ("flightNo", "depTime") if f.get(k) is not None)
+            if f.get("arrTime"):  # 到达时间缺省 → 省略 →{arrTime} 段（绝不出 "→None"）
+                head = f"{head}→{f.get('arrTime')}"
             price = f.get("adultPrice")
             body = f"{head} ¥{price}" if price is not None else head
             lines.append(f"- {body}".rstrip())
     if digest.hotel_cards:
         lines.append(_section_title(_DIGEST_STEPS[2], digest.reliability))
         for h in digest.hotel_cards:
-            lines.append(f"- {h.get('name')} ¥{h.get('price')} {h.get('score')}分")
+            line = f"- {h.get('name')} ¥{h.get('price')}"
+            if h.get("score") is not None:  # 评分缺失 → 不输出「None分」
+                line += f" {h.get('score')}分"
+            lines.append(line)
     if digest.poi_cards:
         lines.append(_section_title(_DIGEST_STEPS[3], digest.reliability))
         for p in digest.poi_cards:

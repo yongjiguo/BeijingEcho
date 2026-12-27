@@ -513,3 +513,33 @@ def test_collect_entities_walks_nested_tools_clients():
     out = collect_entities("北京", ents, tools)
     assert out["reliability"] == {"颐和园（昆明湖）": "实查", "北海公园": "参考", "北京饭店": "参考"}
     assert out["context"].count("\n") == 2 and "- 【酒店】北京饭店" in out["context"]
+
+
+# ---- Task 2（飞猪真实形状适配）：酒店掩码价（price 含 x）→ hotels 标「实查(区间)」 ----
+
+class MaskedPriceTools(FakeTools):
+    """search_hotels 返回掩码价（price 字符串含 x，如「¥1xx」）的假件。"""
+
+    def search_hotels(self, *a):
+        self.calls.append("hotels")
+        return [{"name": "酒店A", "price": "¥1xx", "score": "4.7"}]
+
+
+def test_hotels_masked_price_marks_range(tmp_path):
+    """search_hotels 实查成功但价格是掩码串（含 x）→ reliability["hotels"] 覆写「实查(区间)」。"""
+    kb = KB(tmp_path / "kb.sqlite")
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, MaskedPriceTools(), tmp_path, lambda n, m: None)
+    assert bundle.reliability["hotels"] == "实查(区间)"
+
+
+def test_hotels_exact_price_keeps_exact(tmp_path):
+    """search_hotels 返回精确价（「¥318」，无 x）→ reliability["hotels"] 维持「实查」不变。"""
+    class ExactPriceTools(FakeTools):
+        def search_hotels(self, *a):
+            self.calls.append("hotels")
+            return [{"name": "酒店A", "price": "¥318", "score": "4.7"}]
+    kb = KB(tmp_path / "kb.sqlite")
+    req = TripRequest("成都", "北京", "2026-12-20", 2, 2, 0, 0, None, [])
+    bundle = collect(req, kb, ExactPriceTools(), tmp_path, lambda n, m: None)
+    assert bundle.reliability["hotels"] == "实查"
