@@ -59,6 +59,8 @@ export function useChat() {
   const summaryDoneRef = useRef(false); // summaryDone 镜像（SSE 回调里读，避免闭包过期）
   const reviewSeqRef = useRef(0); // 评审块自增 id（定版回填时用于定位替换）
   const loadSessionRef = useRef(null); // planning 轮询回调里重放用（避免自引用依赖）
+  const chatStaleRef = useRef(false); // chat 404 会话失效标记（自愈重发 2026-12-29）
+  const sendRef = useRef(null); // 最新 send 引用（404 自愈自动重发用，避免 useCallback 自引用）
 
   const appendBlocks = useCallback((...items) => {
     setBlocks((prev) => [...prev, ...items]);
@@ -263,6 +265,27 @@ export function useChat() {
           );
         }
       } else if (ev === "error") {
+        // 会话失效自愈（2026-12-29）：登录切换/存量迁移后，本地缓存的 session_id
+        // 已不属于当前身份，chat 404「任务不存在」。清掉失效引用（本地引用 +
+        // localStorage + 顶栏标题），本错误卡不展示——send 层检测标记后自动以
+        // 全新会话重发同一条消息，用户无感知。
+        if (kind === "chat" && data && data.status === 404 && sessionIdRef.current) {
+          sessionIdRef.current = null;
+          setSessionId(null);
+          storeSession(null);
+          setSessionTitle("");
+          chatStaleRef.current = true;
+          return;
+        }
+        // plan 流 404（2026-12-29）：同样清失效会话。plan 强依赖 session_id 无法
+        // 全自动自愈，错误卡文案给出准确引导（先发消息重建会话，再点开始规划）。
+        if (kind === "plan" && data && data.status === 404 && sessionIdRef.current) {
+          sessionIdRef.current = null;
+          setSessionId(null);
+          storeSession(null);
+          setSessionTitle("");
+          data = { ...data, message: "会话已失效，请重新发送消息后再开始规划" };
+        }
         // 深度占位块收尾（深度模式 Task 10）：流失败同样移除 live 占位，错误卡不挂在
         // 「深度思考中」下方误导用户。
         setBlocks((prev) => prev.filter((b) => !(b.type === "planning" && b.live)));
@@ -321,17 +344,26 @@ export function useChat() {
    * 仅受 chat 流自身互斥约束，规划进行中亦可发送（不与 planning 流耦合）。
    */
   const send = useCallback(
-    (text) => {
+    async (text, retry = false) => {
       const msg = (text || "").trim();
       if (!msg || chatBusyRef.current) return;
-      appendBlocks({ type: "message", role: "user", text: msg });
-      runStream(
+      if (!retry) appendBlocks({ type: "message", role: "user", text: msg });
+      await runStream(
         (ev) => chatStream({ sessionId: sessionIdRef.current, message: msg }, ev),
         { busyRef: chatBusyRef, setBusy: setChatting, setTyping: setChatTyping, kind: "chat" }
       );
+      // 404 自愈（2026-12-29 修时序）：标记在流内 error 事件（异步）里置位，旧版
+      // 同步检查永远看不到——首试 404 后静默死路，下一条消息还会被误删气泡+重发。
+      // 改为 await 首试结束后再查标记：用户气泡保留（重发同文后端历史一致，界面
+      // 无闪烁），以全新会话自动续发；retry 标记防循环，重试再失败则正常出错误卡。
+      if (chatStaleRef.current && !retry) {
+        chatStaleRef.current = false;
+        sendRef.current(text, true);
+      }
     },
     [appendBlocks, runStream]
   );
+  sendRef.current = send;
 
   /**
    * 起规划：POST /api/plan（choice 非空时回显用户选择并作为 destination_choice）。
