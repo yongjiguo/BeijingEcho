@@ -1,7 +1,9 @@
 // 事实 tab：三筛选（目的地/类别/层级）+ 表格（类别/键/层级/核实日期/TTL/操作）。
 // 锚定旧页 index.html 478-500（DOM）与 loadKbFacts/openKbEdit/deleteKbFact（1107-1211）。
+// 删除确认（2026-12-28 用户口径）：弃原生 window.confirm，改应用内弹层 ConfirmDialog。
 import { useCallback, useEffect, useState } from "react";
 import EditModal from "./EditModal";
+import ConfirmDialog from "../ConfirmDialog";
 
 export default function FactsTab({ open, openTick, destOptions, kbFetch, showError }) {
   const [dest, setDest] = useState("");
@@ -9,6 +11,7 @@ export default function FactsTab({ open, openTick, destOptions, kbFetch, showErr
   const [layer, setLayer] = useState("");
   const [rows, setRows] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null); // 待删事实行
 
   const loadFacts = useCallback(async () => {
     const params = new URLSearchParams();
@@ -31,7 +34,6 @@ export default function FactsTab({ open, openTick, destOptions, kbFetch, showErr
   }, [destOptions, dest]);
 
   const deleteFact = async (row) => {
-    if (!window.confirm("确定删除「" + row.key + "」这条事实吗？删除后不可恢复。")) return;
     const url =
       "/api/kb/facts/" +
       encodeURIComponent(row.dest) +
@@ -108,7 +110,7 @@ export default function FactsTab({ open, openTick, destOptions, kbFetch, showErr
                       className="kb-del"
                       disabled={curated}
                       title={curated ? tip : undefined}
-                      onClick={() => !curated && deleteFact(r)}
+                      onClick={() => !curated && setPendingDelete(r)}
                     >
                       删除
                     </button>
@@ -130,6 +132,20 @@ export default function FactsTab({ open, openTick, destOptions, kbFetch, showErr
           showError={showError}
           onClose={() => setEditing(null)}
           onSaved={loadFacts}
+        />
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`确定删除「${pendingDelete.key}」这条事实吗？`}
+          note="删除后不可恢复。"
+          okText="删除"
+          onOk={() => {
+            const row = pendingDelete;
+            setPendingDelete(null);
+            deleteFact(row);
+          }}
+          onCancel={() => setPendingDelete(null)}
         />
       )}
     </>

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import { adminApi } from "../api/client";
+import ConfirmDialog from "./ConfirmDialog";
 
 // 弹层「武装」窗口：打开后这段时间内的确认点击一律忽略（同 TaskDrawer，防触发
 // 它的那一下双击/回车落到确认按钮上——删除用户不可逆，宁可多一道保险）。
@@ -45,6 +46,7 @@ export default function AdminDashboard({ onClose }) {
   const [resetId, setResetId] = useState(null); // 行内展开「重置密码」表单
   const [resetPw, setResetPw] = useState("");
   const [pendingDelete, setPendingDelete] = useState(null); // 删除确认弹层
+  const [pendingBan, setPendingBan] = useState(null); // 封禁确认弹层（2026-12-28 用户口径）
   const armedAtRef = useRef(0);
 
   // ---- 审计区 ----
@@ -110,7 +112,24 @@ export default function AdminDashboard({ onClose }) {
 
   // ---- 用户区动作 ----
 
-  // 封禁/解封开关（封禁立即生效：该用户下次请求即被踢回 403）
+  // 封禁/解封开关（封禁立即生效：该用户下次请求即被踢回 403）。
+  // 封禁走确认弹层（2026-12-28 用户口径：影响他人账号的破坏性操作），
+  // 解封为恢复性操作直接执行。
+  const askBan = (u) => {
+    if (u.status === "banned") {
+      doBan(u);
+      return;
+    }
+    armedAtRef.current = Date.now();
+    setPendingBan(u);
+  };
+  const confirmBan = async () => {
+    const u = pendingBan;
+    if (!u) return;
+    if (Date.now() - armedAtRef.current < CONFIRM_ARM_MS) return;
+    setPendingBan(null);
+    await doBan(u);
+  };
   const doBan = async (u) => {
     setBusyId(u.id);
     setRowMsg("");
@@ -293,7 +312,7 @@ export default function AdminDashboard({ onClose }) {
                         {u.role !== "admin" && (
                           <>
                             <button type="button" className="adm-btn" disabled={busyId === u.id}
-                                    onClick={() => doBan(u)}>
+                                    onClick={() => askBan(u)}>
                               {u.status === "banned" ? "解封" : "封禁"}
                             </button>
                             <button type="button" className="adm-btn"
@@ -450,7 +469,7 @@ export default function AdminDashboard({ onClose }) {
         </div>
       </div>
 
-      {/* 删除确认弹层（z-index 200 高于管理面板 150）：破坏性动作显式二次确认 */}
+      {/* 删除确认弹层（z-index 220 高于管理面板 150）：破坏性动作显式二次确认 */}
       {pendingDelete && (
         <div className="confirm-mask" onClick={() => setPendingDelete(null)}>
           <div className="confirm-box" onClick={(e) => e.stopPropagation()}>
@@ -469,6 +488,18 @@ export default function AdminDashboard({ onClose }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* 封禁确认弹层（2026-12-28 用户口径，ConfirmDialog 通用组件）：封禁立即
+          生效影响他人账号，显式二次确认；解封不走弹层（恢复性操作）。 */}
+      {pendingBan && (
+        <ConfirmDialog
+          title={`确认封禁用户「${pendingBan.username}」？`}
+          note="封禁立即生效：该用户将被踢下线且无法登录与生成行程；可随时解封恢复。"
+          okText="封禁"
+          onOk={confirmBan}
+          onCancel={() => setPendingBan(null)}
+        />
       )}
     </div>
   );

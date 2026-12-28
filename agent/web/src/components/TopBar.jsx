@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import AgentAvatar from "./AgentAvatar";
+import ConfirmDialog from "./ConfirmDialog";
 import { bindEmail, unbindEmail } from "../api/client";
 
 export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, onOpenKb, onOpenTasks, onNewTask, identity, onIdentityRefresh, onOpenAdmin, onLogout }) {
@@ -42,7 +43,11 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
   };
 
   // 邮箱绑定/解绑（注册用户）：绑定成功提示查收邮件并刷新身份（深度额度即时 +1）。
+  // 解绑走应用内确认弹层（2026-12-28 用户口径：弃原生 window.confirm）。
   const [idMsg, setIdMsg] = useState("");
+  // 确认弹层（2026-12-28 用户口径）：null | "logout"（登出）| "unbind"（解绑邮箱）。
+  // 登出为新增二次确认——两处入口（桌面文字栏 / 身份面板）统一先弹层再执行。
+  const [pendingConfirm, setPendingConfirm] = useState(null);
   const doBind = async () => {
     const email = window.prompt("输入要绑定的邮箱，验证后深度模式每日额度 +1：");
     if (!email) return;
@@ -54,16 +59,20 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
       setIdMsg(err.message);
     }
   };
+  const askUnbind = () => setPendingConfirm("unbind");
   const doUnbind = async () => {
-    if (!window.confirm("解绑后深度模式每日额度将回落，确定解绑？")) return;
+    setPendingConfirm(null);
     try {
       await unbindEmail();
+      setIdMsg("已解绑，深度额度回落为基础值");
       if (onIdentityRefresh) onIdentityRefresh();
     } catch (err) {
       setIdMsg(err.message);
     }
   };
+  const askLogout = () => setPendingConfirm("logout");
   const doLogout = async () => {
+    setPendingConfirm(null);
     if (onLogout) await onLogout();
     setSheetOpen(false); // 登出后收回面板，顶栏身份钮即时变回「游」
   };
@@ -166,7 +175,7 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
                       <span className="id-badge" title="已验证绑定邮箱，深度额度含 +1 加成">
                         已验证邮箱 +1
                       </span>
-                      <button type="button" className="id-link" onClick={doUnbind}>解绑</button>
+                      <button type="button" className="id-link" onClick={askUnbind}>解绑</button>
                     </>
                   )}
                   {role === "admin" && onOpenAdmin && (
@@ -174,7 +183,7 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
                       管理后台
                     </button>
                   )}
-                  <button type="button" className="id-link" onClick={doLogout}>登出</button>
+                  <button type="button" className="id-link" onClick={askLogout}>登出</button>
                 </>
               )}
               {idMsg && <span className="id-msg">{idMsg}</span>}
@@ -287,7 +296,7 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
                 </button>
               )}
               {role === "user" && identity.email_verified && (
-                <button type="button" className="id-sheet-btn" onClick={doUnbind}>
+                <button type="button" className="id-sheet-btn" onClick={askUnbind}>
                   解绑邮箱
                 </button>
               )}
@@ -297,13 +306,28 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
                 </button>
               )}
               {(role === "user" || role === "admin") && (
-                <button type="button" className="id-sheet-btn danger" onClick={doLogout}>
+                <button type="button" className="id-sheet-btn danger" onClick={askLogout}>
                   登出
                 </button>
               )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* 登出 / 解绑邮箱二次确认（2026-12-28 用户口径）：应用内弹层（ConfirmDialog
+          通用组件），z-index 220 盖过身份面板（210）——面板内发起时弹层在最上层；
+          同样渲染在 <header> 之外（backdrop-filter 包含块问题，见上）。 */}
+      {pendingConfirm && (
+        <ConfirmDialog
+          title={pendingConfirm === "logout" ? "确定退出登录吗？" : "确定解绑邮箱吗？"}
+          note={pendingConfirm === "logout"
+            ? "退出后回到游客身份，需重新登录才能继续使用深度额度与云端行程。"
+            : "解绑后深度模式每日额度将回落（-1），确定解绑？"}
+          okText={pendingConfirm === "logout" ? "退出登录" : "解绑"}
+          onOk={pendingConfirm === "logout" ? doLogout : doUnbind}
+          onCancel={() => setPendingConfirm(null)}
+        />
       )}
     </>
   );

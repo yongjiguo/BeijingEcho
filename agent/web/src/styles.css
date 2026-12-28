@@ -1034,9 +1034,11 @@ body {
 .task-rename input:focus { border-color: #0369a1; }
 
 /* 移除确认弹层（替代原生 window.confirm；成因见 TaskDrawer.jsx 顶部说明）。
-   z-index 高于抽屉（100），弹层出现时遮住整页，只能点「取消 / 确认移除」。 */
+   z-index 220（2026-12-28 用户口径提升：原 200，需盖住身份面板 210——登出/
+   解绑确认从面板内发起）：同时盖管理后台（150）与抽屉（100），弹层出现时
+   遮住整页，只能点「取消 / 确认」。 */
 .confirm-mask {
-  position: fixed; inset: 0; z-index: 200; background: rgba(15,23,42,.45);
+  position: fixed; inset: 0; z-index: 220; background: rgba(15,23,42,.45);
   display: flex; align-items: center; justify-content: center; padding: 20px;
 }
 .confirm-box {

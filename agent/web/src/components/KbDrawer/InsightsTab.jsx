@@ -1,6 +1,8 @@
 // 偏好规则 tab：表单（偏好内容/目的地/标签 + 添加）+ 规则卡列表（含删除）。
 // 锚定旧页 index.html 501-513（DOM）与 loadKbInsights/addInsight/deleteKbInsight（1213-1284）。
+// 删除确认（2026-12-28 用户口径）：弃原生 window.confirm，改应用内弹层 ConfirmDialog。
 import { useCallback, useEffect, useState } from "react";
+import ConfirmDialog from "../ConfirmDialog";
 
 export default function InsightsTab({ open, openTick, kbFetch, showError }) {
   const [text, setText] = useState("");
@@ -8,6 +10,7 @@ export default function InsightsTab({ open, openTick, kbFetch, showError }) {
   const [tags, setTags] = useState("");
   const [rows, setRows] = useState([]);
   const [adding, setAdding] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(null); // 待删规则 id
 
   const loadInsights = useCallback(async () => {
     const data = await kbFetch("/api/kb/insights");
@@ -46,7 +49,6 @@ export default function InsightsTab({ open, openTick, kbFetch, showError }) {
   };
 
   const deleteInsight = async (id) => {
-    if (!window.confirm("确定删除这条偏好规则吗？")) return;
     const data = await kbFetch("/api/kb/insights/" + id, { method: "DELETE" });
     if (!data) return;
     loadInsights();
@@ -99,7 +101,7 @@ export default function InsightsTab({ open, openTick, kbFetch, showError }) {
                 <span className="kb-time">{(r.created_at || "").replace("T", " ")}</span>
                 <button
                   className="kb-mini-btn kb-del"
-                  onClick={() => deleteInsight(r.id)}
+                  onClick={() => setPendingDelete(r.id)}
                 >
                   删除
                 </button>
@@ -108,6 +110,19 @@ export default function InsightsTab({ open, openTick, kbFetch, showError }) {
           ))
         )}
       </div>
+      {pendingDelete !== null && (
+        <ConfirmDialog
+          title="确定删除这条偏好规则吗？"
+          note="删除后生成行程时将不再应用该偏好。"
+          okText="删除"
+          onOk={() => {
+            const id = pendingDelete;
+            setPendingDelete(null);
+            deleteInsight(id);
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
     </>
   );
 }
