@@ -214,9 +214,10 @@ def _timing_stages(events):
 
 
 def test_collect_lane_substep_events(tmp_path):
-    """2026-12-28 深度进度细化：每条采集路发子步骤事件（node=stage，「进行中」→
-    「完成（x.xs）」含耗时），深度模式含美食/笔记详情/人群适配三路；本地游无机票路；
-    普通模式仅三路且无深度专属路。"""
+    """2026-12-28 深度进度细化：深度模式每条采集路发子步骤事件（node=stage，
+    「进行中」→「完成（x.xs）」含耗时），含美食/笔记详情/人群适配三路；本地游无
+    机票路。标准模式（2026-12-28 用户口径）不发任何子步骤事件——细节项只在
+    深度模式显示，保持干净 5 步视图（timing 打点两种模式照常）。"""
     from trip_agent.enhancements import Enhancements
     events: list = []
     req_kids = TripRequest(None, "北京", "2026-12-19", 3, 2, 1, 0, None, [])
@@ -233,8 +234,7 @@ def test_collect_lane_substep_events(tmp_path):
     events2: list = []
     collect(REQ, KB(tmp_path / "kb2.sqlite"), FoodTools(), tmp_path,
             lambda n, m: events2.append((n, m)))
-    lanes2 = {n for n, _ in events2 if n.startswith("collect.")}
-    assert lanes2 == {"collect.hotels", "collect.weather", "collect.xhs"}
+    assert not any(n.startswith("collect.") for n, _ in events2)   # 标准模式零细节项
 
 
 def test_collect_food_xhs_primary(tmp_path):

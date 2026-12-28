@@ -33,6 +33,14 @@ class Enhancements:
     declare: bool = False
     crowd: bool = False
 
+    @property
+    def is_deep(self) -> bool:
+        """任一增强项开启即视为深度运行（api 只整档传参：deep_preset 全开 /
+        normal 全关）。采集子步骤进度事件按此门控——标准模式不显示细节项
+        （2026-12-28 用户口径：细节项是深度优势展示，只在深度模式出现）。"""
+        return any((self.appendix, self.food, self.xhs_detail,
+                    self.link_check, self.declare, self.crowd))
+
 
 def normal_preset() -> Enhancements:
     """普通模式预设：全部增强项关闭（与引入前行为逐字一致）。"""
