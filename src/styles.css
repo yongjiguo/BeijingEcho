@@ -416,6 +416,30 @@ body::before {
   background: rgba(38, 32, 25, 0.05);
 }
 
+/* 浅蓝填充主钮（2026-12-25）：「Trip Agent · 行程管家」次主按钮。
+   三轮用户口径：再次加深（#7cc7ee → #58b6e8），文案含英文。 */
+.btn-sky {
+  background: #58b6e8;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px rgba(37, 64, 78, 0.28);
+}
+
+.btn-sky:hover {
+  background: #3aa5df;
+}
+
+/* 浅紫填充主钮（2026-12-25）：「Scenic Walk · 景区导览」第二位置按钮，
+   与 btn-sky 同风格（深色文字 + 内描边），hover 加深一档。 */
+.btn-purple {
+  background: #c4b5fd;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px rgba(37, 64, 78, 0.28);
+}
+
+.btn-purple:hover {
+  background: #a78bfa;
+}
+
 .btn-small {
   display: inline-block;
   width: auto;
@@ -1384,4 +1408,18 @@ body::before {
 .gs-card-active {
   border-color: var(--cinnabar);
   box-shadow: 0 0 0 2px rgba(176, 42, 30, 0.18);
+}
+
+/* ---------- mobile：landing 压缩进一屏（2026-12-25） ----------
+   首页内容仅比手机一屏多 ~180px 时，顶部的下拉手势触发的全是浏览器
+   原生橡皮筋回弹（iOS Safari/微信）或下拉刷新（Android Chrome），
+   体感即"滑了立即弹回原位"。压缩到一屏内后页面无需滚动。 */
+@media (max-width: 640px) {
+  .screen { padding: 20px 16px 22px; }
+  .landing-emblem { margin-top: 8px; gap: 12px; }
+  .app-title { font-size: 2rem; margin-top: 10px; }
+  .landing .ornament { margin: 10px 32px 12px; }
+  .tagline { font-size: 0.95rem; margin: 0 4px 6px; }
+  .landing .btn { padding: 10px 14px; margin: 8px 0; font-size: 1rem; }
+  .landing-foot { margin-top: 16px; }
 }

@@ -52,12 +52,9 @@ export function renderLanding(root: HTMLElement, opts: LandingOptions): void {
     'tagline rise d4',
     'Walk near a Beijing landmark and its story plays automatically — in your ears, in English.',
   );
-  const privacy = el(
-    'p',
-    'muted rise d5',
-    'Location is used only on this device to detect nearby spots. Nothing is stored or sent.',
-  );
-  screen.append(emblem, title, div, tagline, privacy);
+  // 手机一屏适配（2026-12-25）：privacy 段不再渲染——信息由系统定位权限弹窗承载，
+  // 避免首页超出手机一屏造成"下滑弹回"的橡皮筋观感。
+  screen.append(emblem, title, div, tagline);
 
   if (opts.insecure) {
     screen.append(
@@ -69,23 +66,30 @@ export function renderLanding(root: HTMLElement, opts: LandingOptions): void {
     );
   }
 
-  const start = el('button', 'btn btn-primary rise d5', 'Start Audio Tour');
+  const start = el('button', 'btn btn-primary rise d5', '🚗 Start Audio Tour');
   start.id = 'start-btn';
   start.disabled = opts.insecure;
   start.addEventListener('click', opts.onStart);
-  const browse = el('button', 'btn btn-secondary rise d6', 'Browse all spots');
+  const browse = el('button', 'btn btn-secondary rise d6', '🗺️ Browse all spots');
   browse.addEventListener('click', opts.onBrowse);
-  const favorites = el('button', 'btn btn-secondary rise d6', '★ Favorites');
+  const favorites = el('button', 'btn btn-secondary rise d6', '⭐ Favorites');
   favorites.addEventListener('click', opts.onFavorites);
   const gallery = el('button', 'btn btn-secondary rise d6', '❄ 2026 Snow Gallery');
   gallery.addEventListener('click', opts.onGallery);
-  const walk = el('button', 'btn btn-secondary rise d6', '🏛 Scenic Walk-in Guide · 景区深度导览');
+  // 景区导览（2026-12-25 第三轮用户口径）：位置第二 + 浅紫填充。
+  const walk = el('button', 'btn btn-purple rise d6', '🏛 Scenic Walk · 景区导览');
   walk.addEventListener('click', () => {
     location.href = '/walk/';
   });
   const guideScript = el('button', 'btn btn-secondary rise d6', '📖 Guide Script · 导游词背诵');
   guideScript.addEventListener('click', opts.onGuideScript);
-  screen.append(start, browse, favorites, gallery, walk, guideScript);
+  // AI 行程规划入口（2026-12-25）：跳转私有部署的行程规划智能体（口令登录防护）。
+  // 位置第二 → 第三顺延（2026-12-25 第三轮：景区导览上移占第二）。
+  const planner = el('button', 'btn btn-sky rise d6', '✈ Trip Agent · 行程管家');
+  planner.addEventListener('click', () => {
+    location.href = 'https://agent.joeytech.fun';
+  });
+  screen.append(start, walk, planner, browse, favorites, gallery, guideScript);
 
   screen.append(el('p', 'landing-foot rise d6', '古都 · 回声 · 足下'));
   root.append(screen);
