@@ -196,7 +196,7 @@ export default function App() {
   const ctx = {
     onPick: startPlan,
     // CTA 主钮 onStart() / 深度钮 onStart("deep")：depth 透传给 startPlan（深度模式 Task 10）
-    onStartPlan: (depth) => startPlan(null, depth),
+    onStartPlan: (depth, theme) => startPlan(null, depth, theme),
     previewLang,
     setPreviewLang,
     // 评审页点「最终定版」→ 把评审块换成结果卡 + 预览卡（定稿后结果回到对话）

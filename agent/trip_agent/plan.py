@@ -341,8 +341,14 @@ THEME_HINTS = {"北京": "imperial"}
 
 
 def _apply_theme_hint(data: dict, req: TripRequest) -> None:
-    """目的地命中 THEME_HINTS → 覆盖 data["theme"]；未命中原样保留（LLM 值
-    或缺省由渲染层回落 classic）。theme 缺失/非枚举均安全。"""
+    """主题覆盖（优先级从高到低，2026-12-28 模板可选）：
+    ① req.theme 显式指定（普通模式 api 层锁 "classic" 原版；深度模式用户色卡选择）
+    ② THEME_HINTS 目的地兜底（北京→imperial）
+    ③ 保留 LLM 值（缺省/非枚举由渲染层回落 classic）。"""
+    explicit = getattr(req, "theme", None)
+    if explicit:
+        data["theme"] = explicit
+        return
     hint = THEME_HINTS.get(req.destination)
     if hint:
         data["theme"] = hint

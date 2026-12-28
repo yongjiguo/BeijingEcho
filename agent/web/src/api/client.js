@@ -73,13 +73,15 @@ export async function chatStream({ sessionId, message }, onEvent) {
 }
 
 /**
- * POST /api/plan：body { session_id, destination_choice?, depth? }，SSE 流。
+ * POST /api/plan：body { session_id, destination_choice?, depth?, theme? }，SSE 流。
  * depth（深度模式 Task 10）：仅深度生成为 "deep" 才带该键，普通路径请求体不变。
+ * theme（2026-12-28 模板可选）：仅随深度请求携带（五枚举之一）；普通模式后端锁 classic。
  */
-export async function planStream({ sessionId, destinationChoice, depth }, onEvent) {
+export async function planStream({ sessionId, destinationChoice, depth, theme }, onEvent) {
   const payload = { session_id: sessionId };
   if (destinationChoice) payload.destination_choice = destinationChoice;
   if (depth) payload.depth = depth;
+  if (depth === "deep" && theme) payload.theme = theme;
   return postStream("/api/plan", payload, onEvent);
 }
 

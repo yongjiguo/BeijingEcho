@@ -1145,6 +1145,30 @@ def test_plan_depth_deep_passes_enhancements(monkeypatch, tmp_path):
     result = next(data for ev, data in events if ev == "result")
     assert result["detail"]["generation_mode"] == "deep"
 
+def test_plan_theme_selection_flows(monkeypatch, tmp_path):
+    """2026-12-28 模板可选：深度请求 theme="seaside" → worker 收到 req.theme="seaside"；
+    深度无 theme → req.theme 为 None（跟随智能推荐/目的地兜底）；普通请求带 theme 也
+    锁 "classic" 原版；theme 非枚举 → 422 且 worker 不启动。每例独立会话（规划锁互斥）。"""
+    from types import SimpleNamespace
+    import trip_agent.pipeline as pipe_mod
+    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    seen = []
+    def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
+        seen.append((req.theme, enhancements is not None)); events("n3", "开始采集")
+        return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
+    monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    sids = [_preset_ready_session(app) for _ in range(4)]
+    r1 = client.post("/api/plan", json={"session_id": sids[0], "depth": "deep", "theme": "seaside"})
+    r2 = client.post("/api/plan", json={"session_id": sids[1], "depth": "deep"})
+    r3 = client.post("/api/plan", json={"session_id": sids[2], "theme": "imperial"})
+    assert seen[0] == ("seaside", True)                       # 深度 + 色卡选择
+    assert seen[1] == (None, True)                            # 深度 + 未选 → 跟随智能
+    assert seen[2] == ("classic", False)                      # 普通恒锁 classic
+    r4 = client.post("/api/plan", json={"session_id": sids[3], "depth": "deep", "theme": "neon"})
+    assert r4.status_code == 422 and len(seen) == 3           # 非枚举拒收、worker 不启动
+
 def test_plan_depth_invalid_falls_back_to_normal(monkeypatch, tmp_path):
     """depth 非 "deep" 的任何值一律回退普通模式、正常出稿（不得 500）："DEEP"/""/
     null 原样进路由但 worker 收不到 enhancements（None）；123 被 pydantic 拒收 →

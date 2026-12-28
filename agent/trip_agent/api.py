@@ -87,6 +87,7 @@ from trip_agent import chat as chat_mod
 from trip_agent import collect as collect_mod
 from trip_agent import pipeline
 from trip_agent import review as review_mod
+from trip_agent.assets.generate import THEMES
 from trip_agent.cancel import CancelToken, PipelineCancelled
 from trip_agent.enhancements import Enhancements, deep_preset
 from trip_agent.kb import KB, LAYER_CURATED, LAYER_FACT
@@ -215,6 +216,9 @@ class PlanBody(BaseModel):
     # 深度模式（Task 9）：仅精确 "deep" 触发 deep_preset()；其它值（"DEEP"/空串/null）
     # 一律回退普通模式，非字符串由 pydantic 拒收 422——非法值不得 500。
     depth: str | None = None
+    # 页面主题（2026-12-28 模板可选）：深度模式用户色卡选择（五枚举之一，非法值 422）；
+    # 普通模式忽略该字段（api 层锁 "classic" 原版外观）。
+    theme: str | None = None
 
 
 class SummaryBody(BaseModel):
@@ -617,9 +621,13 @@ def create_app(db_path: Path, runs_dir: Path,
         return {"ok": True, "path": path, "expires_at": exp}
 
     def _plan_events(sid: str, state: RequirementState, history: list[dict] | None = None,
-                     enhancements: Enhancements | None = None):
+                     enhancements: Enhancements | None = None,
+                     theme: str | None = None):
         """规划 SSE 生成器：后台线程跑 run_pipeline，queue.Queue 桥接事件。
 
+        theme（可选，2026-12-28 模板可选）：深度模式的用户色卡选择（五枚举之一）。
+        worker 内落到 req.theme 供编排层主题覆盖（优先级最高）；None = 不指定
+        （LLM 自选 + THEME_HINTS 兜底照常）。普通模式由 api_plan 锁 "classic" 原版。
         chat 自动规划与 /api/plan 共用。worker 内 to_request/依赖构造/run_pipeline
         全程在后台线程；生成器线程只消费 queue；llm 在 submit 前构造（仅读环境变量
         无 IO，线程共享安全）、由 worker 闭包使用；生成器在 result/error（q.put 即
@@ -653,6 +661,10 @@ def create_app(db_path: Path, runs_dir: Path,
         def _worker() -> None:
             try:
                 req = state.to_request()
+                # 模板可选（2026-12-28）：普通模式锁 "classic" 原版外观；深度模式用
+                # 用户色卡选择（None = 跟随智能推荐/目的地兜底）。req.theme 在编排层
+                # 的优先级高于 LLM 自选与 THEME_HINTS。
+                req.theme = "classic" if enhancements is None else theme
                 kwargs = dict(
                     req=req,
                     kb=_default_kb(kb_path),
@@ -903,7 +915,13 @@ def create_app(db_path: Path, runs_dir: Path,
         # 深度模式（Task 9）：仅精确 "deep" 触发；其它值（"DEEP"/空串/null）一律普通
         # 模式，非字符串由 pydantic 拒收 422——非法值不得 500。
         enhancements = deep_preset() if body.depth == "deep" else None
-        return StreamingResponse(_plan_events(body.session_id, state, history, enhancements),
+        # 模板可选（2026-12-28）：theme 仅深度模式生效——五枚举之一原样透传，
+        # 非法值 422；普通模式锁 "classic"（用户选择不生效）。
+        theme = body.theme
+        if theme is not None and theme not in THEMES:
+            raise HTTPException(status_code=422, detail="非法主题（须为 classic/imperial/seaside/highland/snow）")
+        return StreamingResponse(_plan_events(body.session_id, state, history, enhancements,
+                                              theme=theme),
                                  media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
 

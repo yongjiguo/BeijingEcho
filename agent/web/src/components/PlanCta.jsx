@@ -8,12 +8,24 @@
 // 之所以把开工按钮后置：用户要先看文字方案确认方向，再决定是否生成正式行程页。
 //
 // 深度生成（深度模式 Task 10）：阶段二右侧次钮「🧠 深度生成初稿」走 depth="deep"
-// （更全面、约 2-4 分钟）；主钮行为不变。两钮共享 started 状态——点任一钮后同时禁用。
+// （更全面、约 1-2 分钟）；主钮行为不变。两钮共享 started 状态——点任一钮后同时禁用。
+//
+// 主题色卡（2026-12-28 模板可选）：深度钮上方一排五主题选择，默认「经典原版」；
+// 仅随深度请求携带（theme），标准模式后端锁 classic 不受影响。
 import { useState } from "react";
 import Icon from "./Icon";
 
+const THEME_OPTIONS = [
+  { value: "classic", name: "经典原版", color: "#64748B" },
+  { value: "imperial", name: "皇城红", color: "#B91C1C" },
+  { value: "seaside", name: "海滨", color: "#0EA5E9" },
+  { value: "highland", name: "山地高原", color: "#059669" },
+  { value: "snow", name: "冰雪", color: "#60A5FA" },
+];
+
 export default function PlanCta({ onStart, onSummary, summaryDone, summarizing }) {
   const [started, setStarted] = useState(false);
+  const [theme, setTheme] = useState("classic");
 
   if (!summaryDone) {
     return (
@@ -56,6 +68,24 @@ export default function PlanCta({ onStart, onSummary, summaryDone, summarizing }
 
   return (
     <div className="card cta-card" id="plan-cta">
+      {/* 主题色卡（2026-12-28 模板可选）：仅作用于深度生成；标准模式恒为经典原版 */}
+      <div className="theme-picker" role="radiogroup" aria-label="深度生成页面主题">
+        <span className="theme-picker-label">深度主题</span>
+        {THEME_OPTIONS.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="radio"
+            aria-checked={theme === t.value}
+            className={"theme-chip" + (theme === t.value ? " selected" : "")}
+            disabled={disabled}
+            onClick={() => setTheme(t.value)}
+          >
+            <span className="theme-dot" style={{ background: t.color }} />
+            {t.name}
+          </button>
+        ))}
+      </div>
       <div className="cta-row">
         {/* 双钮同组等高（.cta-btns 内 align-items:stretch）：次钮两行文案自然更高，
             主钮随之拉伸对齐；窄屏放不下时组内换行、不断版。 */}
@@ -77,7 +107,7 @@ export default function PlanCta({ onStart, onSummary, summaryDone, summarizing }
             disabled={disabled}
             onClick={() => {
               setStarted(true);
-              onStart("deep");
+              onStart("deep", theme);
             }}
           >
             🧠 深度生成初稿

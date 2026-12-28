@@ -329,6 +329,24 @@ body {
 .tl-sub.sub-fail .tl-sub-msg { color: #ef4444; }
 .tl-sub-msg { margin-left: auto; white-space: nowrap; }
 
+/* 主题色卡（2026-12-28 模板可选）：CTA 卡内一行五主题选择，仅作用于深度生成；
+   选中态主题色描边 + 浅底，色点用各主题代表色 */
+.theme-picker {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 10px;
+}
+.theme-picker-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.theme-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; color: var(--ink);
+  padding: 4px 10px; border-radius: 999px;
+  border: 1.5px solid var(--line); background: var(--card);
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.theme-chip:disabled { opacity: .5; cursor: default; }
+.theme-chip.selected { border-color: var(--primary); background: var(--primary-50, #eff6ff); font-weight: 600; }
+.theme-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+
 /* ---- 结果摘要卡 ---- */
 .result-card {
   align-self: stretch; max-width: 560px; padding: 0; overflow: hidden;

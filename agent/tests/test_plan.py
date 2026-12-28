@@ -866,6 +866,22 @@ def test_theme_rules_disambiguate_top_level_and_day_theme():
     assert "不得取页面主题枚举值" in ORCHESTRATION_SYSTEM
     assert "当日主题一句话" in ORCHESTRATION_SYSTEM
 
+def test_theme_explicit_req_wins_over_hint_and_llm():
+    """2026-12-28 模板可选：req.theme 显式指定优先级最高（普通锁 classic/深度色卡选择
+    都走这条）；req.theme=None 时北京兜底 imperial；两者皆无保留 LLM 值。"""
+    from trip_agent.plan import _apply_theme_hint
+    data = {"theme": "seaside"}
+    req = TripRequest(None, "北京", "2026-12-19", 3, 2, 0, 0, None, [])
+    req.theme = "classic"
+    _apply_theme_hint(data, req)
+    assert data["theme"] == "classic"            # 显式 > 北京兜底（普通锁原版生效）
+    req2 = TripRequest(None, "北京", "2026-12-19", 3, 2, 0, 0, None, [])
+    _apply_theme_hint(data, req2)                # theme=None → 北京兜底
+    assert data["theme"] == "imperial"
+    req3 = TripRequest(None, "青岛", "2026-12-19", 3, 2, 0, 0, None, [])
+    _apply_theme_hint(data, req3)                # 无兜底 → 保留 LLM 值
+    assert data["theme"] == "imperial"
+
 def test_theme_hint_overrides_llm_for_beijing():
     """目的地北京：LLM 没给 theme（fixture 无该键）→ 机械兜底 imperial。"""
     good = FIXTURE.read_text(encoding="utf-8")

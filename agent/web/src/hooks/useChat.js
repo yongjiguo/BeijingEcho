@@ -334,13 +334,13 @@ export function useChat() {
    * 主钮）depth 为 undefined，请求体与行为零变化。
    */
   const startPlan = useCallback(
-    (choice, depth) => {
+    (choice, depth, theme) => {
       if (planBusyRef.current) return;
       if (choice) appendBlocks({ type: "message", role: "user", text: "选择目的地：" + choice });
       if (depth === "deep") appendBlocks({ type: "planning", deep: true, live: true });
       runStream(
         (ev) => planStream(
-          { sessionId: sessionIdRef.current, destinationChoice: choice, depth }, ev
+          { sessionId: sessionIdRef.current, destinationChoice: choice, depth, theme }, ev
         ),
         { busyRef: planBusyRef, setBusy: setPlanning, setTyping: setPlanTyping, kind: "plan" }
       );
