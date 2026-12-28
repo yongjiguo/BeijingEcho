@@ -71,6 +71,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (
@@ -83,9 +84,12 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from trip_agent import auth as auth_mod
 from trip_agent import chat as chat_mod
 from trip_agent import collect as collect_mod
+from trip_agent import mail as mail_mod
 from trip_agent import pipeline
+from trip_agent import quota as quota_mod
 from trip_agent import review as review_mod
 from trip_agent.assets.generate import THEMES
 from trip_agent.cancel import CancelToken, PipelineCancelled
@@ -196,10 +200,27 @@ class ChatBody(BaseModel):
     message: str
 
 
-class LoginBody(BaseModel):
-    """POST /api/login 请求体（口令登录防护，2026-12-25 部署上线）。"""
+class RegisterBody(BaseModel):
+    """POST /api/auth/register 请求体。"""
+    username: str
+    password: str
 
-    passphrase: str
+
+class LoginBody(BaseModel):
+    """POST /api/auth/login 请求体：account = 用户名或已验证邮箱。"""
+    account: str
+    password: str
+
+
+class EmailBody(BaseModel):
+    """绑定邮箱 / 忘记密码请求体。"""
+    email: str
+
+
+class ResetBody(BaseModel):
+    """POST /api/auth/reset-password 请求体。"""
+    token: str
+    new_password: str
 
 
 class ShareLinkBody(BaseModel):
@@ -428,13 +449,11 @@ def _result_detail(td: dict) -> dict:
     return detail
 
 
-# ---- 口令登录防护（2026-12-25 部署上线）----
-# 非指定 IP 的「只能自己用」方案：环境变量 TRIP_AGENT_PASSPHRASE 设置口令后，
-# 全部页面与 API 都要求登录（口令 → 30 天 HMAC 签名 HttpOnly cookie）；未设置
-# 时防护完全关闭，本地开发零影响。cookie 签名密钥缺省从口令派生——轮换口令
-# 即撤销所有已发 cookie；也可用 TRIP_AGENT_COOKIE_SECRET 显式指定。
-LOGIN_COOKIE = "trip_agent_auth"
-LOGIN_TTL = 30 * 86400
+# ---- 用户系统认证（2026-12-28：替代 2026-12-25 单口令防护） ----
+# 三角色：游客（匿名 cookie）/ 注册用户 / 管理员。cookie 体系见 trip_agent.auth。
+# 分享链接签名密钥独立派生（_share_secret）：优先显式 TRIP_AGENT_COOKIE_SECRET，
+# 否则沿用旧口令/管理员密码——口令迁移场景（PASSPHRASE=ADMIN_PASSWORD）已发
+# 分享链接保持有效（规格 §10 承诺）。
 LOGIN_PAGE = """<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -442,79 +461,148 @@ LOGIN_PAGE = """<!doctype html>
 <style>
   body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
        background:#f0f9ff;font-family:system-ui,-apple-system,"PingFang SC",sans-serif}
-  .card{background:#fff;border-radius:14px;padding:36px 32px;width:320px;
+  .card{background:#fff;border-radius:14px;padding:36px 32px;width:330px;
         box-shadow:0 4px 24px rgba(3,105,161,.15);border:2.5px solid #0369A1}
-  h1{margin:0 0 6px;font-size:19px;color:#0F172A;display:flex;align-items:center;gap:8px}
-  p.sub{margin:0 0 20px;font-size:13px;color:#64748b}
+  h1{margin:0 0 10px;font-size:19px;color:#0F172A;display:flex;align-items:center;gap:8px}
+  .tabs{display:flex;gap:6px;margin-bottom:18px}
+  .tabs button{flex:1;margin:0;padding:9px;font-size:14px;font-weight:600;border-radius:9px;
+         background:#E0F2FE;color:#0369A1;border:1.5px solid #7DD3FC;cursor:pointer}
+  .tabs button.on{background:#0369A1;color:#fff;border-color:#0369A1}
   input{width:100%;box-sizing:border-box;padding:11px 13px;font-size:14.5px;
-        border:1.5px solid #0369A1;border-radius:10px;outline:none;color:#0F172A}
+        border:1.5px solid #0369A1;border-radius:10px;outline:none;color:#0F172A;margin-top:10px}
   input:focus{box-shadow:0 0 0 3px rgba(14,165,233,.18)}
-  button{width:100%;margin-top:14px;padding:11px;font-size:14.5px;font-weight:600;
+  button.go{width:100%;margin-top:16px;padding:11px;font-size:14.5px;font-weight:600;
          background:#0369A1;color:#fff;border:none;border-radius:10px;cursor:pointer}
-  button:hover{background:#075985}
-  button:disabled{background:#BAE6FD;cursor:not-allowed}
+  button.go:hover{background:#075985}
+  button.go:disabled{background:#BAE6FD;cursor:not-allowed}
   .err{display:none;margin-top:12px;font-size:13px;color:#C2410C}
+  .forgot{margin-top:14px;font-size:12.5px;color:#0369A1;cursor:pointer;text-align:center}
+  p.sub{margin:0;font-size:12px;color:#64748b}
 </style></head><body>
 <div class="card">
   <h1>&#129517; 行程管家</h1>
-  <p class="sub">私有部署 · 请输入访问口令</p>
-  <input id="pw" type="password" placeholder="访问口令" autofocus/>
-  <button id="go" onclick="tryLogin()">进入</button>
-  <div class="err" id="err">口令错误，请重试</div>
+  <div class="tabs">
+    <button id="tabL" class="on" onclick="sw('L')">登录</button>
+    <button id="tabR" onclick="sw('R')">注册</button>
+  </div>
+  <div id="formL">
+    <input id="acc" placeholder="用户名或邮箱" autofocus/>
+    <input id="lpw" type="password" placeholder="密码"/>
+    <button class="go" id="goL" onclick="doLogin()">登录</button>
+    <div class="forgot" onclick="doForgot()">忘记密码？</div>
+  </div>
+  <div id="formR" style="display:none">
+    <input id="ru" placeholder="用户名（3-32位字母数字下划线）"/>
+    <input id="rpw" type="password" placeholder="密码（至少8位）"/>
+    <input id="rpw2" type="password" placeholder="确认密码"/>
+    <button class="go" id="goR" onclick="doRegister()">注册并进入</button>
+    <p class="sub" style="margin-top:12px">游客试用中的行程将自动带入账号</p>
+  </div>
+  <div class="err" id="err"></div>
 </div>
 <script>
-function tryLogin(){
-  var pw=document.getElementById("pw").value;
-  if(!pw)return;
-  var btn=document.getElementById("go");btn.disabled=true;btn.textContent="验证中…";
-  fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({passphrase:pw})}).then(function(r){
-      if(r.ok){location.href="/";return;}
-      document.getElementById("err").style.display="block";
-      btn.disabled=false;btn.textContent="进入";
-    }).catch(function(){
-      document.getElementById("err").textContent="网络异常，请重试";
-      document.getElementById("err").style.display="block";
-      btn.disabled=false;btn.textContent="进入";});
+function sw(t){
+  document.getElementById("tabL").className = t==="L" ? "on" : "";
+  document.getElementById("tabR").className = t==="R" ? "on" : "";
+  document.getElementById("formL").style.display = t==="L" ? "" : "none";
+  document.getElementById("formR").style.display = t==="R" ? "" : "none";
+  document.getElementById("err").style.display = "none";
 }
-document.getElementById("pw").addEventListener("keydown",function(e){
-  if(e.key==="Enter")tryLogin();});
+function _err(m){var e=document.getElementById("err");e.textContent=m;e.style.display="block";}
+function _post(url,body,btn){
+  btn.disabled=true;var old=btn.textContent;btn.textContent="请稍候…";
+  fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+  .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};});})
+  .then(function(x){
+    if(x.s===200||x.s===201){location.href="/";return;}
+    btn.disabled=false;btn.textContent=old;
+    _err((x.j&&x.j.detail)||("失败（"+x.s+"）"));
+  }).catch(function(){btn.disabled=false;btn.textContent=old;_err("网络异常，请重试");});
+}
+function doLogin(){
+  var a=document.getElementById("acc").value,p=document.getElementById("lpw").value;
+  if(!a||!p)return _err("请输入用户名/邮箱与密码");
+  _post("/api/auth/login",{account:a,password:p},document.getElementById("goL"));
+}
+function doRegister(){
+  var u=document.getElementById("ru").value,p=document.getElementById("rpw").value,
+      p2=document.getElementById("rpw2").value;
+  if(p!==p2)return _err("两次密码不一致");
+  _post("/api/auth/register",{username:u,password:p},document.getElementById("goR"));
+}
+function doForgot(){
+  var m=prompt("输入绑定邮箱，若已绑定将收到重置邮件：");
+  if(!m)return;
+  fetch("/api/auth/forgot-password",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({email:m})}).then(function(){_err("若该邮箱已绑定，将收到重置邮件（请查收）");});
+}
+document.getElementById("acc").addEventListener("keydown",function(e){if(e.key==="Enter")document.getElementById("lpw").focus();});
+document.getElementById("lpw").addEventListener("keydown",function(e){if(e.key==="Enter")doLogin();});
+document.getElementById("rpw2").addEventListener("keydown",function(e){if(e.key==="Enter")doRegister();});
 </script>
 </body></html>"""
 
 
-def _passphrase() -> str | None:
-    """口令（每请求动态读环境变量，测试可切换）；None = 防护未启用。"""
-    return os.environ.get("TRIP_AGENT_PASSPHRASE") or None
-
-
-def _cookie_secret() -> bytes:
-    secret = os.environ.get("TRIP_AGENT_COOKIE_SECRET")
-    if secret:
-        return secret.encode()
-    # 缺省从口令派生：轮换口令 = 撤销全部已发 cookie（密钥随口令变化）
-    return hashlib.sha256(
-        ("trip-agent-cookie:" + (_passphrase() or "")).encode()).digest()
+def _share_secret() -> bytes:
+    """分享链接签名密钥（独立于用户 cookie 密钥，保旧链接有效）：
+    显式 TRIP_AGENT_COOKIE_SECRET → 旧 TRIP_AGENT_PASSPHRASE → TRIP_AGENT_ADMIN_PASSWORD。"""
+    explicit = os.environ.get("TRIP_AGENT_COOKIE_SECRET")
+    if explicit:
+        return explicit.encode()
+    base = (os.environ.get("TRIP_AGENT_PASSPHRASE")
+            or os.environ.get("TRIP_AGENT_ADMIN_PASSWORD") or "")
+    return hashlib.sha256(("trip-agent-cookie:" + base).encode()).digest()
 
 
 def _sign(payload: str) -> str:
-    return hmac.new(_cookie_secret(), payload.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_share_secret(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-def _make_token() -> str:
-    exp = str(int(time.time()) + LOGIN_TTL)
-    return f"{exp}.{_sign(exp)}"
+RESET_PASSWORD_PAGE = """<!doctype html><html lang="zh"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/><title>重置密码 · 行程管家</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:#f0f9ff;font-family:system-ui,"PingFang SC",sans-serif}
+.card{background:#fff;border-radius:14px;padding:36px 32px;width:330px;
+box-shadow:0 4px 24px rgba(3,105,161,.15);border:2.5px solid #0369A1}
+h2{margin:0 0 14px;font-size:18px;color:#0F172A}
+input{width:100%;box-sizing:border-box;padding:11px 13px;font-size:14.5px;
+border:1.5px solid #0369A1;border-radius:10px;outline:none;margin-top:10px}
+button{width:100%;margin-top:16px;padding:11px;font-size:14.5px;font-weight:600;
+background:#0369A1;color:#fff;border:none;border-radius:10px;cursor:pointer}
+.err{display:none;margin-top:12px;font-size:13px;color:#C2410C}</style></head><body>
+<div class="card"><h2>设置新密码</h2>
+<input id="p1" type="password" placeholder="新密码（至少8位）"/>
+<input id="p2" type="password" placeholder="确认新密码"/>
+<button onclick="go()">重置密码</button>
+<div class="err" id="err"></div></div>
+<script>
+var TOKEN="__TOKEN__";
+function go(){
+  var p1=document.getElementById("p1").value,p2=document.getElementById("p2").value;
+  if(p1!==p2){var e=document.getElementById("err");e.textContent="两次密码不一致";e.style.display="block";return;}
+  fetch("/api/auth/reset-password",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({token:TOKEN,new_password:p1})}).then(function(r){
+      return r.json().then(function(j){return{s:r.status,j:j};});})
+  .then(function(x){
+    if(x.s===200){document.body.innerHTML="<div style=\\"margin:40vh auto;text-align:center;font-family:system-ui\\"><h2>密码已重置</h2><p>请使用新密码重新登录</p><p><a href=\\"/login\\">去登录</a></p></div>";return;}
+    var e=document.getElementById("err");e.textContent=(x.j&&x.j.detail)||"重置失败";e.style.display="block";});
+}
+</script></body></html>"""
 
 
-def _check_token(token: str | None) -> bool:
-    if not token or "." not in token:
-        return False
-    exp, sig = token.rsplit(".", 1)
-    if not exp.isdigit():
-        return False
-    if not hmac.compare_digest(_sign(exp), sig):
-        return False
-    return int(exp) > time.time()
+def _ensure_admin(store):
+    """确保管理员账号存在：TRIP_AGENT_ADMIN_PASSWORD 优先，缺省沿用旧口令
+    TRIP_AGENT_PASSPHRASE 作初始密码（原口令直接登录，零感知迁移）。
+    两者都未设置 → 不创建（存量会话不归属）。幂等：已存在即跳过。"""
+    pwd = os.environ.get("TRIP_AGENT_ADMIN_PASSWORD") or os.environ.get(
+        "TRIP_AGENT_PASSPHRASE")
+    if not pwd:
+        return None
+    username = os.environ.get("TRIP_AGENT_ADMIN_USER") or "admin"
+    existing = store.get_user_by_username(username)
+    if existing is not None:
+        return existing
+    return store.create_user(username, auth_mod.hash_password(pwd), role="admin")
 
 
 # ---- 游客分享链接（2026-12-26）：行程页免登只读白名单 ----
@@ -563,49 +651,328 @@ def create_app(db_path: Path, runs_dir: Path,
     # 前端刷新时据此还原「深度思考中」占位（普通规划 / 未在跑为 None）。
     application.state.plan_depth: dict[str, str] = {}
 
-    # ---- 口令登录防护中间件（2026-12-25 部署上线）----
-    # TRIP_AGENT_PASSPHRASE 未设置 → 防护关闭（本地开发零影响）；设置后：
-    # 未认证访问页面 → 302 /login；未认证访问 API → 401（前端 fetch 报错提示
-    # 重新登录）。放行清单只有 /login（登录页）与 /api/login（校验口令）。
+    # ---- 用户系统启动序：配置种子 → 管理员确保 → 存量会话归属迁移（幂等） ----
+    boot = SessionStore(db_path)
+    boot.init_configs({
+        "guest_daily_std_limit": "3",
+        "guest_daily_ip_limit": "15",
+        "user_daily_std_limit": "3",
+        "user_daily_deep_limit": "3",
+        "user_daily_deep_limit_email_bonus": "1",
+        "registration_open": "true",
+    })
+    _boot_admin = _ensure_admin(boot)
+    if _boot_admin is not None:
+        boot.migrate_legacy_sessions(f"u:{_boot_admin['id']}")
+
+    # ---- 用户系统 auth_guard（2026-12-28，替代口令防护）----
+    # 四级路径规则，默认拒绝（未入表的 /api/* 一律 401）：
+    #   放行（无身份）：ACME、分享签名命中、/login、/api/auth/*、/verify-email、
+    #     /reset-password、/content/*、favicon/avatar、/、GET /t/{dir}/review（游客评审页）
+    #   游客可访问（受配额，owner 过滤在端点内）：chat/summary/plan/asr/review 写/
+    #     sessions 读删/改标题
+    #   要求登录：/api/share-link（游客 401）
+    #   要求管理员：/api/admin/*、/api/kb/*（非 admin 403）
+    GUEST_API_EXACT = {
+        ("POST", "/api/chat"), ("POST", "/api/summary"), ("POST", "/api/plan"),
+        ("POST", "/api/asr"),
+        ("POST", "/api/review/save"), ("POST", "/api/review/submit"),
+        ("POST", "/api/review/finalize"),
+        ("GET", "/api/sessions"),
+    }
+    _SESSION_URL_RE = re.compile(r"^/api/sessions/([A-Za-z0-9]{1,32})(/title)?$")
+    OPEN_PAGE_PATHS = {"/", "/login", "/verify-email", "/reset-password",
+                       "/favicon.ico", "/avatar.svg", "/user-avatar.png"}
+    _REVIEW_PAGE_RE = re.compile(r"^/t/[a-zA-Z0-9-]+/review/?$")
+
+    def _guest_api_allowed(method: str, path: str) -> bool:
+        if (method, path) in GUEST_API_EXACT:
+            return True
+        m2 = _SESSION_URL_RE.match(path)
+        if m2:
+            tail = m2.group(2) or ""
+            if tail == "" and method in ("GET", "DELETE"):
+                return True
+            if tail == "/title" and method == "POST":
+                return True
+        return False
+
+    def _resolve_identity(request: Request) -> dict:
+        """身份三件套 + 无效细分。auth cookie 优先于 guest：raw_auth 存在但无效
+        （封禁/iat 失效/格式坏）时不回退游客态——封禁立即踢下线（规格 §6.6），
+        退游客态的唯一通道是显式登出（清 auth cookie）。"""
+        secret = auth_mod.cookie_secret()
+        store = SessionStore(db_path)
+        raw_auth = request.cookies.get(auth_mod.COOKIE_AUTH)
+        parsed = auth_mod.auth_ok(raw_auth, secret, store)
+        if parsed:
+            user = store.get_user(parsed["uid"])
+            return {"subject": f"u:{parsed['uid']}", "role": parsed["role"],
+                    "user": user, "guest_id": None, "invalid_kind": None}
+        if raw_auth:
+            # auth cookie 无效细分：签名有效但封禁/iat 失效 → "banned"(403)；
+            # 格式/签名坏（含旧格式）→ "bad"(401)。都清 cookie。
+            kind = "banned" if auth_mod.parse_auth_token(raw_auth, secret) else "bad"
+            return {"subject": None, "role": None, "user": None, "guest_id": None,
+                    "invalid_kind": kind}
+        g = auth_mod.parse_guest_token(
+            request.cookies.get(auth_mod.COOKIE_GUEST), secret)
+        if g:
+            return {"subject": f"g:{g['guest_id']}", "role": "guest", "user": None,
+                    "guest_id": g["guest_id"], "invalid_kind": None}
+        return {"subject": None, "role": None, "user": None, "guest_id": None,
+                "invalid_kind": None}
+
+    def _set_guest_cookie(resp, request: Request):
+        """匿名访客发放游客身份（HttpOnly，30 天，https 加 Secure）。"""
+        resp.set_cookie(
+            auth_mod.COOKIE_GUEST,
+            auth_mod.make_guest_token(auth_mod.new_guest_id(), auth_mod.cookie_secret()),
+            max_age=auth_mod.GUEST_TTL, httponly=True, samesite="lax",
+            secure=request.url.scheme == "https",
+        )
+        return resp
+
     @application.middleware("http")
-    async def passphrase_guard(request: Request, call_next):
-        if _passphrase() is None:
-            return await call_next(request)
+    async def auth_guard(request: Request, call_next):
         path = request.url.path
-        # /.well-known/acme-challenge 放行（2026-12-25 修）：Let's Encrypt http-01
-        # 验证必须匿名可达，否则证书签发/续期被登录页挡死（实测 302 → 签发失败）。
-        if path in ("/login", "/api/login") or path.startswith(
-                "/.well-known/acme-challenge/"):
+        method = request.method.upper()
+        is_api = path.startswith("/api/")
+        # ACME 证书验证必须匿名可达（2026-12-25 修，延续）。
+        if path.startswith("/.well-known/acme-challenge/"):
             return await call_next(request)
-        # 游客分享链接放行（2026-12-26）：仅 /t/{dir}、/t/{dir}/plan(-en).html
-        # 且 ?e=&s= 签名有效；其余（评审页/plan.md//api//*）一律维持登录。
+        # 游客分享链接放行（2026-12-26 机制延续）：/t/{dir} 与 plan(-en).html 带有效签名。
         m = _SHARE_PATH_RE.match(path)
         if m and _check_share_query(request, m.group(1)):
             return await call_next(request)
-        if _check_token(request.cookies.get(LOGIN_COOKIE)):
+        ident = _resolve_identity(request)
+        request.state.subject = ident["subject"]
+        request.state.role = ident["role"]
+        request.state.user = ident["user"]
+        request.state.guest_id = ident["guest_id"]
+
+        if ident["subject"] is None:
+            # 携带 auth cookie 但校验失败：封禁/iat 失效 → 403；格式坏 → 401。都清 cookie。
+            if ident.get("invalid_kind"):
+                code = 403 if ident["invalid_kind"] == "banned" else 401
+                detail = ("账号不可用或登录已失效" if code == 403
+                          else "登录已失效，请重新登录")
+                resp = JSONResponse({"detail": detail}, status_code=code) if is_api \
+                    else RedirectResponse("/login", status_code=302)
+                resp.delete_cookie(auth_mod.COOKIE_AUTH)
+                return resp
+            allowed = (
+                path in OPEN_PAGE_PATHS
+                or path in ("/api/login",)  # 旧口令端点已删除 → 放行给 FastAPI 404
+                or path.startswith("/content/")
+                or path.startswith("/api/auth/")
+                or (method == "GET" and _REVIEW_PAGE_RE.match(path))
+                or (is_api and _guest_api_allowed(method, path))
+            )
+            if not allowed:
+                if is_api:
+                    return JSONResponse({"detail": "请先登录"}, status_code=401)
+                return RedirectResponse("/login", status_code=302)
+            resp = await call_next(request)
+            static = path.startswith("/content/") or path in {
+                "/favicon.ico", "/avatar.svg", "/user-avatar.png"}
+            if not static:
+                _set_guest_cookie(resp, request)  # 匿名访客发游客身份
+            return resp
+
+        if ident["role"] == "guest":
+            # 身份过渡端点（注册/登录/登出/me）对游客放行
+            if path.startswith("/api/auth/"):
+                return await call_next(request)
+            if is_api and not _guest_api_allowed(method, path):
+                if path.startswith("/api/admin/") or path.startswith("/api/kb/"):
+                    return JSONResponse({"detail": "请先登录（该功能需管理员）"},
+                                        status_code=401)
+                return JSONResponse({"detail": "请先登录"}, status_code=401)
             return await call_next(request)
-        if path.startswith("/api/"):
-            return JSONResponse({"detail": "未登录或登录已过期"}, status_code=401)
-        return RedirectResponse("/login", status_code=302)
+
+        # 注册用户 / 管理员
+        if is_api and (path.startswith("/api/admin/") or path.startswith("/api/kb/")) \
+                and ident["role"] != "admin":
+            return JSONResponse({"detail": "需要管理员权限"}, status_code=403)
+        return await call_next(request)
 
     @application.get("/login")
     def login_page():
-        """登录页（防护启用时唯一可达的页面；未启用时也可访问，无副作用）。"""
+        """登录/注册双 Tab 页。"""
         return HTMLResponse(LOGIN_PAGE)
 
-    @application.post("/api/login")
-    def api_login(body: LoginBody):
-        """校验口令 → 发 30 天签名 cookie。constant-time 比较防时序侧信道。"""
-        pw = _passphrase()
-        if pw is None:
-            raise HTTPException(status_code=400, detail="口令登录未启用")
-        if not hmac.compare_digest(body.passphrase.encode(), pw.encode()):
-            raise HTTPException(status_code=401, detail="口令错误")
-        resp = JSONResponse({"ok": True})
-        # secure=True：线上经 Cloudflare HTTPS；本地如需 http 调试用可不设口令
-        resp.set_cookie(LOGIN_COOKIE, _make_token(), max_age=LOGIN_TTL,
-                        httponly=True, samesite="lax", secure=True)
+    # ---- 用户系统 auth 路由（2026-12-28） ----
+
+    def _set_auth_cookie(resp, uid: int, role: str, request: Request):
+        resp.set_cookie(
+            auth_mod.COOKIE_AUTH,
+            auth_mod.make_auth_token(uid, role, auth_mod.cookie_secret()),
+            max_age=auth_mod.LOGIN_TTL, httponly=True, samesite="lax",
+            secure=request.url.scheme == "https",
+        )
         return resp
+
+    def _inherit_guest_sessions(request: Request, store: SessionStore, uid: int):
+        """游客数据继承：guest cookie 名下会话转移给新登录账号（转移非复制）。"""
+        g = auth_mod.parse_guest_token(
+            request.cookies.get(auth_mod.COOKIE_GUEST), auth_mod.cookie_secret())
+        if g:
+            gid = g["guest_id"]
+            store._conn.execute(
+                "UPDATE sessions SET owner_key = ? WHERE owner_key = ?",
+                (f"u:{uid}", f"g:{gid}"),
+            )
+            store._conn.commit()
+
+    @application.post("/api/auth/register")
+    def api_auth_register(body: RegisterBody, request: Request):
+        store = SessionStore(db_path)
+        if (store.get_config("registration_open", "true") or "true").lower() != "true":
+            raise HTTPException(status_code=403, detail="当前未开放注册")
+        if not auth_mod.valid_username(body.username):
+            raise HTTPException(status_code=422,
+                                detail="用户名需 3-32 位字母数字下划线")
+        if not auth_mod.valid_password(body.password):
+            raise HTTPException(status_code=422, detail="密码至少 8 位")
+        if store.get_user_by_username(body.username) is not None:
+            raise HTTPException(status_code=409, detail="用户名已存在")
+        u = store.create_user(body.username, auth_mod.hash_password(body.password))
+        _inherit_guest_sessions(request, store, u["id"])  # 注册继承试用数据
+        resp = JSONResponse({"id": u["id"], "username": u["username"],
+                             "role": u["role"]}, status_code=201)
+        return _set_auth_cookie(resp, u["id"], "user", request)  # 注册即登录
+
+    @application.post("/api/auth/login")
+    def api_auth_login(body: LoginBody, request: Request):
+        store = SessionStore(db_path)
+        account = body.account.strip()
+        user = store.get_user_by_username(account)
+        if user is None:
+            user = store.get_user_by_email(auth_mod.norm_email(account))
+        if user is None:  # 假 bcrypt 校验防时序侧信道；统一文案防枚举
+            auth_mod.verify_password(body.password, auth_mod._DUMMY_HASH)
+            raise HTTPException(status_code=401, detail="用户名或密码错误")
+        if not auth_mod.verify_password(body.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="用户名或密码错误")
+        if user["status"] != "active":
+            raise HTTPException(status_code=403, detail="账号已被封禁")
+        store.touch_last_login(user["id"])
+        _inherit_guest_sessions(request, store, user["id"])
+        resp = JSONResponse({"id": user["id"], "username": user["username"],
+                             "role": user["role"]})
+        return _set_auth_cookie(resp, user["id"], user["role"], request)
+
+    @application.post("/api/auth/logout")
+    def api_auth_logout():
+        from fastapi import Response as FastAPIResponse
+        resp = FastAPIResponse(status_code=204)
+        resp.delete_cookie(auth_mod.COOKIE_AUTH)
+        resp.delete_cookie(auth_mod.COOKIE_GUEST)
+        return resp
+
+    @application.get("/api/auth/me")
+    def api_auth_me(request: Request):
+        store = SessionStore(db_path)
+        date = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+        role = getattr(request.state, "role", None)
+        subject = getattr(request.state, "subject", None)
+        if role in ("user", "admin") and subject:
+            user = request.state.user or store.get_user(int(subject.split(":")[1]))
+            std_used, deep_used = store.get_quota(subject, date)
+            deep_limit = quota_mod.deep_limit_for(
+                role, bool(user and user["email_verified"]), store)
+            out = {
+                "role": role,
+                "username": user["username"] if user else None,
+                "quota": {
+                    "std_used": std_used,
+                    "std_limit": quota_mod._int_config(
+                        store, "user_daily_std_limit", 3),
+                    "deep_used": deep_used,
+                    "deep_limit": deep_limit,
+                },
+            }
+            if user and user.get("email"):
+                out["email"] = user["email"]
+                out["email_verified"] = bool(user["email_verified"])
+            return out
+        g_used = store.get_quota(subject, date)[0] if subject else 0
+        return {"role": "guest", "quota": {
+            "std_used": g_used,
+            "std_limit": quota_mod._int_config(store, "guest_daily_std_limit", 3),
+            "deep_used": 0, "deep_limit": 0,
+        }}
+
+    @application.post("/api/auth/email")
+    def api_auth_email(body: EmailBody, request: Request):
+        if getattr(request.state, "role", None) not in ("user", "admin"):
+            raise HTTPException(status_code=401, detail="请先登录")
+        sender = mail_mod.get_mail_sender()
+        if sender is None:
+            raise HTTPException(status_code=503, detail="邮件服务未配置")
+        base = os.environ.get("TRIP_AGENT_BASE_URL") or str(request.base_url).rstrip("/")
+        auth_mod.request_email_bind(
+            SessionStore(db_path), sender, request.state.user["id"], body.email, base)
+        return {"ok": True, "message": "验证邮件已发送，请查收"}
+
+    @application.post("/api/auth/email/unbind")
+    def api_auth_email_unbind(request: Request):
+        if getattr(request.state, "role", None) not in ("user", "admin"):
+            raise HTTPException(status_code=401, detail="请先登录")
+        auth_mod.unbind_email_account(
+            SessionStore(db_path), request.state.user["id"])
+        return {"ok": True, "message": "邮箱已解绑"}
+
+    @application.post("/api/auth/forgot-password")
+    def api_auth_forgot(body: EmailBody):
+        sender = mail_mod.get_mail_sender()
+        if sender is None:
+            raise HTTPException(status_code=503, detail="邮件服务未配置")
+        base = os.environ.get("TRIP_AGENT_BASE_URL") or str("http://localhost:8000")
+        auth_mod.request_password_reset(
+            SessionStore(db_path), sender, body.email, base)
+        # 防枚举：无论邮箱是否存在统一成功文案
+        return {"ok": True, "message": "若该邮箱已绑定，将收到重置邮件"}
+
+    @application.post("/api/auth/reset-password")
+    def api_auth_reset(body: ResetBody):
+        try:
+            auth_mod.reset_password(SessionStore(db_path), body.token,
+                                    body.new_password)
+        except auth_mod.InvalidToken:
+            raise HTTPException(status_code=400, detail="链接无效或已过期，请重新申请")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="密码至少 8 位")
+        return {"ok": True, "message": "密码已重置，请重新登录"}
+
+    _RESULT_PAGE = """<!doctype html><html lang="zh"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/><title>{title} · 行程管家</title>
+<style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:#f0f9ff;font-family:system-ui,"PingFang SC",sans-serif}}
+.card{{background:#fff;border-radius:14px;padding:40px 44px;text-align:center;
+box-shadow:0 4px 24px rgba(3,105,161,.15);border:2.5px solid #0369A1}}
+h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#0369A1}}</style>
+</head><body><div class="card"><h2>{title}</h2><p>{msg}</p><p><a href="/">返回首页</a></p></div></body></html>"""
+
+    @application.get("/verify-email")
+    def verify_email_page(request: Request):
+        token = request.query_params.get("token", "")
+        store = SessionStore(db_path)
+        try:
+            auth_mod.verify_email_token(store, token)
+            title, msg = "验证成功", "邮箱已绑定，深度模式每日额度已 +1"
+        except auth_mod.InvalidToken:
+            title, msg = "验证失败", "链接无效或已过期，请重新绑定邮箱"
+        except auth_mod.EmailTaken:
+            title, msg = "验证失败", "该邮箱已被其他账号绑定"
+        return HTMLResponse(_RESULT_PAGE.format(title=title, msg=msg))
+
+    @application.get("/reset-password")
+    def reset_password_page(request: Request):
+        token = request.query_params.get("token", "")
+        form = RESET_PASSWORD_PAGE.replace("__TOKEN__", token)
+        return HTMLResponse(form)
 
     @application.post("/api/share-link")
     def api_share_link(body: ShareLinkBody):
