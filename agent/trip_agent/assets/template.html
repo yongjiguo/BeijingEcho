@@ -55,7 +55,7 @@
 
   /* ---- Hero ---- */
   .hero {
-    position: relative; border-radius: var(--radius); padding: 56px 44px 48px;
+    position: relative; border-radius: var(--radius); padding: 56px 44px 64px;
     margin-bottom: 36px; overflow: hidden; color: white;
     background: var(--hero-grad);
   }
@@ -419,14 +419,15 @@
   }
   /* 皇城头图建筑剪影（2026-12-28 用户口径「鎏金月夜」）：缺省隐藏，仅 imperial 显示——
      贴底铺满 hero、不拦截指针；层级在 ::before 光斑之后、hero-content（z-index:1）
-     与分享钮（z-index:2）之前，不压文字可读性；窄屏降低高度防过扁占屏。 */
+     与分享钮（z-index:2）之前。2026-12-28 用户反馈文字与建筑重叠：高度 170→120px
+     （窄屏 120→90px）让建筑更贴底，配合 hero 底部 padding 64px 把文字顶出建筑区。 */
   .hero-skyline { display: none; }
   [data-theme="imperial"] .hero-skyline {
     display: block; position: absolute; left: 0; right: 0; bottom: 0;
-    width: 100%; height: 170px; pointer-events: none;
+    width: 100%; height: 120px; pointer-events: none;
   }
   @media (max-width: 640px) {
-    [data-theme="imperial"] .hero-skyline { height: 120px; }
+    [data-theme="imperial"] .hero-skyline { height: 90px; }
   }
   /* 皇城圆月（2026-12-28「月亮不圆」修复）：独立于 skyline SVG 的正圆元素——
      固定 64px + border-radius:50%，任何容器宽度下都正圆；inset 圈模拟描金边；
