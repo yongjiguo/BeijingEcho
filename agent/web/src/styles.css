@@ -1225,6 +1225,80 @@ body {
 .cfg-msg { margin-top: 4px; }
 .cfg-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
 
+/* ---- 移动端身份钮 + 底部身份面板（方案 A，2026-12-28） ----
+   桌面（≥768px）维持横排身份栏 .id-bar-full；移动端收纳为圆形身份钮 .id-orb，
+   点开底部滑出面板 .id-sheet。两种形态互斥显示。 */
+.id-orb {
+  display: none;
+  align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: none; cursor: pointer;
+  font-size: 13px; font-weight: 700; line-height: 1;
+  font-family: inherit; flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(2, 6, 23, .18);
+}
+.orb-guest { background: #e2e8f0; color: #475569; }
+.orb-user { background: #0369a1; color: #fff; }
+.orb-admin { background: linear-gradient(135deg, #f5c344, #d99a06); color: #fff; }
+.id-orb:active { transform: scale(.94); }
+
+.id-sheet-mask {
+  position: fixed; inset: 0; z-index: 210;
+  background: rgba(15, 23, 42, .45);
+  display: flex; align-items: flex-end; justify-content: center;
+  animation: idFade .18s ease;
+}
+@keyframes idFade { from { opacity: 0; } to { opacity: 1; } }
+.id-sheet {
+  width: 100%; max-width: 480px;
+  background: var(--card, #fff);
+  border-radius: 18px 18px 0 0;
+  padding: 18px 20px calc(18px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 32px rgba(2, 6, 23, .22);
+  animation: idRise .22s cubic-bezier(.2, .8, .3, 1);
+}
+@keyframes idRise { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.id-sheet-head { display: flex; align-items: center; gap: 12px; }
+.id-orb-lg {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 46px; height: 46px; border-radius: 50%;
+  font-size: 19px; font-weight: 700; line-height: 1; flex-shrink: 0;
+}
+.id-sheet-who { min-width: 0; }
+.id-sheet-name {
+  font-size: 16px; font-weight: 700; color: var(--ink);
+  display: flex; align-items: center; gap: 8px;
+}
+.id-sheet-badge {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: linear-gradient(135deg, #f5c344, #d99a06); color: #fff;
+}
+.id-sheet-role { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.id-sheet-quota {
+  margin-top: 14px; padding: 10px 14px;
+  background: #f8fafc; border: 1px solid var(--line); border-radius: 12px;
+}
+.idq-row {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13.5px; color: var(--ink); padding: 4px 0;
+}
+.idq-row b { font-size: 14px; color: #0369a1; }
+.idq-note { margin-top: 6px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.idq-msg { color: #15803d; }
+.id-sheet-acts { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.id-sheet-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; padding: 11px 16px; border-radius: 12px;
+  font: inherit; font-size: 14.5px; font-weight: 600;
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+  cursor: pointer; text-decoration: none;
+}
+.id-sheet-btn:active { transform: scale(.98); }
+.id-sheet-btn.primary {
+  background: #0369a1; border-color: #0369a1; color: #fff;
+}
+.id-sheet-btn.danger { color: #b91c1c; border-color: #fecaca; }
+
 /* ---- 移动端 ---- */
 @media (max-width: 767px) {
   .shell { padding: 14px 12px 6px; }
@@ -1286,12 +1360,13 @@ body {
   /* 窄屏外链钮只留图标：尺寸与中文/English 钮同高，规格统一 */
   .preview-open { gap: 0; width: 28px; height: 28px; padding: 0; justify-content: center; }
   .lang-btn { padding: 3px 8px; }
-  /* 身份栏窄屏收纳（用户系统 2026-12-28）：移动端顶栏极窄，额度文案缩短、
-     操作文字钮保留（单行 flex 放不下时身份栏整体换行到对话名下方会破坏顶栏，
-     这里直接隐藏次要文字保住单行：绑定/登出仍可用，额度胶囊给核心数字）。 */
-  .id-quota { font-size: 10.5px; padding: 2px 6px; }
-  .id-badge { display: none; }
-  .id-msg { display: none; }
+  /* 身份栏移动端收纳（方案 A，2026-12-28）：横排身份栏整体隐藏，改显示圆形
+     身份钮（点开底部面板）；「就绪/规划中」与返回主页钮一并隐藏腾出空间——
+     规划反馈由对话区时间线承载，回主页入口桌面端保留。 */
+  .id-bar-full { display: none !important; }
+  .id-orb { display: inline-flex; }
+  .back-home { display: none; }
+  .conn { display: none !important; }
   /* 管理后台窄屏适配（用户系统 2026-12-28）：面板全屏、审计双栏并一列、
      用户表横向滚动（列多，纵向压缩反而不可读） */
   .admin-mask { padding: 0; }

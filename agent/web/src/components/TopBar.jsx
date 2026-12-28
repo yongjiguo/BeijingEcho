@@ -4,17 +4,22 @@
 // 对话名点击编辑（2026-12-26 用户需求）：点顶栏胶囊徽章原位变输入框——Enter/失焦
 // 保存（空串=清除自定义名回落 plan: 默认名）、Esc 取消；无会话（「AI 旅行规划」
 // 纯文字态）不可编辑。保存走 App.onRenameTitle（与任务抽屉重命名同接口同口径）。
-import { useRef, useState } from "react";
+//
+// 身份栏（用户系统 2026-12-28）：桌面（≥768px）横排全量（.id-bar-full）；移动端
+// 收纳为单个圆形身份钮（.id-orb：游客灰「游」/ 用户蓝首字 / 管理员金「A」），点开
+// 底部滑出面板（.id-sheet）按角色显示额度明细与全部操作——2026-12-28 用户实测
+// 反馈手机端横排放不下，重设计定稿方案 A。移动端同时隐藏返回主页钮与就绪状态
+// （对话区时间线已承载规划反馈）。
+import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import AgentAvatar from "./AgentAvatar";
 import { bindEmail, unbindEmail } from "../api/client";
 
-// 身份栏（用户系统 2026-12-28）：游客（额度+注册引导）/ 注册用户（双额度+邮箱绑定/
-// 登出）/ 管理员（额外管理后台入口）。identity = /api/auth/me 响应（App 加载）。
 export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, onOpenKb, onOpenTasks, onNewTask, identity, onIdentityRefresh, onOpenAdmin, onLogout }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editingRef = useRef(false);
+  const [sheetOpen, setSheetOpen] = useState(false); // 移动端身份面板
 
   const startEdit = () => {
     if (!canRename) return;
@@ -60,10 +65,26 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
   };
   const doLogout = async () => {
     if (onLogout) await onLogout();
+    setSheetOpen(false); // 登出后收回面板，顶栏身份钮即时变回「游」
   };
+
+  // 面板打开时 Esc 关闭（与抽屉交互一致）
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setSheetOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sheetOpen]);
 
   const q = (identity && identity.quota) || {};
   const role = identity && identity.role;
+  // 身份钮/面板头像字：游客「游」、管理员「A」、注册用户取用户名首字
+  const orbChar = role === "guest" ? "游" : role === "admin" ? "A" : ((identity && identity.username) || "用")[0];
+
+  // 身份面板内的操作统一先收面板再触发（管理后台是全屏覆盖层，不收会叠在被面板上）
+  const closeSheet = () => setSheetOpen(false);
 
   return (
     <header className="topbar">
@@ -116,9 +137,9 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           )}
         </div>
         <div className="topbar-right">
-          {/* 身份栏（用户系统 2026-12-28）：游客额度+注册引导 / 用户双额度+邮箱绑定+登出 */}
+          {/* 桌面横排身份栏（≥768px 全量展示；移动端隐藏，改用下方身份钮+面板） */}
           {identity && (
-            <div className="identity-bar" role="status">
+            <div className="identity-bar id-bar-full" role="status">
               {role === "guest" && (
                 <>
                   <span className="id-quota" title="游客每日标准生成额度">
@@ -158,6 +179,18 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
               {idMsg && <span className="id-msg">{idMsg}</span>}
             </div>
           )}
+          {/* 移动端身份钮（<768px 显示）：点开底部身份面板 */}
+          {identity && (
+            <button
+              type="button"
+              className={"id-orb orb-" + role}
+              aria-label="账户"
+              title="账户"
+              onClick={() => setSheetOpen(true)}
+            >
+              {orbChar}
+            </button>
+          )}
           <button
             type="button"
             className="kb-gear"
@@ -195,6 +228,75 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           </button>
         </div>
       </div>
+
+      {/* 移动端底部身份面板（方案 A 定稿 2026-12-28）：点遮罩/Esc 关闭 */}
+      {sheetOpen && identity && (
+        <div className="id-sheet-mask" onClick={closeSheet}>
+          <div className="id-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="id-sheet-head">
+              <span className={"id-orb-lg orb-" + role}>{orbChar}</span>
+              <div className="id-sheet-who">
+                <div className="id-sheet-name">
+                  {role === "guest" ? "游客身份" : (identity.username || "用户")}
+                  {role === "admin" && <span className="id-sheet-badge">管理员</span>}
+                </div>
+                <div className="id-sheet-role">
+                  {role === "guest" ? "未注册 · 数据仅保存在本浏览器" : "已登录"}
+                </div>
+              </div>
+            </div>
+            <div className="id-sheet-quota">
+              <div className="idq-row">
+                <span>标准生成</span>
+                <b>{q.std_used || 0} / {q.std_limit ?? 3}</b>
+              </div>
+              {(role === "user" || role === "admin") && (
+                <div className="idq-row">
+                  <span>深度生成</span>
+                  <b>{q.deep_used || 0} / {q.deep_limit ?? 3}</b>
+                </div>
+              )}
+              {role === "guest" && (
+                <div className="idq-note">注册解锁深度模式，行程不再随浏览器丢失</div>
+              )}
+              {role === "user" && identity.email_verified && (
+                <div className="idq-note">已验证绑定邮箱 · 深度额度含 +1 加成</div>
+              )}
+              {role === "admin" && (
+                <div className="idq-note">管理员不受生成额度限制</div>
+              )}
+              {idMsg && <div className="idq-note idq-msg">{idMsg}</div>}
+            </div>
+            <div className="id-sheet-acts">
+              {role === "guest" && (
+                <a className="id-sheet-btn primary" href="/login" onClick={closeSheet}>
+                  注册 / 登录
+                </a>
+              )}
+              {role === "user" && !identity.email_verified && (
+                <button type="button" className="id-sheet-btn primary" onClick={doBind}>
+                  绑定邮箱 · 深度 +1
+                </button>
+              )}
+              {role === "user" && identity.email_verified && (
+                <button type="button" className="id-sheet-btn" onClick={doUnbind}>
+                  解绑邮箱
+                </button>
+              )}
+              {role === "admin" && onOpenAdmin && (
+                <button type="button" className="id-sheet-btn" onClick={() => { closeSheet(); onOpenAdmin(); }}>
+                  管理后台
+                </button>
+              )}
+              {(role === "user" || role === "admin") && (
+                <button type="button" className="id-sheet-btn danger" onClick={doLogout}>
+                  登出
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }
