@@ -25,7 +25,7 @@ def test_fails_on_missing_tip_card(tmp_path):
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     out = render_html(data, tmp_path / "plan.html")
     text = out.read_text(encoding="utf-8").replace(
-        "renderTips(tripData.tips);", "renderTips(tripData.tips.slice(1));")
+        "renderTips(tripData.tips || []);", "renderTips((tripData.tips || []).slice(1));")
     assert text != out.read_text(encoding="utf-8")
     out.write_text(text, encoding="utf-8")
     report = verify_page(out, data)
