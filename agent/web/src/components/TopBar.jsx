@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import AgentAvatar from "./AgentAvatar";
+import UserAvatar from "./UserAvatar";
 import { bindEmail, unbindEmail } from "../api/client";
 
 export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, onOpenKb, onOpenTasks, onNewTask, identity, onIdentityRefresh, onOpenAdmin, onLogout }) {
@@ -227,6 +228,12 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           >
             <Icon name="settings" size={18} />
           </button>
+          {/* 用户圆形头像（2026-12-28 用户口径）：顶栏最右端，23px 与行程管家
+              品牌图标同尺寸；对话中用户消息头像复用同一 UserAvatar 组件/同一
+              /user-avatar.png（MessageList），顶栏与对话头像同源。 */}
+          <span className="topbar-user">
+            <UserAvatar size={23} />
+          </span>
         </div>
       </div>
     </header>
