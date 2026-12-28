@@ -56,7 +56,10 @@ XHS_FOOD_LIMIT = 3
 XHS_DETAIL_LIMIT = 2
 # B3 人群适配：取 2 条笔记并抓详情（儿童优先带娃词，否则老人无障碍词）
 XHS_CROWD_LIMIT = 2
-MAX_WORKERS = 4
+# 深度模式首波并发 5 路（hotels/weather/xhs/flights/food）；4 会有一路排队等空闲
+# worker（审查遗留）。XHS 三路已由 xhs._CLI_LOCK 串行化，flyai 双路并发是现状——
+# 提到 5 不新增外部并发，只让 food 线程提前启动阻塞在锁上。普通模式仅 4 路，零影响。
+MAX_WORKERS = 5
 # 本地游（origin 为空或同城）：无跨城交通，机票维度跳过并标注此值
 LOCAL_TRAVEL = "本地游"
 LOCAL_TRANSPORT_NOTE = "未提供出发地或同城出行，未查询交通"
