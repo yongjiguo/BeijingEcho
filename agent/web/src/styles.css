@@ -568,23 +568,16 @@ body {
 .cta-card button.cta-summary-btn:disabled {
   background: #d9c27a; color: #7a5c08; cursor: not-allowed; box-shadow: none;
 }
-/* 「生成行程页面初稿」按钮（阶段二，2026-12-26 用户口径）：亮橙色 + 周期扫光。
-   须置于 .cta-card button:disabled 之后并显式补 disabled 态（同优先级按源序覆盖），
-   禁用时不扫光、退回默认禁用配色 */
+/* 「生成行程页面初稿」按钮（阶段二，2026-12-26 用户口径）：亮橙色渐变 + 光晕。
+   2026-12-28 用户口径：停掉周期扫光动效（标准模式保持安静，动效留给深度钮），
+   原 ::after 扫光与 position/overflow 裁切一并移除；渐变、光晕、hover 变色保留。
+   须置于 .cta-card button:disabled 之后并显式补 disabled 态（同优先级按源序覆盖） */
 .cta-card button.cta-start-btn {
-  position: relative; overflow: hidden;
   background: linear-gradient(135deg, #fb923c, #f97316 55%, #ea580c);
   box-shadow: 0 2px 12px rgba(249,115,22,.45);
 }
 .cta-card button.cta-start-btn:hover {
   background: linear-gradient(135deg, #f97316, #ea580c 55%, #c2410c);
-}
-.cta-card button.cta-start-btn::after {
-  content: ""; position: absolute; top: -50%; bottom: -50%; left: -80%;
-  width: 45%; pointer-events: none;
-  background: linear-gradient(105deg, transparent, rgba(255,255,255,.55), transparent);
-  transform: skewX(-20deg);
-  animation: cta-shine 2.8s ease-in-out infinite;
 }
 @keyframes cta-shine {
   0% { left: -80%; }
@@ -594,7 +587,6 @@ body {
   background: var(--primary-disabled); box-shadow: none; color: var(--primary-ink);
   cursor: not-allowed;
 }
-.cta-card button.cta-start-btn:disabled::after { display: none; }
 /* ---- 深度生成（深度模式 Task 10；2026-12-28 用户口径：尺寸与主钮统一 + 高级质感）---- */
 /* 双钮同组：等高由相同 padding 保证（次钮改单行文案后与主钮同结构）；窄屏放不下时
    组内 flex-wrap 换行不断版。 */
