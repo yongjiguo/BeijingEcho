@@ -303,6 +303,15 @@ class SessionStore:
         ).fetchone()
         return self._user_row(row) if row is not None else None
 
+    def get_any_admin(self) -> dict | None:
+        """任一管理员（id 最小者）；无则 None。启动迁移兜底用：env 未配置但库里
+        已有 admin（如密码已重置场景）时，存量会话归属迁移仍需一个归属目标。"""
+        row = self._conn.execute(
+            f"SELECT {self._USER_COLS} FROM users WHERE role = 'admin'"
+            " ORDER BY id ASC LIMIT 1"
+        ).fetchone()
+        return self._user_row(row) if row is not None else None
+
     def get_user_by_email(self, email: str) -> dict | None:
         """仅命中 email_verified=1 的绑定邮箱（norm 后查询由调用方保证 lower）。"""
         row = self._conn.execute(

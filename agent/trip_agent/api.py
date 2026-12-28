@@ -663,6 +663,10 @@ def create_app(db_path: Path, runs_dir: Path,
         "registration_open": "true",
     })
     _boot_admin = _ensure_admin(boot)
+    if _boot_admin is None:
+        # env 未配置但库里已有 admin（如密码已重置/曾用 env 启动过）→ 归属迁移
+        # 仍需照跑（迁移目标不应依赖 env；全新无 env 部署库里无 admin 则跳过）。
+        _boot_admin = boot.get_any_admin()
     if _boot_admin is not None:
         boot.migrate_legacy_sessions(f"u:{_boot_admin['id']}")
 
@@ -1215,7 +1219,9 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
             _require_own_session(request, store, body.session_id)
             sid = body.session_id
         else:
-            sid = store.create_session()
+            # 首聊建会话必须归属当前主体（修复轮补丁：create_session() 无 owner
+            # 会造出无主会话，第二轮消息起被归属校验 404，对话无法继续）。
+            sid = store.create_session(getattr(request.state, "subject", None))
         state = store.get_state(sid)
         history = store.recent_messages(sid, HISTORY_LIMIT)
         turn = chat_mod.chat_turn(state, history, body.message,

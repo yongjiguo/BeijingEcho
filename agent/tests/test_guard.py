@@ -288,3 +288,19 @@ def test_assets_requests_no_guest_cookie(client):
     cookies = "; ".join(r.headers.get_list("set-cookie")) if hasattr(r.headers, "get_list") \
         else (r.headers.get("set-cookie") or "")
     assert "trip_agent_guest=" not in cookies
+
+
+def test_migration_runs_without_env_when_admin_exists(tmp_path, monkeypatch):
+    """启动迁移短路修复：env 未配置但库里已有 admin → create_app 仍执行
+    migrate_legacy_sessions（原先被 _ensure_admin 返回 None 短路，NULL 会话
+    永远悬空——本机 2026-12-28 真实踩中：重置过 admin 密码后重启迁移失效）。"""
+    for k in ("TRIP_AGENT_PASSPHRASE", "TRIP_AGENT_ADMIN_PASSWORD",
+              "TRIP_AGENT_ADMIN_USER", "TRIP_AGENT_COOKIE_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+    store = SessionStore(tmp_path / "s.sqlite")
+    store.create_user("admin", "h", role="admin")     # 库里已有 admin（非 env 创建）
+    orphan = store.create_session()                    # 无主会话
+    client = TestClient(_app(tmp_path))                # create_app 触发启动迁移
+    owner = store._conn.execute(
+        "SELECT owner_key FROM sessions WHERE id = ?", (orphan,)).fetchone()[0]
+    assert owner == "u:1", owner

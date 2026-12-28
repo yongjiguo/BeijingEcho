@@ -380,3 +380,31 @@ def test_chat_confirm_quota_429_event_has_status(env, client, monkeypatch):
     assert blocks, r.text
     data = _json.loads(blocks[0].split("data: ", 1)[1])
     assert data["status"] == 429 and data["used"] == 3 and data["limit"] == 3
+
+
+def test_chat_first_turn_owns_session_and_continues(env, client, monkeypatch):
+    """首聊建会话归属当前主体（修复轮补丁）：游客无 sid 发首条消息 → 会话
+    owner=g:<该游客> → 拿返回 sid 继续第二条 → 200（无归属缺陷下第二轮必 404）。"""
+    import json as _json
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod
+
+    def _fake_turn(state, history, message, llm):
+        return SimpleNamespace(reply="收到", patch={}, insight_patch=[],
+                               candidates_needed=False, is_modification=False)
+    monkeypatch.setattr(chat_mod, "chat_turn", _fake_turn)
+    gid = _guest_id(client)
+    # 首聊：不带 session_id
+    r1 = client.post("/api/chat", json={"message": "你好"})
+    assert r1.status_code == 200, r1.text[:120]
+    state_blocks = [b for b in r1.text.split("\n\n") if b.startswith("event: state")]
+    assert state_blocks, r1.text[:200]
+    sid = _json.loads(state_blocks[0].split("data: ", 1)[1])["session_id"]
+    # 库内归属：该游客
+    store = SessionStore(env / "s.sqlite")
+    owner = store._conn.execute(
+        "SELECT owner_key FROM sessions WHERE id = ?", (sid,)).fetchone()[0]
+    assert owner == f"g:{gid}", owner
+    # 第二条消息（带 sid）不再 404
+    r2 = client.post("/api/chat", json={"session_id": sid, "message": "继续"})
+    assert r2.status_code == 200, r2.text[:120]
