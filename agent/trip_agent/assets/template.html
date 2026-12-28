@@ -417,13 +417,16 @@
     --grad-end: #D97706;
     --hero-grad: linear-gradient(135deg, #B91C1C 0%, #991B1B 50%, #D97706 100%);
   }
-  /* 皇城头图建筑剪影（2026-12-28 用户口径）：缺省隐藏，仅 imperial 显示——
-     贴底铺满 hero（高 150px）、不拦截指针；层级在 ::before 光斑之后、
-     hero-content（z-index:1）与分享钮（z-index:2）之前，不压文字可读性。 */
+  /* 皇城头图建筑剪影（2026-12-28 用户口径「鎏金月夜」）：缺省隐藏，仅 imperial 显示——
+     贴底铺满 hero、不拦截指针；层级在 ::before 光斑之后、hero-content（z-index:1）
+     与分享钮（z-index:2）之前，不压文字可读性；窄屏降低高度防过扁占屏。 */
   .hero-skyline { display: none; }
   [data-theme="imperial"] .hero-skyline {
     display: block; position: absolute; left: 0; right: 0; bottom: 0;
-    width: 100%; height: 150px; pointer-events: none;
+    width: 100%; height: 170px; pointer-events: none;
+  }
+  @media (max-width: 640px) {
+    [data-theme="imperial"] .hero-skyline { height: 120px; }
   }
   [data-theme="seaside"] {
     --primary: #0E7490; --primary-dark: #0C647C; --primary-light: #CFFAFE; --primary-50: #ECFEFF;
@@ -462,32 +465,58 @@
   <div class="hero" role="banner">
     <div class="hero-orb hero-orb-1"></div>
     <div class="hero-orb hero-orb-2"></div>
-    <!-- 皇城头图建筑剪影（2026-12-28 用户口径）：仅 imperial 主题显示（CSS 门控）。
-         三层半透明白剪影：远景（远山+祥云 .10）→ 长城（城墙垛口+两座烽火台 .17）
-         → 故宫重檐大殿（台基/屋身/双重檐/正脊鸱吻 .30），贴底铺满、随视口拉伸，
-         白字内容 z-index 之上不受影响；preserveAspectRatio="none" 窄屏压扁不失辨识。 -->
-    <svg class="hero-skyline" aria-hidden="true" viewBox="0 0 1200 180" preserveAspectRatio="none">
-      <!-- 远景：远山 + 双朵祥云 -->
-      <g fill="#fff" fill-opacity=".10">
-        <path d="M0,152 L110,124 L220,140 L340,112 L470,134 L600,108 L730,132 L860,106 L980,128 L1090,114 L1200,130 L1200,180 L0,180 Z"/>
-        <circle cx="168" cy="48" r="13"/><circle cx="192" cy="38" r="17"/><circle cx="216" cy="46" r="11"/>
-        <rect x="152" y="46" width="78" height="14" rx="7"/>
-        <circle cx="1000" cy="44" r="12"/><circle cx="1022" cy="36" r="15"/><circle cx="1044" cy="44" r="10"/>
-        <rect x="986" y="44" width="72" height="12" rx="6"/>
+    <!-- 皇城头图建筑剪影（2026-12-28 用户口径，三方案 review 选定「鎏金月夜」）：
+         仅 imperial 主题显示（CSS 门控）。暖金色调三层剪影（远山 .08 → 角楼+长城
+         中景 .16 → 太和殿+长城近景 .30）+ 右上圆月 + 檐口/正脊/烽火台描金勾线 +
+         祥云飞鸟；贴底铺满、随视口拉伸，白字内容 z-index 之上不受影响；
+         preserveAspectRatio="none" 窄屏压扁不失辨识。 -->
+    <svg class="hero-skyline" aria-hidden="true" viewBox="0 0 1440 220" preserveAspectRatio="none">
+      <!-- 圆月（最底层） -->
+      <circle cx="1210" cy="64" r="38" fill="#FFE9B8" fill-opacity=".20"/>
+      <circle cx="1210" cy="64" r="38" fill="none" stroke="#FFE9B8" stroke-opacity=".45" stroke-width="1.5"/>
+      <!-- 层1 远景：远山 (.08) -->
+      <g fill="#FFD98A" fill-opacity=".08">
+        <path d="M0,158 L150,126 L300,144 L450,116 L600,138 L750,112 L900,134 L1050,110 L1200,132 L1320,118 L1440,130 V220 H0 Z"/>
       </g>
-      <!-- 长城：蜿蜒城墙（垛口锯齿）+ 烽火台两座（x≈432-496 / 920-984） -->
-      <g fill="#fff" fill-opacity=".17">
-        <path d="M240,180 V132 h14 v-9 h14 v9 h14 v-9 h14 v9 h24 L320,116 h14 v-9 h14 v9 h14 v-9 h14 v9 L400,100 h32 V74 h12 v-9 h14 v9 h12 v-9 h14 v9 h12 V98 h14 v-9 h14 v9 h14 v-9 h14 v9 L580,110 h14 v-9 h14 v9 h14 v-9 h14 v9 h14 v-9 h14 v9 L720,118 h14 v-9 h14 v9 h14 v-9 h14 v9 h14 v-9 h14 v9 L920,104 V80 h12 v-9 h14 v9 h12 v-9 h14 v9 h12 V106 h14 v-9 h14 v9 h14 v-9 h14 v9 h14 v-9 h14 v9 L1200,112 V180 Z"/>
+      <!-- 层2 中景：角楼+墩台 / 长城中景两段 / 祥云 (.16) -->
+      <g fill="#FFD98A" fill-opacity=".16">
+        <path d="M1000,220 V148 h12 v-8 h14 v8 h14 v-8 h14 v8 h14 v-8 h14 v8 h14 v-8 h14 v8 h14 v-8 h14 v8 h12 V220 Z"/>
+        <path d="M988,146 L1012,122 Q1016,118 1022,118 H1118 Q1124,118 1128,122 L1152,146 Q1140,137 1120,135 H1020 Q1000,137 988,146 Z"/>
+        <path d="M1014,118 L1028,94 Q1031,90 1036,90 H1104 Q1109,90 1112,94 L1126,118 Q1118,109 1104,108 H1036 Q1022,109 1014,118 Z"/>
+        <rect x="1042" y="76" width="56" height="14" rx="2"/>
+        <rect x="1036" y="70" width="10" height="22" rx="2"/>
+        <rect x="1094" y="70" width="10" height="22" rx="2"/>
+        <path d="M1138,196 h14 v-8 h14 v8 h14 v-8 h14 v8 L1230,176 h14 v-8 h14 v8 h14 v-8 h14 v8 L1300,170 h14 v-8 h14 v8 h14 v-8 h14 v8 L1380,166 h14 v-8 h14 v8 h14 v-8 h18 V220 H1138 Z"/>
+        <path d="M0,170 h14 v-8 h14 v8 h14 v-8 h14 v8 L90,160 h14 v-8 h14 v8 h14 v-8 h14 v8 L160,156 h14 v-8 h14 v8 h14 v-8 h14 v8 L240,158 h14 v-8 h14 v8 h14 v-8 h14 v8 L320,162 V220 H0 Z"/>
+        <circle cx="300" cy="84" r="12"/><circle cx="322" cy="74" r="16"/><circle cx="346" cy="84" r="10"/>
+        <rect x="286" y="84" width="74" height="12" rx="6"/>
       </g>
-      <!-- 故宫重檐庑殿顶大殿：台基 + 屋身 + 双重檐 + 正脊鸱吻 -->
-      <g fill="#fff" fill-opacity=".30">
-        <path d="M28,180 V152 H288 V180 Z"/>
-        <path d="M64,152 V120 H252 V152 Z"/>
-        <path d="M16,124 L38,102 Q42,98 48,98 H262 Q268,98 272,102 L294,124 Q282,114 262,112 H48 Q28,114 16,124 Z"/>
-        <path d="M70,98 L88,72 Q91,68 96,68 H214 Q219,68 222,72 L240,98 Q230,89 214,88 H96 Q80,89 70,98 Z"/>
-        <path d="M96,54 H206 V68 H96 Z"/>
-        <rect x="90" y="48" width="12" height="22" rx="2"/>
-        <rect x="200" y="48" width="12" height="22" rx="2"/>
+      <!-- 层3 近景：故宫太和殿（台基/屋身/双重檐/正脊鸱吻）+ 长城近景两段 (.30) -->
+      <g fill="#FFD98A" fill-opacity=".30">
+        <path d="M0,208 h16 v-10 h16 v10 h16 v-10 h16 v10 h16 v-10 h16 v10 L116,200 h16 v-10 h16 v10 h16 v-10 h16 v10 L200,198 h16 v-10 h16 v10 h16 v-10 h16 v10 L280,196 h16 v-10 h16 v10 h16 v-10 h16 v10 L344,196 V220 H0 Z"/>
+        <path d="M640,204 h16 v-10 h16 v10 h16 v-10 h16 v10 h16 v-10 h16 v10 L756,196 h16 v-10 h16 v10 h16 v-10 h16 v10 h16 v-10 h16 v10 L872,192 h16 v-10 h16 v10 h16 v-10 h16 v10 h16 v-10 h16 v10 L988,190 V220 H640 Z"/>
+        <rect x="332" y="214" width="296" height="6" rx="2"/>
+        <rect x="348" y="206" width="264" height="8" rx="2"/>
+        <rect x="364" y="198" width="232" height="8" rx="2"/>
+        <rect x="388" y="166" width="184" height="32"/>
+        <path d="M356,166 L388,132 Q392,128 398,128 H562 Q568,128 572,132 L604,166 Q592,155 568,153 H392 Q368,155 356,166 Z"/>
+        <path d="M394,128 L414,98 Q417,94 422,94 H538 Q543,94 546,98 L566,128 Q556,117 540,116 H420 Q404,117 394,128 Z"/>
+        <rect x="424" y="80" width="112" height="15" rx="2"/>
+        <rect x="417" y="73" width="12" height="25" rx="2"/>
+        <rect x="531" y="73" width="12" height="25" rx="2"/>
+      </g>
+      <!-- 描金勾线：殿檐口/正脊/角楼檐口/烽火台轮廓（金线 .5） -->
+      <g fill="none" stroke="#FFE9B8" stroke-opacity=".5" stroke-width="1.5" stroke-linecap="round">
+        <path d="M356,166 Q368,155 392,153 H568 Q592,155 604,166"/>
+        <path d="M394,128 Q404,117 420,116 H540 Q556,117 566,128"/>
+        <path d="M424,80 H536"/>
+        <path d="M988,146 Q1000,137 1020,135 H1120 Q1140,137 1152,146"/>
+        <path d="M240,220 V108 M324,220 V108 M240,108 H324"/>
+      </g>
+      <!-- 飞鸟 (.25) -->
+      <g fill="none" stroke="#FFD98A" stroke-opacity=".25" stroke-width="2.4" stroke-linecap="round">
+        <path d="M700,72 Q707,64 714,72 M714,72 Q721,64 728,72"/>
+        <path d="M744,58 Q750,52 756,58 M756,58 Q762,52 768,58"/>
       </g>
     </svg>
     <button type="button" class="hero-share" id="heroShare" title="{{UI_SHARE_TITLE}}">
