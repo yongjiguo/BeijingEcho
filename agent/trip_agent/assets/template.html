@@ -802,7 +802,7 @@ if (tripData) {
   renderDays(tripData.days);
   renderHotels(tripData.hotels);
   renderBudget(tripData.budget);
-  renderTips(tripData.tips);
+  renderTips(tripData.tips || []);   // 缺省护栏：修订路径不再保证 tips 键（D5）
   renderReliability(tripData.reliability);   // 深度模式 E7：无 reliability 键时整节保持 hidden
   if (tripData.generationMode === 'deep') document.getElementById('deepBadge').hidden = false;
 }

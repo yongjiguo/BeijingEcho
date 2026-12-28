@@ -360,6 +360,22 @@ def test_apply_feedback_deep_appends_link_warning():
     assert any("落地 14:45 后首个活动 15:30" in t for t in added)
 
 
+def test_apply_feedback_deep_no_tips_key_when_no_link_issues():
+    """审查遗留 D5：修订无衔接问题且 LLM 输出丢了 tips 键 → 输出不注入空 tips:[]
+    （模板已加缺省护栏，页面不再渲染空贴士节）；有衔接问题时照旧建键追加
+    （test_apply_feedback_deep_appends_link_warning 覆盖）。"""
+    old = load()
+    new = _with_new_poi(day_idx=1)           # 中间日新增景点：不在衔接两条规则检查范围
+    del new["tips"]                          # LLM 修订输出丢了 tips 键
+    for a in new["days"][-1]["activities"]:  # 修掉 fixture 末日本就存在的返程缓冲违规
+        if "赴首都机场" in str(a.get("name")):  # （锚点=自驾赴首都机场 19:30 → 推迟 20:30，
+            a["time"] = "20:30"              # 晚餐 18:00 结束 ≤ 18:30 上限，规则②沉默）
+    fake = FakeLLM([json.dumps(new, ensure_ascii=False)])
+    out = review.apply_feedback_deep(old, budget_feedback(), LLM_with(fake),
+                                     lambda ents: {"context": "", "reliability": {}})
+    assert "tips" not in out
+
+
 def test_apply_feedback_deep_propagates_review_error():
     """首轮修订就失败 → ReviewError 原样上抛，不进入 diff/采集。"""
     old = load()

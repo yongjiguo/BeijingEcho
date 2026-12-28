@@ -509,10 +509,14 @@ def apply_feedback_deep(trip_data: dict, feedback: dict, llm, enrich, max_retrie
         new_data["reliability"].update(reliability)
     issues: list[Issue] = []
     _check_links(new_data, issues)
-    if not isinstance(new_data.get("tips"), list):
-        new_data["tips"] = []
+    # 审查遗留 D5：仅确有问题才确保 tips 并追加——无问题时不再注入空 tips:[]，
+    # 页面不渲染空贴士节（模板侧 renderTips(tripData.tips || []) 已加缺省护栏）
     for issue in issues:
-        new_data["tips"].append("【衔接提示】" + issue.message)
+        tips = new_data.get("tips")
+        if not isinstance(tips, list):
+            tips = []
+            new_data["tips"] = tips
+        tips.append("【衔接提示】" + issue.message)
     return new_data
 
 
