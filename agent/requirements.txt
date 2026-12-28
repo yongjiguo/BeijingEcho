@@ -5,3 +5,4 @@ fastapi
 uvicorn
 httpx
 websockets
+bcrypt==4.0.1
