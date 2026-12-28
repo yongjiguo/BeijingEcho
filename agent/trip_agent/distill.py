@@ -250,14 +250,22 @@ def _poi_cards(bundle: ResearchBundle) -> list[dict]:
 
 
 def _meal_candidates(notes: list[dict]) -> list[dict]:
-    """notes（xhs_notes ∪ food）中 title/content 含餐厅线索字的前 MEAL_MAX 条，{name: title}。"""
+    """notes（xhs_notes ∪ food）中 title/content 含餐厅线索字的前 MEAL_MAX 条，{name: title}。
+
+    按 title.strip() 跨源去重保首条（D1：同一条笔记被「旅游攻略」与「美食人均」两查询
+    同时命中时不再重复占名额）；过滤口径与 cap 不变。"""
     out: list[dict] = []
+    seen: set[str] = set()
     for note in notes:
         if not isinstance(note, dict):
             continue
         title = str(note.get("title") or "")
         content = str(note.get("content") or "")
         if any(ch in title or ch in content for ch in MEAL_CLUE_CHARS):
+            key = title.strip()
+            if key in seen:
+                continue
+            seen.add(key)
             out.append({"name": title})
             if len(out) >= MEAL_MAX:
                 break

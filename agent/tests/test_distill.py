@@ -120,6 +120,20 @@ def test_meal_candidates_merge_food_notes():
     # 普通模式 food 为空（缺省）→ 与引入前逐字一致
     assert distill(bundle_full(), REQ).meal_candidates == []
 
+def test_meal_candidates_dedups_duplicate_titles_across_sources():
+    """审查遗留 D1：同一条笔记被「旅游攻略」与「美食人均」两查询同时命中时，
+    xhs_notes 与 food 会出现同名标题 → 按 title.strip() 去重保首条，不再重复占
+    MEAL_MAX 名额；去重后不足 cap 由后续不同名条目照常补位。"""
+    xhs = [{"title": "南门涮肉店", "content": "人均90"},
+           {"title": "四季民福店", "content": "烤鸭"}]
+    food = [{"title": "南门涮肉店 ", "content": "人均90"},   # 尾随空格视为同名
+            {"title": "紫光园餐厅", "content": "炒菜"}]
+    card = distill(bundle_full(xhs_notes=xhs, food=food), REQ)
+    assert [m["name"] for m in card.meal_candidates] == ["南门涮肉店", "四季民福店", "紫光园餐厅"]
+    # 空标题同样参与去重（键=空串）
+    food2 = [{"title": "", "content": "排队小店"}, {"title": "", "content": "另一家店"}]
+    assert [m["name"] for m in distill(bundle_full(food=food2), REQ).meal_candidates] == [""]
+
 def test_takeaways_truncated_to_80():
     xhs = [{"title": "避坑指南", "content": "坑" * 200}]
     card = distill(bundle_with([], xhs), REQ)
