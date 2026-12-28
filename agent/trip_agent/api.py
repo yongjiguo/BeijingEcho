@@ -730,11 +730,14 @@ def create_app(db_path: Path, runs_dir: Path,
         return {"subject": None, "role": None, "user": None, "guest_id": None,
                 "invalid_kind": None}
 
-    def _set_guest_cookie(resp, request: Request):
-        """匿名访客发放游客身份（HttpOnly，30 天，https 加 Secure）。"""
+    def _set_guest_cookie(resp, request: Request, guest_id: str | None = None):
+        """匿名访客发放游客身份（HttpOnly，30 天，https 加 Secure）。
+        guest_id 传入时使用该 ID（配合守卫签发身份前置：请求处理前即确定归属，
+        避免 create_session(None) 产生 NULL 孤儿任务，2026-12-28 登出竞态实测）。"""
+        gid = guest_id or auth_mod.new_guest_id()
         resp.set_cookie(
             auth_mod.COOKIE_GUEST,
-            auth_mod.make_guest_token(auth_mod.new_guest_id(), auth_mod.cookie_secret()),
+            auth_mod.make_guest_token(gid, auth_mod.cookie_secret()),
             max_age=auth_mod.GUEST_TTL, httponly=True, samesite="lax",
             secure=request.url.scheme == "https",
         )
@@ -782,11 +785,22 @@ def create_app(db_path: Path, runs_dir: Path,
                 if is_api:
                     return JSONResponse({"detail": "请先登录"}, status_code=401)
                 return RedirectResponse("/login", status_code=302)
+            # 签发身份前置（2026-12-28 登出竞态修复）：登出会同时清 auth+guest 两个
+            # cookie，零间隔的下一请求（如 POST /api/chat）在此以无 cookie 状态进入，
+            # 若处理完才发 cookie，则 create_session(None) 产生 NULL 孤儿任务
+            # （归属 None：任何身份不可见、续聊 404，本地实测复现）。故先确定游客 ID。
+            # 注意：state.subject 保持 None 语义不变（兼容匿名直连与存量 NULL 会话
+            # 归属放行），仅暴露 pending_guest_id 供建会话端点兜底归属。
+            gid = auth_mod.new_guest_id()
+            request.state.guest_id = gid
+            # 归属键与常规游客一致带 "g:" 前缀（对齐 _resolve_identity 的
+            # subject 格式），供建会话端点兜底归属
+            request.state.pending_subject = f"g:{gid}"
             resp = await call_next(request)
             static = (path.startswith("/content/") or path.startswith("/assets/")
                       or path in {"/favicon.ico", "/avatar.svg", "/user-avatar.png"})
             if not static:
-                _set_guest_cookie(resp, request)  # 匿名访客发游客身份
+                _set_guest_cookie(resp, request, guest_id=gid)  # 与请求内身份一致
             return resp
 
         if ident["role"] == "guest":
@@ -1221,7 +1235,12 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         else:
             # 首聊建会话必须归属当前主体（修复轮补丁：create_session() 无 owner
             # 会造出无主会话，第二轮消息起被归属校验 404，对话无法继续）。
-            sid = store.create_session(getattr(request.state, "subject", None))
+            # 登出竞态兜底（2026-12-28）：无 cookie 时 subject=None，守卫已签发
+            # pending_guest_id——用其归属，杜绝 NULL 孤儿（实测：登出后零间隔
+            # chat 曾产生归属 None 的任务，列表不可见、续聊 404）。
+            owner = (getattr(request.state, "subject", None)
+                     or getattr(request.state, "pending_subject", None))
+            sid = store.create_session(owner)
         state = store.get_state(sid)
         history = store.recent_messages(sid, HISTORY_LIMIT)
         turn = chat_mod.chat_turn(state, history, body.message,
