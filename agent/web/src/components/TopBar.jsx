@@ -87,6 +87,7 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
   const closeSheet = () => setSheetOpen(false);
 
   return (
+    <>
     <header className="topbar">
       <div className="topbar-inner">
         <div className="topbar-left">
@@ -228,8 +229,12 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           </button>
         </div>
       </div>
+    </header>
 
-      {/* 移动端底部身份面板（方案 A 定稿 2026-12-28）：点遮罩/Esc 关闭 */}
+      {/* 移动端底部身份面板（方案 A 定稿 2026-12-28）：点遮罩/Esc 关闭。
+          必须渲染在 <header> 之外——.topbar 带 backdrop-filter，会成为后代
+          fixed 元素的包含块（CSS 规范），面板若在其内则"全屏遮罩"被裁成 54px
+          顶栏高度（本机实测踩中）。Fragment 包裹使面板挂在顶层。 */}
       {sheetOpen && identity && (
         <div className="id-sheet-mask" onClick={closeSheet}>
           <div className="id-sheet" onClick={(e) => e.stopPropagation()}>
@@ -297,6 +302,6 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           </div>
         </div>
       )}
-    </header>
+    </>
   );
 }
