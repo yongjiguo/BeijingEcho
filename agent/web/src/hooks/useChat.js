@@ -65,22 +65,40 @@ export function useChat() {
   }, []);
 
   // progress → 复用单一 timeline 块；同组旧消息折叠只留最新。
+  // collect.* 为采集子步骤（2026-12-28 深度进度细化）：聚合为 n3 的 subs，不占 5 步计数，
+  // current 保持 n3（子步骤进行中时主步骤仍高亮）。
   const upsertTimeline = useCallback((node, message) => {
     setBlocks((prev) => {
       const idx = prev.findIndex((b) => b.type === "timeline");
+      const isSub = typeof node === "string" && node.startsWith("collect.");
       if (idx === -1) {
-        return [
-          ...prev,
-          { type: "timeline", steps: [{ node, message }], current: node, finished: false },
-        ];
+        const tl = isSub
+          ? {
+              type: "timeline",
+              steps: [{ node: "n3", message: "多源信息采集", subs: [{ node, message }] }],
+              current: "n3",
+              finished: false,
+            }
+          : { type: "timeline", steps: [{ node, message }], current: node, finished: false };
+        return [...prev, tl];
       }
       const copy = prev.slice();
       const tl = copy[idx];
       const steps = tl.steps.slice();
-      const found = steps.find((s) => s.node === node);
-      if (found) found.message = message;
-      else steps.push({ node, message });
-      copy[idx] = { ...tl, steps, current: node, finished: false };
+      if (isSub) {
+        const ni = steps.findIndex((s) => s.node === "n3");
+        const base = ni >= 0 ? steps[ni] : { node: "n3", message: "多源信息采集" };
+        const n3 = { ...base, subs: (base.subs || []).slice() };
+        const found = n3.subs.find((s) => s.node === node);
+        if (found) found.message = message;
+        else n3.subs.push({ node, message });
+        steps[ni >= 0 ? ni : steps.length] = n3;
+      } else {
+        const found = steps.find((s) => s.node === node);
+        if (found) found.message = message;
+        else steps.push({ node, message });
+      }
+      copy[idx] = { ...tl, steps, current: isSub ? "n3" : node, finished: false };
       return copy;
     });
   }, []);

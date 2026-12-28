@@ -31,6 +31,7 @@ xhs_detail=True 时另写 xhs_details.json）→ events("n3", "采集完成")。
 from __future__ import annotations
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -40,7 +41,7 @@ from typing import Callable
 from .enhancements import Enhancements, normal_preset
 from .kb import KB, LAYER_CURATED, LAYER_FACT
 from .models import TripRequest
-from .timing import timed
+from .timing import emit_timing
 from .tools import Tools
 from .tools.xhs import feed_ref
 
@@ -326,26 +327,46 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
     is_local = req.origin is None or req.origin == req.destination
 
     def _timed_task(stage: str, fn: Callable, *args):
-        """池任务包装：在 worker 线程内给可调用本体计时（而非主线程等 future 的时间）。"""
-        with timed(events, stage):
-            return fn(*args)
+        """池任务包装：worker 线程内给可调用本体计时发 timing，并向前端发采集子步骤
+        进度（node=stage，如 collect.hotels：「进行中」→「完成（x.xs）」；2026-12-28
+        深度进度细化——深度专属三路（food/xhs_detail/crowd）从此对用户可见。
+        node 带点号前端按 n3 子步骤聚合，旧版前端对未知节点天然忽略）。"""
+        start = time.perf_counter()
+        ok = True
+        try:
+            result = fn(*args)
+        except BaseException:
+            ok = False
+            raise
+        finally:
+            seconds = time.perf_counter() - start
+            emit_timing(events, stage, seconds)
+            events(stage, ("失败" if not ok else "完成") + f"（{seconds:.1f}s）")
+        return result
 
     food: list[dict] = []  # E2：普通模式恒空；food=True 时由池任务回填
     xhs_details: list[dict] = []  # E3：普通模式恒空；xhs_detail=True 时由池任务回填
     crowd: list[dict] = []  # B3：普通/无人群恒空；crowd=True 且有儿童/老人时由池任务回填
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        # 「进行中」先于 submit 发（主线程顺序确定）：若在 submit 后发，极快的路会
+        # 抢先发「完成」造成乱序（测试实测抓到过该竞态）
+        events("collect.hotels", "进行中")
         fut_hotels = pool.submit(_timed_task, "collect.hotels", _flyai_or_search, fly_hotels,
                                  (req.destination, req.start_date, check_out),
                                  f"{req.destination} 酒店 推荐 价格", web_fn)
+        events("collect.weather", "进行中")
         fut_weather = pool.submit(_timed_task, "collect.weather", _run_weather, weather_fn,
                                   req.destination, req.days)
+        events("collect.xhs", "进行中")
         fut_xhs = pool.submit(_timed_task, "collect.xhs", _run_xhs, xhs_fn,
                               f"{req.destination} 旅游 攻略")
         if not is_local:
+            events("collect.flights", "进行中")
             fut_flights = pool.submit(_timed_task, "collect.flights", _flyai_or_search, fly_flights,
                                       (req.origin, req.destination, req.start_date),
                                       f"{req.origin} 到 {req.destination} 机票 价格", web_fn)
         if enhancements.food:  # E2：深度模式加美食一路（与 hotels 等同池并行）
+            events("collect.food", "进行中")
             fut_food = pool.submit(_timed_task, "collect.food", _collect_food, req, tools, xhs_fn)
 
         hotels, rel_hotels = fut_hotels.result()
@@ -363,9 +384,11 @@ def collect(req: TripRequest, kb: KB, tools: Tools, workdir: Path,
         if enhancements.food:
             food, rel_food = fut_food.result()
         if enhancements.xhs_detail:  # E3：依赖 xhs_notes，须等 collect.xhs 结束后再提交（同池串行小步）
+            events("collect.xhs_detail", "进行中")
             xhs_details = pool.submit(_timed_task, "collect.xhs_detail",
                                       _fetch_xhs_details, tools, xhs_notes).result()
         if enhancements.crowd and (req.children or req.elders):  # B3：人群适配（E3 后同池串行小步）
+            events("collect.crowd", "进行中")
             crowd, rel_crowd = pool.submit(_timed_task, "collect.crowd",
                                            _collect_crowd, req, tools, xhs_fn).result()
 

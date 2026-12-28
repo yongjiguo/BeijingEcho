@@ -213,6 +213,30 @@ def _timing_stages(events):
     return {json.loads(m)["stage"] for n, m in events if n == "timing"}
 
 
+def test_collect_lane_substep_events(tmp_path):
+    """2026-12-28 深度进度细化：每条采集路发子步骤事件（node=stage，「进行中」→
+    「完成（x.xs）」含耗时），深度模式含美食/笔记详情/人群适配三路；本地游无机票路；
+    普通模式仅三路且无深度专属路。"""
+    from trip_agent.enhancements import Enhancements
+    events: list = []
+    req_kids = TripRequest(None, "北京", "2026-12-19", 3, 2, 1, 0, None, [])
+    collect(req_kids, KB(tmp_path / "kb1.sqlite"), DetailTools(), tmp_path,
+            lambda n, m: events.append((n, m)),
+            enhancements=Enhancements(True, True, True, True, True, True))
+    nodes = [n for n, _ in events]
+    for lane in ("collect.hotels", "collect.weather", "collect.xhs",
+                 "collect.food", "collect.xhs_detail", "collect.crowd"):
+        msgs = [m for n, m in events if n == lane]
+        assert msgs and msgs[0] == "进行中", lane
+        assert any(m.startswith("完成（") for m in msgs[1:]), lane
+    assert not any(n == "collect.flights" for n in nodes)          # 本地游无机票路
+    events2: list = []
+    collect(REQ, KB(tmp_path / "kb2.sqlite"), FoodTools(), tmp_path,
+            lambda n, m: events2.append((n, m)))
+    lanes2 = {n for n, _ in events2 if n.startswith("collect.")}
+    assert lanes2 == {"collect.hotels", "collect.weather", "collect.xhs"}
+
+
 def test_collect_food_xhs_primary(tmp_path):
     """food=True：小红书为主源——search_notes 有结果 → food 即笔记原样透传、标"参考"；
     flyai search_poi 不再有美食路（categories 仅 POI 一路，flyai 死分支已删）；food 键
