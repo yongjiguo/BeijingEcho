@@ -134,6 +134,25 @@ def test_guest_limit_config_change_takes_effect(store):
         )
 
 
+def test_guest_full_g_key_leaves_ip_key_uncharged(store):
+    """m5（最终审查）：g 键已满 → 429 且 ip 键不留半扣（原子条件消耗，
+    原先读-判-写两键分开扣，ip 键可能在 g 键满时多扣一次）。"""
+    # 直接把 g:gx 打满（3 次）
+    for _ in range(3):
+        quota.check_generation_quota(
+            store, role="guest", guest_id="gx", ip="5.6.7.8",
+            email_verified=False, mode="std", date=D1,
+        )
+    with pytest.raises(QuotaExceeded):
+        quota.check_generation_quota(
+            store, role="guest", guest_id="gx", ip="5.6.7.8",
+            email_verified=False, mode="std", date=D1,
+        )
+    # 前 3 轮双键同耗各 3 次；超限那一轮（g 键先判满）ip 键不再多扣、也不留半扣
+    assert store.get_quota("g:gx", D1) == (3, 0)
+    assert store.get_quota("gip:5.6.7.8", D1) == (3, 0)
+
+
 # ---------- 用户 ----------
 
 def test_user_std_three_then_rejected(store):

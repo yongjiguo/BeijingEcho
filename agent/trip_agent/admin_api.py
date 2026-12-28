@@ -54,8 +54,14 @@ def register_admin_routes(application, db_path) -> None:
     def admin_users(request: Request, q: str = "", page: int = 1):
         _need_admin(request)
         store = _store()
+        rows = store.list_users(query=q, page=page)
+        # 最小化暴露（最终审查 M2）：哈希/口令变更时间戳属敏感凭据材料，
+        # 管理列表无需展示——admin 会话被劫持或前端 XSS 时不得拉走全量哈希。
+        for u in rows:
+            u.pop("password_hash", None)
+            u.pop("password_changed_at", None)
         return {"total": store.count_users(query=q), "page": page,
-                "users": store.list_users(query=q, page=page)}
+                "users": rows}
 
     @application.post("/api/admin/users/{uid}/ban")
     def admin_ban(uid: int, body: BanBody, request: Request):

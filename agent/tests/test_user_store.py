@@ -221,3 +221,30 @@ def test_stats_today(store):
     assert st["banned_count"] == 1
     assert st["guest_today"] == 2  # g: 去重主体数，不含 gip:
     assert st["std_gen"] == 1 and st["deep_gen"] == 1  # 排除 gip: 防双键双计
+
+
+# ---------- 最终审查修复回归（2026-12-28 Ruling：修全部 major+minor） ----------
+
+def test_quota_consume_if_below(store):
+    """m5：条件消耗——limit 内成功计数，达限 False 且计数不再增长（原子）。"""
+    assert store.quota_consume_if_below("g:t", "2026-12-28", "std", 2) is True
+    assert store.get_quota("g:t", "2026-12-28") == (1, 0)
+    assert store.quota_consume_if_below("g:t", "2026-12-28", "std", 2) is True
+    assert store.get_quota("g:t", "2026-12-28") == (2, 0)
+    assert store.quota_consume_if_below("g:t", "2026-12-28", "std", 2) is False
+    assert store.get_quota("g:t", "2026-12-28") == (2, 0)  # 达限不再增长
+
+
+def test_take_token_single_use_row_removed(store):
+    """m4：RETURNING 原子取出——取出即删行，二次取 None（一次性严格语义）。"""
+    tok = store.create_token(3, "verify_email")
+    assert store.take_token(tok, "verify_email") == 3
+    n = store._conn.execute("SELECT COUNT(*) FROM auth_tokens").fetchone()[0]
+    assert n == 0  # 行已物理删除
+    assert store.take_token(tok, "verify_email") is None  # 二次取不到
+    assert store.take_token("no-such", "verify_email") is None
+    # purpose 不符同样取不到
+    tok2 = store.create_token(4, "reset_password")
+    assert store.take_token(tok2, "verify_email") is None
+    assert store.take_token_full(tok2, "reset_password") == {"user_id": 4, "payload": None}
+    assert store.take_token_full(tok2, "reset_password") is None

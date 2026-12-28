@@ -239,3 +239,52 @@ def test_login_page_has_register_tab(client):
     r = client.get("/login")
     assert r.status_code == 200
     assert "/api/auth/register" in r.text and "/api/auth/login" in r.text
+
+
+# ---------- 最终审查修复回归（2026-12-28 Ruling：修全部 major+minor） ----------
+
+def test_email_bind_taken_409_and_bad_format_422(client, tmp_path, monkeypatch):
+    """M5：绑定已占用邮箱 → 409、格式非法 → 422（原先两者均 500）。"""
+    class FakeSender:
+        def send(self, to, subject, html):
+            pass
+    import trip_agent.mail as mail_mod
+    monkeypatch.setattr(mail_mod, "get_mail_sender", lambda: FakeSender())
+    _register(client, username="bindu1")
+    SessionStore(tmp_path / "s.sqlite").bind_email(
+        SessionStore(tmp_path / "s.sqlite").get_user_by_username("bindu1")["id"],
+        "taken@x.com")
+    # 另一账号绑同邮箱 → 409
+    c2 = TestClient(_app(tmp_path))
+    _register(c2, username="bindu2")
+    assert c2.post("/api/auth/email", json={"email": "taken@x.com"}).status_code == 409
+    assert c2.post("/api/auth/email", json={"email": "not-an-email"}).status_code == 422
+
+
+def test_forgot_link_uses_request_host(client, tmp_path, monkeypatch):
+    """m2：未配 TRIP_AGENT_BASE_URL 时重置链接用请求 Host 兜底（原硬编码
+    localhost 在生产环境会发出打不开的链接）。"""
+    class FakeSender:
+        def __init__(self):
+            self.htmls = []
+        def send(self, to, subject, html):
+            self.htmls.append(html)
+    fake = FakeSender()
+    import trip_agent.mail as mail_mod
+    monkeypatch.setattr(mail_mod, "get_mail_sender", lambda: fake)
+    monkeypatch.delenv("TRIP_AGENT_BASE_URL", raising=False)
+    _register(client, username="fpuser")
+    store = SessionStore(tmp_path / "s.sqlite")
+    store.bind_email(store.get_user_by_username("fpuser")["id"], "fp@x.com")
+    assert client.post("/api/auth/forgot-password",
+                       json={"email": "fp@x.com"}).status_code == 200
+    assert fake.htmls and "http://testserver/reset-password?token=" in fake.htmls[0]
+
+
+def test_assets_requests_no_guest_cookie(client):
+    """m6：/assets/ 静态请求不再反复签发游客 cookie（原先每个资源各发一个
+    互相覆盖，g: 配额键首屏随机漂移）。"""
+    r = client.get("/assets/no-such.js")
+    cookies = "; ".join(r.headers.get_list("set-cookie")) if hasattr(r.headers, "get_list") \
+        else (r.headers.get("set-cookie") or "")
+    assert "trip_agent_guest=" not in cookies

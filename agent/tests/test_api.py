@@ -91,7 +91,7 @@ def test_chat_full_flow_ready(monkeypatch, tmp_path):
 
 def test_plan_stream_progress_and_error(monkeypatch, tmp_path):
     client, app = _admin_client(tmp_path, monkeypatch)
-    sid = app.state.store.create_session()
+    sid = app.state.store.create_session("u:1")  # M1 归属校验：须为 admin 名下
     # 桥接层 monkeypatch：假 run_pipeline 发两个 progress 后抛异常 → Review Focus #3
     import trip_agent.pipeline as pipe_mod
     def fake_run(req, kb, tools, llm, workdir, events):
@@ -311,7 +311,7 @@ def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
     """is_ready + 非确认词 → 不起规划：无 progress，发确认等待文案 + state missing=[]。"""
     client, app = _admin_client(tmp_path, monkeypatch)
     from trip_agent.requirement import RequirementState
-    sid = app.state.store.create_session()
+    sid = app.state.store.create_session("u:1")  # M1 归属校验
     app.state.store.save_state(sid, RequirementState(
         origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
@@ -340,7 +340,7 @@ def test_chat_confirm_wait_event_order(monkeypatch, tmp_path):
     from trip_agent import api as api_mod
     from trip_agent.requirement import RequirementState
     client, app = _admin_client(tmp_path, monkeypatch)
-    sid = app.state.store.create_session()
+    sid = app.state.store.create_session("u:1")  # M1 归属校验
     app.state.store.save_state(sid, RequirementState(
         origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
@@ -1334,10 +1334,14 @@ def test_plan_concurrent_same_session_rejected(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
 
+    # M1 归属校验：请求方须为会话 owner（u:1）→ 以 admin 登录
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
     client = TestClient(app)   # 不用 with：每次请求独立 portal → 跨线程真并发
+    assert client.post("/api/auth/login",
+                       json={"account": "admin", "password": "adminpw8"}).status_code == 200
 
     first = {}
 
@@ -1378,10 +1382,14 @@ def test_plan_lock_released_after_finish(monkeypatch, tmp_path):
         return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
 
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
+    # M1 归属校验：请求方须为会话 owner（u:1）→ 以 admin 登录
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
     client = TestClient(app)
+    assert client.post("/api/auth/login",
+                       json={"account": "admin", "password": "adminpw8"}).status_code == 200
 
     r1 = client.post("/api/plan", json={"session_id": sid})
     k1 = [ev for ev, _ in _parse_sse(r1.text)]
@@ -1575,15 +1583,24 @@ def test_plan_lock_keyed_by_workdir_prefix(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
 
+    # M1 归属校验：请求方须为会话 owner（u:1）→ 以 admin 登录
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid_a, sid_b = "abcdefghAAAA", "abcdefghBBBB"   # 不同 sid，前 8 位相同
+    # 手工 sid 直接插 sessions 行（M1 归属校验要求 owner=u:1；create_session 只能随机 id）
+    with app.state.store._conn:
+        app.state.store._conn.executemany(
+            "INSERT INTO sessions (id, created_at, owner_key) VALUES (?, ?, 'u:1')",
+            [(sid_a, "2026-12-28T10:00:00"), (sid_b, "2026-12-28T10:00:01")])
     ready = dict(origin="成都", destination="北京",
                  start_date="2026-12-26", days=2, adults=2)
     app.state.store.save_state(sid_a, RequirementState(**ready))
     app.state.store.save_state(sid_b, RequirementState(**ready))
 
     client = TestClient(app)   # 不用 with：每次请求独立 portal → 跨线程真并发
+    assert client.post("/api/auth/login",
+                       json={"account": "admin", "password": "adminpw8"}).status_code == 200
 
     first = {}
 
@@ -1662,6 +1679,9 @@ def test_review_submit_rejects_infeasible_ticket_removal(monkeypatch, tmp_path):
     (workdir / "tripData.json").write_text(
         json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
     client, app = _admin_client(tmp_path, monkeypatch)
+    # M1 归属校验：plan-x 须挂在 admin（u:1）名下会话
+    _own = app.state.store.create_session("u:1")
+    app.state.store.set_plan_dir(_own, "plan-x")
 
     import trip_agent.chat as chat_mod
 
@@ -1690,6 +1710,9 @@ def test_review_submit_precheck_skips_when_tickets_untouched(monkeypatch, tmp_pa
     (workdir / "tripData.json").write_text(
         json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
     client, app = _admin_client(tmp_path, monkeypatch)
+    # M1 归属校验：plan-x 须挂在 admin（u:1）名下会话
+    _own = app.state.store.create_session("u:1")
+    app.state.store.set_plan_dir(_own, "plan-x")
 
     import trip_agent.chat as chat_mod
 
@@ -1728,7 +1751,7 @@ def test_review_submit_deep_uses_enrichment(monkeypatch, tmp_path):
     client, app = _admin_client(tmp_path, monkeypatch)
     # 预置会话：目的地北京、计划目录 plan-x → 深度分支据此取 dest
     from trip_agent.requirement import RequirementState
-    sid = app.state.store.create_session()
+    sid = app.state.store.create_session("u:1")  # M1 归属校验
     app.state.store.save_state(sid, RequirementState(destination="北京"))
     app.state.store.set_plan_dir(sid, "plan-x")
 
@@ -1793,6 +1816,10 @@ def test_review_submit_deep_without_destination_skips_collection(monkeypatch, tm
     (workdir / "tripData.json").write_text(
         json.dumps(deep, ensure_ascii=False), encoding="utf-8")
     client, app = _admin_client(tmp_path, monkeypatch)
+    # M1 归属校验：plan-x 须挂在 admin（u:1）名下会话（本测预期“列表里找不到
+    # 对应 plan_dir”的分支由 dest 取值兜底，归属链仍须成立才能过校验）
+    _own = app.state.store.create_session("u:1")
+    app.state.store.set_plan_dir(_own, "plan-x")
 
     import trip_agent.api as api_mod
     import trip_agent.chat as chat_mod
@@ -2063,7 +2090,7 @@ def test_api_summary_requires_ready_state(tmp_path, monkeypatch):
     from trip_agent.requirement import RequirementState
     client, app = _admin_client(tmp_path, monkeypatch)
     store = app.state.store
-    sid = store.create_session()
+    sid = store.create_session("u:1")  # M1 归属校验
     store.save_state(sid, RequirementState(destination="北京"))
 
     factory_calls = []

@@ -50,9 +50,22 @@ def _fake_pipeline(monkeypatch, behavior="ok"):
     monkeypatch.setattr(pipe_mod, "run_pipeline", _run)
 
 
-def _ready_session(store):
-    """建一个要素齐备的会话（pipeline 验证门通过）。"""
-    sid = store.create_session()
+def _guest_id(client):
+    """从 set-cookie 解析当前客户端的游客 guest_id（归属校验后 plan 需按身份建会话）。"""
+    import re
+    from trip_agent import auth as auth_mod
+    r = client.get("/")
+    assert r.status_code == 200
+    set_cookie = r.headers.get("set-cookie", "")
+    assert "trip_agent_guest=" in set_cookie, set_cookie
+    tok = re.search(r"trip_agent_guest=([^;]+)", set_cookie).group(1)
+    return auth_mod.parse_guest_token(tok, auth_mod.cookie_secret())["guest_id"]
+
+
+def _ready_session(store, owner=None):
+    """建一个要素齐备的会话（pipeline 验证门通过）；owner=归属键——M1 归属校验
+    （最终审查）要求发起者与会话 owner 一致，否则 404。"""
+    sid = store.create_session(owner)
     st = _RS()
     st.apply_patch({"destination": "北京", "days": 2,
                     "start_date": "2027-01-01", "adults": 2})
@@ -108,9 +121,9 @@ def test_user_cannot_read_or_delete_others_session(env, client):
 
 def test_plan_quota_guest_fourth_429(env, client, monkeypatch):
     _fake_pipeline(monkeypatch, "ok")
-    assert client.get("/").status_code == 200  # 先取游客 cookie（稳定 guest 身份）
+    gid = _guest_id(client)
     store = SessionStore(env / "s.sqlite")
-    sid = _ready_session(store)
+    sid = _ready_session(store, f"g:{gid}")  # 会话归属该游客（M1 归属校验）
     for i in range(3):
         r = client.post("/api/plan", json={"session_id": sid})
         assert r.status_code == 200, r.text
@@ -132,7 +145,8 @@ def test_plan_quota_user_std_and_deep_split(env, client, monkeypatch):
     _fake_pipeline(monkeypatch, "ok")
     _register(client, "userq")
     store = SessionStore(env / "s.sqlite")
-    sid = _ready_session(store)
+    u = store.get_user_by_username("userq")
+    sid = _ready_session(store, f"u:{u['id']}")  # 归属该用户（M1）
     for _ in range(3):
         assert client.post("/api/plan", json={"session_id": sid}).status_code == 200
     assert client.post("/api/plan", json={"session_id": sid}).status_code == 429
@@ -148,7 +162,8 @@ def test_plan_fail_refunds_quota(env, client, monkeypatch):
     _fake_pipeline(monkeypatch, "fail")
     _register(client, "userf")
     store = SessionStore(env / "s.sqlite")
-    sid = store.create_session()
+    u = store.get_user_by_username("userf")
+    sid = store.create_session(f"u:{u['id']}")  # 归属该用户（M1）
     r = client.post("/api/plan", json={"session_id": sid})
     # SSE 流内 error 事件；HTTP 200。异常 → 退回 → 计数 0
     assert r.status_code == 200
@@ -171,7 +186,8 @@ def test_plan_cancel_does_not_refund(env, client, monkeypatch):
     monkeypatch.setattr(pipe_mod, "run_pipeline", _run)
     _register(client, "userc")
     store = SessionStore(env / "s.sqlite")
-    sid = _ready_session(store)
+    u = store.get_user_by_username("userc")
+    sid = _ready_session(store, f"u:{u['id']}")  # 归属该用户（M1）
     client.post("/api/plan", json={"session_id": sid})
     rows = store._conn.execute(
         "SELECT std_count FROM daily_quota WHERE subject LIKE 'u:%'").fetchall()
@@ -181,9 +197,9 @@ def test_plan_cancel_does_not_refund(env, client, monkeypatch):
 def test_asr_consumes_same_std_pool(env, client, monkeypatch):
     # asr 消耗 1 次标准额度（拍板②A）：游客 2 次 plan + 1 次 asr = 3 → 第 4 次拒
     _fake_pipeline(monkeypatch, "ok")
-    assert client.get("/").status_code == 200  # 稳定游客身份
+    gid = _guest_id(client)  # 稳定游客身份 + 会话归属（M1）
     store = SessionStore(env / "s.sqlite")
-    sid = _ready_session(store)
+    sid = _ready_session(store, f"g:{gid}")
     for _ in range(2):
         assert client.post("/api/plan", json={"session_id": sid}).status_code == 200
 
@@ -212,3 +228,155 @@ def test_share_link_owner_check(env, client):
     # 自己目录 → 200 带签名
     r = client.post("/api/share-link", json={"dir": "plan-abc123"})
     assert r.status_code == 200 and "/plan.html?e=" in r.json()["path"]
+
+
+# ---------- 最终审查修复回归（2026-12-28 Ruling：修全部 major+minor） ----------
+
+def test_chat_other_session_404(env, client):
+    """M1：游客传他人 sid 对话 → 404（原先可读他人消息并写入污染会话）。"""
+    _register(client, "chatowner")
+    store = SessionStore(env / "s.sqlite")
+    u = store.get_user_by_username("chatowner")
+    sid = store.create_session(f"u:{u['id']}")
+    other = _anon_client(env)
+    assert other.get("/").status_code == 200
+    assert other.post("/api/chat",
+                      json={"session_id": sid, "message": "hello"}).status_code == 404
+
+
+def test_summary_other_session_404(env, client):
+    """M1：游客对他人要素齐会话要摘要 → 404（原先 200 泄露他人行程要素）。"""
+    _register(client, "sumowner")
+    store = SessionStore(env / "s.sqlite")
+    u = store.get_user_by_username("sumowner")
+    sid = _ready_session(store, f"u:{u['id']}")
+    other = _anon_client(env)
+    assert other.get("/").status_code == 200
+    assert other.post("/api/summary", json={"session_id": sid}).status_code == 404
+
+
+def test_plan_other_session_404_no_quota_charge(env, client, monkeypatch):
+    """M1：非本人 sid 起规划 → 404，且不扣发起者配额（越权不得消耗额度）。"""
+    import trip_agent.quota as quota_mod
+    _fake_pipeline(monkeypatch, "ok")
+    gid = _guest_id(client)
+    store = SessionStore(env / "s.sqlite")
+    other_sid = store.create_session("g:someoneelse")
+    assert client.post("/api/plan", json={"session_id": other_sid}).status_code == 404
+    assert store.get_quota(f"g:{gid}", quota_mod._today())[0] == 0  # 未扣
+
+
+def test_asr_quota_fourth_429(env, client, monkeypatch):
+    """M3：asr 超限 → 429（原先未捕获 QuotaExceeded → 500）。"""
+    _fake_pipeline(monkeypatch, "ok")
+    gid = _guest_id(client)
+    store = SessionStore(env / "s.sqlite")
+    sid = _ready_session(store, f"g:{gid}")
+    for _ in range(3):
+        assert client.post("/api/plan", json={"session_id": sid}).status_code == 200
+
+    async def _fake_recognize(pcm):
+        return "x"
+    monkeypatch.setattr("trip_agent.xfyun_asr.recognize", _fake_recognize)
+    r = client.post("/api/asr", content=b"\x00\x00")
+    assert r.status_code == 429
+    body = r.json()
+    assert body["detail"] and "used" in body and body["limit"] == 3
+
+
+def test_busy_rejects_refund_quota(env, client, monkeypatch):
+    """M4：BUSY 拒绝不消耗配额（原先先扣后拒白扣 1 次）。"""
+    import threading
+    import trip_agent.api as api_mod
+    import trip_agent.quota as quota_mod
+    started = threading.Event()
+    release = threading.Event()
+
+    def _run(req, **kw):
+        started.set()
+        release.wait(30)  # 阻塞 worker 保住会话锁（由测试显式放行）
+        class R:
+            trip_data = {"title": "t", "days": []}
+            verify = None
+            en_html_path = None
+        return R()
+    monkeypatch.setattr(pipe_mod, "run_pipeline", _run)
+    gid = _guest_id(client)
+    store = SessionStore(env / "s.sqlite")
+    sid = _ready_session(store, f"g:{gid}")
+    # 第一个规划在后台线程发起（TestClient.post 会消费完整 SSE 流，须并发才能
+    # 让流保持"进行中"——同步发第二个请求时锁必须仍被 worker 持有）
+    holder = {}
+
+    def _first():
+        holder["r1"] = client.post("/api/plan", json={"session_id": sid})
+    t = threading.Thread(target=_first, daemon=True)
+    t.start()
+    assert started.wait(10)
+    # 流进行中发第二个 → BUSY error 事件，已扣的 1 次即时退回
+    r2 = client.post("/api/plan", json={"session_id": sid})
+    assert r2.status_code == 200
+    assert api_mod.PLAN_BUSY_MESSAGE in r2.text
+    # 净计数 == 1：第一次（进行中）未退 + 第二次（BUSY）已退回
+    assert store.get_quota(f"g:{gid}", quota_mod._today())[0] == 1
+    release.set()
+    t.join(30)
+    assert holder["r1"].status_code == 200
+
+
+def test_theme_invalid_422_no_quota_charge(env, client, monkeypatch):
+    """M4：theme 非法 422 不扣配额（原先扣费之后才校验，白扣 1 次）。"""
+    import trip_agent.quota as quota_mod
+    gid = _guest_id(client)
+    store = SessionStore(env / "s.sqlite")
+    sid = _ready_session(store, f"g:{gid}")
+    r = client.post("/api/plan", json={"session_id": sid, "theme": "nope"})
+    assert r.status_code == 422
+    assert store.get_quota(f"g:{gid}", quota_mod._today())[0] == 0  # 未扣
+
+
+def test_review_endpoints_owner_check(env, client):
+    """M1：review 四入口对他人 dir → 404（dir 可从公开分享链接 URL 获得）。"""
+    _register(client, "revowner")
+    store = SessionStore(env / "s.sqlite")
+    u = store.get_user_by_username("revowner")
+    sid = store.create_session(f"u:{u['id']}")
+    store.set_plan_dir(sid, "plan-revown1")
+    runs = env / "runs" / "plan-revown1"
+    runs.mkdir(parents=True, exist_ok=True)
+    (runs / "tripData.json").write_text("{}", encoding="utf-8")
+    (runs / "plan-review-v1.html").write_text("<html>r</html>", encoding="utf-8")
+    other = _anon_client(env)
+    assert other.get("/").status_code == 200
+    body = {"dir": "plan-revown1", "version": 1, "edits": []}
+    assert other.post("/api/review/save", json=body).status_code == 404
+    assert other.post("/api/review/submit", json=body).status_code == 404
+    assert other.post("/api/review/finalize", json=body).status_code == 404
+    assert other.get("/t/plan-revown1/review").status_code == 404
+    # owner 正常（归属校验不误伤）
+    assert client.post("/api/review/save", json=body).status_code == 200
+
+
+def test_chat_confirm_quota_429_event_has_status(env, client, monkeypatch):
+    """m1：chat 确认分支配额超限的 error 事件带 status=429——前端 quota-guide
+    以 b.status===429 判定渲染注册引导（与 /api/plan 的 HTTP 429 口径一致）。"""
+    import json as _json
+    from types import SimpleNamespace
+    import trip_agent.chat as chat_mod
+
+    def _fake_turn(state, history, message, llm):
+        return SimpleNamespace(reply="好的，马上开始", patch={}, insight_patch=[],
+                               candidates_needed=False, is_modification=False)
+    monkeypatch.setattr(chat_mod, "chat_turn", _fake_turn)
+    _fake_pipeline(monkeypatch, "ok")
+    gid = _guest_id(client)
+    store = SessionStore(env / "s.sqlite")
+    sid = _ready_session(store, f"g:{gid}")
+    for _ in range(3):  # 用满游客 3 次标准额度
+        assert client.post("/api/plan", json={"session_id": sid}).status_code == 200
+    r = client.post("/api/chat", json={"session_id": sid, "message": "确认"})
+    assert r.status_code == 200
+    blocks = [b for b in r.text.split("\n\n") if b.startswith("event: error")]
+    assert blocks, r.text
+    data = _json.loads(blocks[0].split("data: ", 1)[1])
+    assert data["status"] == 429 and data["used"] == 3 and data["limit"] == 3

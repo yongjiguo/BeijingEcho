@@ -94,16 +94,20 @@ def check_generation_quota(
         ip_key = ip_subject_key(ip) if ip else None
         g_limit = _int_config(store, "guest_daily_std_limit", 3)
         ip_limit = _int_config(store, "guest_daily_ip_limit", 15)
-        g_used = store.get_quota(g_key, date)[0] if g_key else 0
-        ip_used = store.get_quota(ip_key, date)[0] if ip_key else 0
-        if g_key and g_used >= g_limit:
-            raise QuotaExceeded(_MSG_GUEST, g_used, g_limit)
-        if ip_key and ip_used >= ip_limit:
-            raise QuotaExceeded(_MSG_GUEST, ip_used, ip_limit)
-        subjects = [k for k in (g_key, ip_key) if k]
-        for k in subjects:
-            store.quota_consume(k, date, "std")  # 游客仅标准模式，统一记 std
-        return {"ok": True, "subjects": subjects, "date": date, "mode": "std"}
+        # 双键原子条件消耗（最终审查 m5）：任一键已达上限即 429，且退回本轮
+        # 已成功消耗的其它键——保证「超限时不留半扣」（原读-判-写非原子，
+        # 并发同键可双双通过轻微超限）。
+        consumed: list[str] = []
+        for key, lim in ((g_key, g_limit), (ip_key, ip_limit)):
+            if key is None:
+                continue
+            if store.quota_consume_if_below(key, date, "std", lim):
+                consumed.append(key)
+            else:
+                for c in consumed:
+                    store.quota_refund(c, date, "std")
+                raise QuotaExceeded(_MSG_GUEST, store.get_quota(key, date)[0], lim)
+        return {"ok": True, "subjects": consumed, "date": date, "mode": "std"}
 
     # 注册用户
     u_key = f"u:{user_id}"
@@ -111,10 +115,11 @@ def check_generation_quota(
         limit = deep_limit_for(role, email_verified, store)
     else:
         limit = _int_config(store, "user_daily_std_limit", 3)
-    used = store.get_quota(u_key, date)[0 if mode == "std" else 1]
-    if limit is not None and used >= limit:
-        raise QuotaExceeded(_MSG_USER, used, limit)
-    store.quota_consume(u_key, date, mode)
+    if limit is not None and not store.quota_consume_if_below(u_key, date, mode, limit):
+        raise QuotaExceeded(_MSG_USER, store.get_quota(u_key, date)[0 if mode == "std" else 1],
+                            limit)
+    if limit is None:  # 防御分支：用户角色理论上不会出现 None 限额
+        store.quota_consume(u_key, date, mode)
     return {"ok": True, "subjects": [u_key], "date": date, "mode": mode}
 
 

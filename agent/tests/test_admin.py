@@ -53,6 +53,17 @@ ADMIN_ENDPOINTS = [
 ]
 
 
+def test_admin_users_no_password_hash(admin_client, env):
+    """M2（最终审查）：管理用户列表不回传 password_hash / password_changed_at
+    ——admin 会话被劫持或前端 XSS 时不得拉走全量哈希做离线攻击。"""
+    _register_other(env, "hashleak")
+    rows = admin_client.get("/api/admin/users").json()["users"]
+    assert rows
+    for u in rows:
+        assert "password_hash" not in u
+        assert "password_changed_at" not in u
+
+
 @pytest.mark.parametrize("method,path", ADMIN_ENDPOINTS)
 def test_non_admin_blocked(env, method, path):
     c = TestClient(create_app(db_path=env / "s.sqlite", runs_dir=env / "runs",

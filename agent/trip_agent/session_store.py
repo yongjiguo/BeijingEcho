@@ -459,6 +459,26 @@ class SessionStore:
         )
         self._conn.commit()
 
+    def quota_consume_if_below(
+        self, subject: str, date: str, mode: str, limit: int
+    ) -> bool:
+        """条件消耗（最终审查 m5）：仅当对应模式计数 < limit 才 +1，返回是否成功。
+        单语句 INSERT..ON CONFLICT..DO UPDATE..WHERE 原子完成读-判-写，并发下
+        不会双双通过（原 check_generation_quota 读-判-写三步在并发同键时可轻微
+        超限）。无行插入即计数 1（新主体，limit ≥ 1 时必通过）；DO UPDATE 的
+        WHERE 不满足时 rowcount=0。"""
+        if mode not in ("std", "deep"):
+            raise ValueError(f"bad quota mode: {mode}")
+        col = f"{mode}_count"
+        cur = self._conn.execute(
+            f"INSERT INTO daily_quota (subject, date, {col}) VALUES (?, ?, 1)"
+            f" ON CONFLICT(subject, date) DO UPDATE SET {col} = {col} + 1"
+            f" WHERE {col} < ?",
+            (subject, date, limit),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
     def quota_refund(self, subject: str, date: str, mode: str) -> None:
         """对应模式计数 -1，不低于 0（无行/已为 0 均为无操作）。"""
         if mode not in ("std", "deep"):
@@ -492,16 +512,16 @@ class SessionStore:
 
     def take_token(self, token: str, purpose: str) -> int | None:
         """取出令牌：存在、purpose 相符且未过期 → 删除并返回 user_id（一次性）；
-        否则返回 None。"""
+        否则返回 None。单语句 DELETE...RETURNING 原子抢令牌（最终审查 m4：
+        原先 SELECT→DELETE 两步并发下可双通过，破坏一次性严格语义）。"""
         row = self._conn.execute(
-            "SELECT user_id, expires_at FROM auth_tokens"
-            " WHERE token = ? AND purpose = ?",
+            "DELETE FROM auth_tokens WHERE token = ? AND purpose = ?"
+            " RETURNING user_id, expires_at",
             (token, purpose),
         ).fetchone()
-        if row is None:
-            return None
-        self._conn.execute("DELETE FROM auth_tokens WHERE token = ?", (token,))
         self._conn.commit()
+        if row is None:  # rowcount==0：令牌不存在/已被人抢走
+            return None
         user_id, expires_at = row
         if expires_at <= _now():  # ISO 同格式字符串比较即为时间序
             return None
@@ -510,14 +530,13 @@ class SessionStore:
     def take_token_full(self, token: str, purpose: str) -> dict | None:
         """原子取出令牌及其 payload → {"user_id", "payload"}；无效/过期/不符 → None。"""
         row = self._conn.execute(
-            "SELECT user_id, payload, expires_at FROM auth_tokens"
-            " WHERE token = ? AND purpose = ?",
+            "DELETE FROM auth_tokens WHERE token = ? AND purpose = ?"
+            " RETURNING user_id, payload, expires_at",
             (token, purpose),
         ).fetchone()
+        self._conn.commit()
         if row is None:
             return None
-        self._conn.execute("DELETE FROM auth_tokens WHERE token = ?", (token,))
-        self._conn.commit()
         user_id, payload, expires_at = row
         if expires_at <= _now():
             return None

@@ -687,7 +687,6 @@ def create_app(db_path: Path, runs_dir: Path,
     _SESSION_URL_RE = re.compile(r"^/api/sessions/([A-Za-z0-9]{1,32})(/title)?$")
     OPEN_PAGE_PATHS = {"/", "/login", "/verify-email", "/reset-password",
                        "/favicon.ico", "/avatar.svg", "/user-avatar.png"}
-    _REVIEW_PAGE_RE = re.compile(r"^/t/[a-zA-Z0-9-]+/review/?$")
 
     def _guest_api_allowed(method: str, path: str) -> bool:
         if (method, path) in GUEST_API_EXACT:
@@ -771,7 +770,8 @@ def create_app(db_path: Path, runs_dir: Path,
                 or path.startswith("/content/")
                 or path.startswith("/assets/")  # React 前端静态资源（游客加载必需）
                 or path.startswith("/api/auth/")
-                or (method == "GET" and _REVIEW_PAGE_RE.match(path))
+                # 评审页已移出免身份白名单（最终审查 m3）：未定版草稿属 owner
+                # 工作流页面——游客一律 302 /login，登录后仍受 _require_own_dir 归属校验
                 or (is_api and _guest_api_allowed(method, path))
             )
             if not allowed:
@@ -779,8 +779,8 @@ def create_app(db_path: Path, runs_dir: Path,
                     return JSONResponse({"detail": "请先登录"}, status_code=401)
                 return RedirectResponse("/login", status_code=302)
             resp = await call_next(request)
-            static = path.startswith("/content/") or path in {
-                "/favicon.ico", "/avatar.svg", "/user-avatar.png"}
+            static = (path.startswith("/content/") or path.startswith("/assets/")
+                      or path in {"/favicon.ico", "/avatar.svg", "/user-avatar.png"})
             if not static:
                 _set_guest_cookie(resp, request)  # 匿名访客发游客身份
             return resp
@@ -917,8 +917,16 @@ def create_app(db_path: Path, runs_dir: Path,
         if sender is None:
             raise HTTPException(status_code=503, detail="邮件服务未配置")
         base = os.environ.get("TRIP_AGENT_BASE_URL") or str(request.base_url).rstrip("/")
-        auth_mod.request_email_bind(
-            SessionStore(db_path), sender, request.state.user["id"], body.email, base)
+        # 占用/格式异常捕获（最终审查 M5）：EmailTaken → 409、格式坏 → 422，
+        # 原先未捕获直接 500（规格 §9 要求 409 + 文案）。
+        try:
+            auth_mod.request_email_bind(
+                SessionStore(db_path), sender, request.state.user["id"], body.email, base)
+        except auth_mod.EmailTaken:
+            raise HTTPException(status_code=409,
+                                detail="该邮箱已被其他账号绑定")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="邮箱格式不正确")
         return {"ok": True, "message": "验证邮件已发送，请查收"}
 
     @application.post("/api/auth/email/unbind")
@@ -930,11 +938,13 @@ def create_app(db_path: Path, runs_dir: Path,
         return {"ok": True, "message": "邮箱已解绑"}
 
     @application.post("/api/auth/forgot-password")
-    def api_auth_forgot(body: EmailBody):
+    def api_auth_forgot(body: EmailBody, request: Request):
         sender = mail_mod.get_mail_sender()
         if sender is None:
             raise HTTPException(status_code=503, detail="邮件服务未配置")
-        base = os.environ.get("TRIP_AGENT_BASE_URL") or str("http://localhost:8000")
+        # 兜底与 bind 端点统一（最终审查 m2）：原硬编码 localhost 在未配
+        # TRIP_AGENT_BASE_URL 的生产环境会发出打不开的重置链接。
+        base = os.environ.get("TRIP_AGENT_BASE_URL") or str(request.base_url).rstrip("/")
         auth_mod.request_password_reset(
             SessionStore(db_path), sender, body.email, base)
         # 防枚举：无论邮箱是否存在统一成功文案
@@ -1028,6 +1038,15 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         executor），避免并发写同一 plan-{sid[:8]} 目录。
         """
         if not _acquire_plan_lock(sid):
+            # BUSY 拒绝不消耗配额（最终审查 M4）：调用方已扣，worker 未启动、
+            # 无 refund 通道——在此同步退回（生成器可能不被消费，须在定义前退）。
+            if quota_ctx and quota_ctx.get("subjects"):
+                try:
+                    quota_mod.refund_generation_quota(
+                        SessionStore(db_path), quota_ctx["subjects"],
+                        quota_ctx["date"], quota_ctx.get("mode", "std"))
+                except Exception:  # 退回失败不影响 BUSY 拒绝
+                    pass
             def _rejected():
                 yield _sse("error", {"message": PLAN_BUSY_MESSAGE})
             return _rejected()
@@ -1190,7 +1209,13 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         if body.session_id and not _SESSION_ID_RE.match(body.session_id):
             raise HTTPException(status_code=400, detail="非法 session_id")
         store = SessionStore(db_path)  # 每请求新建实例
-        sid = body.session_id if body.session_id else store.create_session()
+        if body.session_id:
+            # 归属校验（最终审查 M1）：传他人 sid 可读写其会话（消息泄露+污染），
+            # 与 sessions 详情/删除同口径——非本人一律 404。
+            _require_own_session(request, store, body.session_id)
+            sid = body.session_id
+        else:
+            sid = store.create_session()
         state = store.get_state(sid)
         history = store.recent_messages(sid, HISTORY_LIMIT)
         turn = chat_mod.chat_turn(state, history, body.message,
@@ -1242,8 +1267,10 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
                 try:
                     quota_ctx = _consume_generation_quota(request, "std")
                 except quota_mod.QuotaExceeded as exc:
-                    yield _sse("error", {"message": exc.detail,
-                                         "used": exc.used, "limit": exc.limit})
+                    # status 字段（最终审查 m1）：前端 quota-guide 以 b.status===429
+                    # 判定，缺省则注册引导不渲染（/api/plan 的 HTTP 429 路径有）。
+                    yield _sse("error", {"message": exc.detail, "used": exc.used,
+                                         "limit": exc.limit, "status": 429})
                     return
                 yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})
                 yield from _plan_events(sid, state, history, quota_ctx=quota_ctx)
@@ -1252,7 +1279,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
                                  headers=_SSE_HEADERS)
 
     @application.post("/api/summary")
-    def api_summary(body: SummaryBody):
+    def api_summary(body: SummaryBody, request: Request):
         """文字摘要：要素齐后，先让模型写一段**文字行程方案**（不生成正式页、不落 tripData）。
 
         2026-12-24 新增（用户口径）：产物落一条 role="summary" 的消息——这样它天然进对话
@@ -1263,7 +1290,9 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         if not _SESSION_ID_RE.match(body.session_id or ""):
             raise HTTPException(status_code=400, detail="非法 session_id")
         store = SessionStore(db_path)
-        _require_session(store, body.session_id)
+        # 归属校验（最终审查 M1）：原 _require_session 只验存在性，游客可读他人
+        # 行程要素摘要并把 summary 消息写进他人会话——改 _require_own_session 同口径。
+        _require_own_session(request, store, body.session_id)
         state = store.get_state(body.session_id)
         if not state.is_ready():
             raise HTTPException(status_code=422,
@@ -1292,7 +1321,13 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         pcm = await request.body()
         if not pcm:
             raise HTTPException(status_code=400, detail="音频为空")
-        quota_ctx = _consume_generation_quota(request, "std")
+        # 配额超限 → 429（最终审查 M3：原先未捕获 QuotaExceeded 致 500，
+        # 与 /api/plan 同场景口径统一）
+        try:
+            quota_ctx = _consume_generation_quota(request, "std")
+        except quota_mod.QuotaExceeded as exc:
+            return JSONResponse({"detail": exc.detail, "used": exc.used,
+                                 "limit": exc.limit}, status_code=429)
         try:
             text = await xfyun_asr.recognize(pcm)
         except xfyun_asr.ASRError as exc:
@@ -1315,6 +1350,17 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         if body.depth == "deep" and getattr(request.state, "role", "guest") not in (
                 "user", "admin"):
             raise HTTPException(status_code=403, detail="深度思考模式需注册后使用")
+        # 模板可选（2026-12-28）：theme 校验提前到扣配额之前（最终审查 M4——
+        # 原先在扣费之后 422，白扣 1 次额度）；仅深度模式生效——五枚举之一原样
+        # 透传；普通模式锁 "classic"（用户选择不生效）。
+        theme = body.theme
+        if theme is not None and theme not in THEMES:
+            raise HTTPException(status_code=422, detail="非法主题（须为 classic/imperial/seaside/highland/snow）")
+        # 归属校验（最终审查 M1）：非本人会话一律 404，且必须先于扣配额——
+        # 越权请求不得消耗调用者额度。
+        store = SessionStore(db_path)  # 每请求新建实例
+        _require_own_session(request, store, body.session_id)
+        state = store.get_state(body.session_id)
         # 生成配额（用户系统 2026-12-28）：成功启动扣减；worker 异常自动退回
         try:
             quota_ctx = _consume_generation_quota(
@@ -1322,8 +1368,6 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         except quota_mod.QuotaExceeded as exc:
             return JSONResponse({"detail": exc.detail, "used": exc.used,
                                  "limit": exc.limit}, status_code=429)
-        store = SessionStore(db_path)  # 每请求新建实例
-        state = store.get_state(body.session_id)
         if body.destination_choice:
             state.apply_patch({"destination": body.destination_choice})
             store.save_state(body.session_id, state)
@@ -1333,11 +1377,6 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         # 深度模式（Task 9）：仅精确 "deep" 触发；其它值（"DEEP"/空串/null）一律普通
         # 模式，非字符串由 pydantic 拒收 422——非法值不得 500。
         enhancements = deep_preset() if body.depth == "deep" else None
-        # 模板可选（2026-12-28）：theme 仅深度模式生效——五枚举之一原样透传，
-        # 非法值 422；普通模式锁 "classic"（用户选择不生效）。
-        theme = body.theme
-        if theme is not None and theme not in THEMES:
-            raise HTTPException(status_code=422, detail="非法主题（须为 classic/imperial/seaside/highland/snow）")
         return StreamingResponse(_plan_events(body.session_id, state, history, enhancements,
                                               theme=theme, quota_ctx=quota_ctx),
                                  media_type="text/event-stream",
@@ -1352,6 +1391,22 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         if not workdir.is_dir():
             raise HTTPException(status_code=404, detail="行程不存在")
         return workdir
+
+    def _require_own_dir(request: Request, dir_name: str) -> None:
+        """评审操作归属校验（最终审查 M1）：dir 可从公开分享链接 URL 获得，
+        不校验则任何游客可写他人草稿/烧 LLM 提交修订/定版他人行程。经 plan_dir
+        反查 sessions.owner_key，非本人一律 404（不泄露存在性）——与 share-link
+        签发端点同口径（规格 §9.2 改造清单漏列 review 端点，此处补齐）。"""
+        if not _DIR_NAME_RE.match(dir_name or ""):
+            raise HTTPException(status_code=400, detail="非法目录名")
+        row = SessionStore(db_path)._conn.execute(
+            "SELECT s.owner_key FROM plan_dir p"
+            " JOIN sessions s ON s.id = p.session_id WHERE p.dir_name = ?",
+            (dir_name,),
+        ).fetchone()
+        subject = getattr(request.state, "subject", None)
+        if row is None or row[0] is None or row[0] != subject:
+            raise HTTPException(status_code=404, detail="行程不存在")
 
     def _latest_review_path(workdir: Path):
         """最新评审页（版本号最大）的绝对路径；无则 None。"""
@@ -1369,11 +1424,14 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         return (workdir / best[1]) if best else None
 
     @application.get("/t/{dir_name}/review")
-    def serve_review_page(dir_name: str):
+    def serve_review_page(dir_name: str, request: Request):
         """评审页路由（须声明在 /t/{dir}/{filename} 之前，否则 review 会被当文件名）。
 
         服务最新版本 plan-review-v{n}.html；no-cache 避免版本切换后旧页缓存错位。
+        归属校验（最终审查 M1/m3）：评审页是 owner 工作流页面（未定版草稿），
+        不再免身份放行，且仅目录归属者可看。
         """
+        _require_own_dir(request, dir_name)
         workdir = _review_workdir(dir_name)
         path = _latest_review_path(workdir)
         if path is None:
@@ -1382,8 +1440,9 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
                             headers={"Cache-Control": "no-cache"})
 
     @application.post("/api/review/save")
-    def api_review_save(body: ReviewBody):
+    def api_review_save(body: ReviewBody, request: Request):
         """保存草稿：反馈包落到 workdir/review-draft-v{n}.json（localStorage 之外的防丢）。"""
+        _require_own_dir(request, body.dir)  # 归属校验（最终审查 M1）
         workdir = _review_workdir(body.dir)
         version = body.version or 1
         path = workdir / ("review-draft-v%d.json" % version)
@@ -1392,7 +1451,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         return {"ok": True, "saved": path.name, "edits": len(body.edits)}
 
     @application.post("/api/review/submit")
-    def api_review_submit(body: ReviewBody):
+    def api_review_submit(body: ReviewBody, request: Request):
         """提交修订：LLM 按反馈改 tripData → 写 changelog → 重渲评审页（版本 +1）。
 
         同一 dir 串行（非阻塞锁抢不到返回 409）；LLM 校验失败（ReviewError）返回 422。
@@ -1405,6 +1464,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         任务列表里 plan_dir == body.dir 的会话；取不到目的地就不采集）注入 prompt
         重跑一次，可靠度并入 reliability、衔接复检写 tips。普通初稿路径不变。
         """
+        _require_own_dir(request, body.dir)  # 归属校验（最终审查 M1）
         workdir = _review_workdir(body.dir)
         with _review_locks_guard:
             lock = _review_locks.setdefault(body.dir, threading.Lock())
@@ -1448,8 +1508,9 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
             lock.release()
 
     @application.post("/api/review/finalize")
-    def api_review_finalize(body: ReviewBody):
+    def api_review_finalize(body: ReviewBody, request: Request):
         """最终定版：由 tripData.json 生成中英正式页（评审门禁放行后的唯一出口）。"""
+        _require_own_dir(request, body.dir)  # 归属校验（最终审查 M1）
         workdir = _review_workdir(body.dir)
         json_path = workdir / "tripData.json"
         if not json_path.is_file():
