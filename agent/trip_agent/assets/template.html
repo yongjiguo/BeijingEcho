@@ -760,7 +760,7 @@ function renderTips(tips) {
 // 可靠度声明区（深度模式 E7）：等级值是 collect 的中文等级键（英文版由代码回填原值、不经
 // LLM 翻译），展示标签经 UI.REL_LEVEL 按页面语言映射；等级→class 固定，未知等级用 rel-other
 // 原样显示。reliability 缺失/空 → 整节保持 hidden（普通模式）。
-const REL_CLASS = { '实查': 'live', '实查(缓存)': 'cache', '参考': 'ref', '估算': 'est', '本地游': 'local' };
+const REL_CLASS = { '实查': 'live', '实查(区间)': 'live', '实查(缓存)': 'cache', '参考': 'ref', '估算': 'est', '本地游': 'local' };
 function renderReliability(reliability) {
   const section = document.getElementById('sec-reliability');
   const list = document.getElementById('reliabilityList');
