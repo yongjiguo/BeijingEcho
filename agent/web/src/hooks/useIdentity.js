@@ -23,3 +23,12 @@ export function useIdentity() {
 
   return { identity, refresh, logout };
 }
+
+/** 身份圆钮显示字符（2026-12-28 用户口径）：游客「游」/ 管理员「A」/ 注册用户
+ *  用户名首字。顶栏身份钮（TopBar）与对话用户头像（MessageList）共用同款。 */
+export function orbCharOf(identity) {
+  const role = identity && identity.role;
+  if (role === "guest") return "游";
+  if (role === "admin") return "A";
+  return ((identity && identity.username) || "用")[0];
+}

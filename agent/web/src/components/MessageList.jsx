@@ -1,9 +1,12 @@
-// 消息气泡列表：user 靠右（蓝底白字 + 使用者头像）/ assistant 靠左（白卡 + 智能体头像）。
+// 消息气泡列表：user 靠右（身份圆钮头像）/ assistant 靠左（白卡 + 智能体头像）。
 // 锚定旧页 index.html addUserMsg/addAssistantMsg（609-631）与 .row/.bubble 样式。
+// 用户头像（2026-12-28 用户口径）：弃用导游插画，复用顶栏身份圆钮同款
+// （orb-* 配色 + orbCharOf 字符，useIdentity 同源导出），30px 与助手头像同尺寸。
 import AgentAvatar from "./AgentAvatar";
-import UserAvatar from "./UserAvatar";
+import { orbCharOf } from "../hooks/useIdentity";
 
-export default function MessageList({ messages }) {
+export default function MessageList({ messages, identity }) {
+  const role = (identity && identity.role) || "guest";
   return (
     <>
       {messages.map((m, i) => {
@@ -15,7 +18,11 @@ export default function MessageList({ messages }) {
           <div key={i} className={"row" + (isUser ? " user" : "")}>
             {!isUser && <div className="avatar"><AgentAvatar size={30} /></div>}
             <div className={"bubble " + bubbleCls}>{m.text}</div>
-            {isUser && <div className="avatar"><UserAvatar size={30} /></div>}
+            {isUser && (
+              <div className={"avatar orb-" + role} title={identity && identity.username}>
+                {orbCharOf(identity)}
+              </div>
+            )}
           </div>
         );
       })}

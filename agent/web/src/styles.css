@@ -165,9 +165,6 @@ body {
   width: clamp(110px, 30vw, 360px);
 }
 .topbar-right { display: flex; align-items: center; gap: 12px; }
-/* 用户圆形头像（2026-12-28 用户口径）：顶栏最右端、23px 与行程管家品牌图标同尺寸；
-   flex-shrink:0 防窄屏被压缩成椭圆，inline-flex 与按钮组垂直对齐 */
-.topbar-user { display: inline-flex; align-items: center; flex-shrink: 0; }
 /* 对话名中间区（2026-12-26 用户需求）：对话名从 .brand 拆出独立成区——
    三段式布局（行程管家 | 对话名居中 | 按钮组），flex:1 占据中间全部剩余空间，
    内容水平居中；padding 12px 与左右两方留距「不紧挨」；min-width:0 允许收缩，
@@ -1228,15 +1225,16 @@ body {
 .cfg-msg { margin-top: 4px; }
 .cfg-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
 
-/* ---- 移动端身份钮 + 底部身份面板（方案 A，2026-12-28） ----
-   桌面（≥768px）维持横排身份栏 .id-bar-full；移动端收纳为圆形身份钮 .id-orb，
-   点开底部滑出面板 .id-sheet。两种形态互斥显示。 */
+/* ---- 身份圆钮 + 底部身份面板（方案 A，2026-12-28；同日用户口径迭代） ----
+   身份圆钮 .id-orb 全端显示、常驻横幅最右端（23px 与行程管家品牌图标同尺寸），
+   点击弹底部面板 .id-sheet（额度明细/绑定邮箱/登出）；桌面（≥768px）横排身份栏
+   .id-bar-full 并存保留（额度直显）。 */
 .id-orb {
-  display: none;
+  display: inline-flex;
   align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 50%;
+  width: 23px; height: 23px; border-radius: 50%;
   border: none; cursor: pointer;
-  font-size: 13px; font-weight: 700; line-height: 1;
+  font-size: 10px; font-weight: 700; line-height: 1;
   font-family: inherit; flex-shrink: 0;
   box-shadow: 0 1px 3px rgba(2, 6, 23, .18);
 }
@@ -1363,11 +1361,10 @@ body {
   /* 窄屏外链钮只留图标：尺寸与中文/English 钮同高，规格统一 */
   .preview-open { gap: 0; width: 28px; height: 28px; padding: 0; justify-content: center; }
   .lang-btn { padding: 3px 8px; }
-  /* 身份栏移动端收纳（方案 A，2026-12-28）：横排身份栏整体隐藏，改显示圆形
-     身份钮（点开底部面板）；「就绪/规划中」与返回主页钮一并隐藏腾出空间——
+  /* 身份栏移动端收纳（方案 A，2026-12-28）：横排身份栏窄屏隐藏（桌面保留），
+     身份圆钮全端常显（见上）；「就绪/规划中」与返回主页钮一并隐藏腾出空间——
      规划反馈由对话区时间线承载，回主页入口桌面端保留。 */
   .id-bar-full { display: none !important; }
-  .id-orb { display: inline-flex; }
   .back-home { display: none; }
   .conn { display: none !important; }
   /* 管理后台窄屏适配（用户系统 2026-12-28）：面板全屏、审计双栏并一列、

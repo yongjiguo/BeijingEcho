@@ -26,10 +26,10 @@ import TaskDrawer from "./components/TaskDrawer";
 // ctx 携带预览语言状态（预览卡「中文 / English」页内切换用）。
 function renderBlock(b, i, ctx) {
   const { onPick, onStartPlan, previewLang, setPreviewLang,
-          onReviewFinalized, onSummary, summarizing, summaryDone } = ctx;
+          onReviewFinalized, onSummary, summarizing, summaryDone, identity } = ctx;
   switch (b.type) {
     case "message":
-      return <MessageList key={i} messages={[b]} />;
+      return <MessageList key={i} messages={[b]} identity={identity} />;
     case "requirement":
       return <RequirementBar key={i} requirement={b.requirement} missing={b.missing} />;
     case "candidates":
@@ -229,6 +229,8 @@ export default function App() {
     summaryDone,
     // 游客深度置灰（用户系统 2026-12-28）
     role,
+    // 对话用户头像复用身份圆钮（2026-12-28 用户口径）：identity 透传 MessageList
+    identity,
   };
 
   return (
