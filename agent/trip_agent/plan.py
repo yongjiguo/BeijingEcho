@@ -590,7 +590,10 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
     retry_note = ""
     link_retry_used = False  # LINK_CHECK 只重排 1 次（重排 = 完整编排重跑 60-90s，D5 时间预算）
     attempt = 0
+    deep_sub = bool(events) and enhancements.is_deep  # n4 子步骤（2026-12-28，仅深度）
     for attempt in range(1, max_attempts + 1):
+        if deep_sub:
+            events("n4s.attempt", f"第 {attempt}/{max_attempts} 次编排中…")
         try:
             with timed(events, f"orchestrate.attempt{attempt}"):
                 data = llm.complete_json(system, base_prompt + retry_note)
@@ -655,8 +658,12 @@ def build_itinerary(req: TripRequest, digest: DigestCard, llm: LLM,
                                 if tip not in data["tips"]:
                                     data["tips"].append(tip)
                         issues = [i for i in issues if i.issue_type != LINK_CHECK]
+                        if deep_sub:
+                            events("n4s.link", "衔接违规已降级为贴士")
                     else:
                         link_retry_used = True  # 首次出现且仍有重试额度：照常回灌重排（额度 1 次）
+                        if deep_sub:
+                            events("n4s.link", "衔接重排中…")
                 if not issues:
                     return data
         retry_note = _retry_suffix(issues)

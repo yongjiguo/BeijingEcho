@@ -157,6 +157,8 @@ def run_pipeline(req: TripRequest, kb: KB, tools: Tools, llm: LLM,
         cancel.raise_if_cancelled()
     with timed(events, "distill"):
         digest = distill(bundle, req, enhancements=enhancements)
+    if enhancements.is_deep:                      # n4 子步骤（2026-12-28，仅深度）
+        events("n4s.distill", "精选卡就绪")
     insights = kb.rules_for(req.destination)  # 偏好规则：全局 + 目的地（M2b-1）
     trip_data = build_itinerary(req, digest, llm, insights=insights,
                                 history=history, enhancements=enhancements,

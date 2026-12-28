@@ -322,6 +322,29 @@ def test_pipeline_accepts_enhancements_without_behavior_change(tmp_path, monkeyp
     assert "generationMode" not in result.trip_data      # 仅贯穿：其余增强项尚未实现
 
 
+def test_pipeline_deep_n4_substep_events(tmp_path, monkeypatch):
+    """2026-12-28 n4 细分（仅深度）：管线发 n4s.distill「精选卡就绪」与 n4s.attempt
+    「第 N/M 次编排中…」；普通模式零 n4s.* 事件。"""
+    import dataclasses
+    from trip_agent.pipeline import deep_preset  # pipeline 模块再导出
+    class FL(LLM):
+        pass
+    llm = FL(api_key="test")
+    monkeypatch.setattr(llm, "_chat",
+        lambda s, u, m: FIXTURE.read_text(encoding="utf-8"))
+    events: list = []
+    run_pipeline(REQ, KB(tmp_path / "kb.sqlite"), FT(), llm, tmp_path,
+                 lambda n, m: events.append((n, m)),
+                 enhancements=dataclasses.replace(deep_preset(), declare=False))
+    assert [m for n, m in events if n == "n4s.distill"] == ["精选卡就绪"]
+    attempts = [m for n, m in events if n == "n4s.attempt"]
+    assert attempts and attempts[0] == "第 1/3 次编排中…"
+    events2: list = []
+    run_pipeline(REQ, KB(tmp_path / "kb2.sqlite"), FT(), llm, tmp_path,
+                 lambda n, m: events2.append((n, m)))
+    assert not any(n.startswith("n4s.") for n, _ in events2)   # 普通模式零子步骤
+
+
 def _run_recording(out_dir: pathlib.Path, zh_text: str | None = None, **kw):
     """跑一遍管线，返回 (PipelineResult, 每次 LLM 调用的 (system, user) 入参)。
     zh_text：第 1 次编排响应文本（缺省中文 fixture）。"""

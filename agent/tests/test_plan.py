@@ -794,6 +794,26 @@ def test_build_itinerary_link_retry_once_then_degrades():
     assert users[1].count("[LINK_CHECK]") == 1
 
 
+def test_build_itinerary_n4_substep_events():
+    """2026-12-28 n4 细分（仅深度）：每次编排尝试发「第 N/M 次编排中…」；衔接违规发
+    「衔接重排中…」（重排后合规 → 无降级条目）；普通模式（缺省 enhancements）零 n4s.*。"""
+    from trip_agent.enhancements import deep_preset
+    events: list = []
+    fake = FakeLLM([json.dumps(_link_bad_fixture(), ensure_ascii=False),
+                    json.dumps(_link_ok_fixture(), ensure_ascii=False)])
+    llm, _, _ = _recording_llm(fake)
+    build_itinerary(REQ, DIGEST, llm, enhancements=deep_preset(),
+                    events=lambda n, m: events.append((n, m)))
+    attempts = [m for n, m in events if n == "n4s.attempt"]
+    assert attempts == ["第 1/3 次编排中…", "第 2/3 次编排中…"]
+    assert [m for n, m in events if n == "n4s.link"] == ["衔接重排中…"]
+    events2: list = []
+    fake2 = FakeLLM([json.dumps(_link_ok_fixture(), ensure_ascii=False)])
+    llm2, _, _ = _recording_llm(fake2)
+    build_itinerary(REQ, DIGEST, llm2, events=lambda n, m: events2.append((n, m)))
+    assert not any(n.startswith("n4s.") for n, _ in events2)   # 普通模式零子步骤
+
+
 def test_build_itinerary_link_check_on_last_attempt_degrades():
     """F1 裁定：LINK_CHECK 首现于末轮（无剩余重试）同样降级不阻塞——max_retries=1 共 2 轮：
     第 1 轮仅 TIME_ORDER 违规（照常重试，衔接额度未动），第 2 轮仅衔接违规 → 不抛、返回 dict，

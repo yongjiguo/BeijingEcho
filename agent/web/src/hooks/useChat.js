@@ -65,18 +65,24 @@ export function useChat() {
   }, []);
 
   // progress → 复用单一 timeline 块；同组旧消息折叠只留最新。
-  // collect.* 为采集子步骤（2026-12-28 深度进度细化）：聚合为 n3 的 subs，不占 5 步计数，
-  // current 保持 n3（子步骤进行中时主步骤仍高亮）。
+  // 子步骤前缀 → 父步骤聚合（2026-12-28）：collect.* 归 n3（采集各路）、n4s.* 归 n4
+  // （编排细分：精选卡/编排尝试/衔接复检）。子步骤不占 5 步计数，current 保持父节点。
   const upsertTimeline = useCallback((node, message) => {
     setBlocks((prev) => {
       const idx = prev.findIndex((b) => b.type === "timeline");
-      const isSub = typeof node === "string" && node.startsWith("collect.");
+      const SUB_PARENTS = {
+        "collect.": ["n3", "多源信息采集"],
+        "n4s.": ["n4", "智能行程编排"],
+      };
+      const sub = typeof node === "string"
+        ? Object.entries(SUB_PARENTS).find(([pfx]) => node.startsWith(pfx))
+        : null;
       if (idx === -1) {
-        const tl = isSub
+        const tl = sub
           ? {
               type: "timeline",
-              steps: [{ node: "n3", message: "多源信息采集", subs: [{ node, message }] }],
-              current: "n3",
+              steps: [{ node: sub[1][0], message: sub[1][1], subs: [{ node, message }] }],
+              current: sub[1][0],
               finished: false,
             }
           : { type: "timeline", steps: [{ node, message }], current: node, finished: false };
@@ -85,20 +91,21 @@ export function useChat() {
       const copy = prev.slice();
       const tl = copy[idx];
       const steps = tl.steps.slice();
-      if (isSub) {
-        const ni = steps.findIndex((s) => s.node === "n3");
-        const base = ni >= 0 ? steps[ni] : { node: "n3", message: "多源信息采集" };
-        const n3 = { ...base, subs: (base.subs || []).slice() };
-        const found = n3.subs.find((s) => s.node === node);
+      if (sub) {
+        const [pfx, [parent, label]] = sub;
+        const ni = steps.findIndex((s) => s.node === parent);
+        const base = ni >= 0 ? steps[ni] : { node: parent, message: label };
+        const parentStep = { ...base, subs: (base.subs || []).slice() };
+        const found = parentStep.subs.find((s) => s.node === node);
         if (found) found.message = message;
-        else n3.subs.push({ node, message });
-        steps[ni >= 0 ? ni : steps.length] = n3;
+        else parentStep.subs.push({ node, message });
+        steps[ni >= 0 ? ni : steps.length] = parentStep;
       } else {
         const found = steps.find((s) => s.node === node);
         if (found) found.message = message;
         else steps.push({ node, message });
       }
-      copy[idx] = { ...tl, steps, current: isSub ? "n3" : node, finished: false };
+      copy[idx] = { ...tl, steps, current: sub ? sub[1][0] : node, finished: false };
       return copy;
     });
   }, []);
