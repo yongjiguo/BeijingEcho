@@ -395,6 +395,17 @@ def test_imperial_block_nine_vars():
         assert token in block
     assert "#0EA5E9" not in block  # 不残留 classic 蓝
 
+def test_imperial_hero_skyline_gated():
+    """imperial 皇城头图建筑剪影（2026-12-28 用户口径）：模板含剪影 DOM
+    （长城城墙/烽火台/故宫重檐大殿）与门控 CSS——仅 imperial 显示，其余
+    主题（含 classic）display:none 不受影响。"""
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert 'class="hero-skyline"' in html          # 剪影 DOM 存在
+    for token in ["烽火台", "长城", "故宫"]:        # 结构注释可读性（防误删成空壳）
+        assert token in html
+    assert '[data-theme="imperial"] .hero-skyline' in html   # imperial 门控显示
+    assert re.search(r"\.hero-skyline\s*\{\s*display:\s*none", html)  # 缺省隐藏
+
 # ---- 批C Task 9：familyNote 机械清理 + .family-tag 渲染 + 声明区「人群适配」 ----
 
 def test_family_note_rendered_and_cleaned(tmp_path):

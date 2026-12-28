@@ -417,6 +417,14 @@
     --grad-end: #D97706;
     --hero-grad: linear-gradient(135deg, #B91C1C 0%, #991B1B 50%, #D97706 100%);
   }
+  /* 皇城头图建筑剪影（2026-12-28 用户口径）：缺省隐藏，仅 imperial 显示——
+     贴底铺满 hero（高 150px）、不拦截指针；层级在 ::before 光斑之后、
+     hero-content（z-index:1）与分享钮（z-index:2）之前，不压文字可读性。 */
+  .hero-skyline { display: none; }
+  [data-theme="imperial"] .hero-skyline {
+    display: block; position: absolute; left: 0; right: 0; bottom: 0;
+    width: 100%; height: 150px; pointer-events: none;
+  }
   [data-theme="seaside"] {
     --primary: #0E7490; --primary-dark: #0C647C; --primary-light: #CFFAFE; --primary-50: #ECFEFF;
     --accent: #F97316; --accent-dark: #EA580C; --accent-light: #FFF7ED;
@@ -454,6 +462,34 @@
   <div class="hero" role="banner">
     <div class="hero-orb hero-orb-1"></div>
     <div class="hero-orb hero-orb-2"></div>
+    <!-- 皇城头图建筑剪影（2026-12-28 用户口径）：仅 imperial 主题显示（CSS 门控）。
+         三层半透明白剪影：远景（远山+祥云 .10）→ 长城（城墙垛口+两座烽火台 .17）
+         → 故宫重檐大殿（台基/屋身/双重檐/正脊鸱吻 .30），贴底铺满、随视口拉伸，
+         白字内容 z-index 之上不受影响；preserveAspectRatio="none" 窄屏压扁不失辨识。 -->
+    <svg class="hero-skyline" aria-hidden="true" viewBox="0 0 1200 180" preserveAspectRatio="none">
+      <!-- 远景：远山 + 双朵祥云 -->
+      <g fill="#fff" fill-opacity=".10">
+        <path d="M0,152 L110,124 L220,140 L340,112 L470,134 L600,108 L730,132 L860,106 L980,128 L1090,114 L1200,130 L1200,180 L0,180 Z"/>
+        <circle cx="168" cy="48" r="13"/><circle cx="192" cy="38" r="17"/><circle cx="216" cy="46" r="11"/>
+        <rect x="152" y="46" width="78" height="14" rx="7"/>
+        <circle cx="1000" cy="44" r="12"/><circle cx="1022" cy="36" r="15"/><circle cx="1044" cy="44" r="10"/>
+        <rect x="986" y="44" width="72" height="12" rx="6"/>
+      </g>
+      <!-- 长城：蜿蜒城墙（垛口锯齿）+ 烽火台两座（x≈432-496 / 920-984） -->
+      <g fill="#fff" fill-opacity=".17">
+        <path d="M240,180 V132 h14 v-9 h14 v9 h14 v-9 h14 v9 h24 L320,116 h14 v-9 h14 v9 h14 v-9 h14 v9 L400,100 h32 V74 h12 v-9 h14 v9 h12 v-9 h14 v9 h12 V98 h14 v-9 h14 v9 h14 v-9 h14 v9 L580,110 h14 v-9 h14 v9 h14 v-9 h14 v9 h14 v-9 h14 v9 L720,118 h14 v-9 h14 v9 h14 v-9 h14 v9 h14 v-9 h14 v9 L920,104 V80 h12 v-9 h14 v9 h12 v-9 h14 v9 h12 V106 h14 v-9 h14 v9 h14 v-9 h14 v9 h14 v-9 h14 v9 L1200,112 V180 Z"/>
+      </g>
+      <!-- 故宫重檐庑殿顶大殿：台基 + 屋身 + 双重檐 + 正脊鸱吻 -->
+      <g fill="#fff" fill-opacity=".30">
+        <path d="M28,180 V152 H288 V180 Z"/>
+        <path d="M64,152 V120 H252 V152 Z"/>
+        <path d="M16,124 L38,102 Q42,98 48,98 H262 Q268,98 272,102 L294,124 Q282,114 262,112 H48 Q28,114 16,124 Z"/>
+        <path d="M70,98 L88,72 Q91,68 96,68 H214 Q219,68 222,72 L240,98 Q230,89 214,88 H96 Q80,89 70,98 Z"/>
+        <path d="M96,54 H206 V68 H96 Z"/>
+        <rect x="90" y="48" width="12" height="22" rx="2"/>
+        <rect x="200" y="48" width="12" height="22" rx="2"/>
+      </g>
+    </svg>
     <button type="button" class="hero-share" id="heroShare" title="{{UI_SHARE_TITLE}}">
       <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></span>{{UI_SHARE}}
     </button>
