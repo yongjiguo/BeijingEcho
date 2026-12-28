@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
+import time
 import uuid
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from trip_agent.requirement import RequirementState
@@ -38,6 +40,37 @@ CREATE TABLE IF NOT EXISTS plan_dir (
     session_id TEXT PRIMARY KEY,
     dir_name TEXT
 );
+CREATE TABLE IF NOT EXISTS users (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    username            TEXT UNIQUE NOT NULL,
+    password_hash       TEXT NOT NULL,
+    role                TEXT NOT NULL DEFAULT 'user',
+    status              TEXT NOT NULL DEFAULT 'active',
+    email               TEXT UNIQUE,
+    email_verified      INTEGER NOT NULL DEFAULT 0,
+    password_changed_at TEXT,
+    created_at          TEXT NOT NULL,
+    last_login_at       TEXT
+);
+CREATE TABLE IF NOT EXISTS daily_quota (
+    subject    TEXT NOT NULL,
+    date       TEXT NOT NULL,
+    std_count  INTEGER NOT NULL DEFAULT 0,
+    deep_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (subject, date)
+);
+CREATE TABLE IF NOT EXISTS system_config (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token      TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    purpose    TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 # 存量库补齐列（老库的 sessions 只有 id/created_at）：CREATE TABLE IF NOT EXISTS
@@ -45,6 +78,7 @@ CREATE TABLE IF NOT EXISTS plan_dir (
 _MIGRATIONS = (
     ("title", "ALTER TABLE sessions ADD COLUMN title TEXT"),
     ("deleted", "ALTER TABLE sessions ADD COLUMN deleted INTEGER DEFAULT 0"),
+    ("owner_key", "ALTER TABLE sessions ADD COLUMN owner_key TEXT"),
 )
 
 
@@ -70,11 +104,12 @@ class SessionStore:
             if col not in cols:
                 self._conn.execute(ddl)
 
-    def create_session(self) -> str:
-        """新建会话，返回 uuid4 hex 前 12 位短串。"""
+    def create_session(self, owner_key: str | None = None) -> str:
+        """新建会话，返回 uuid4 hex 前 12 位短串；owner_key='g:<id>'/'u:<id>' 归属。"""
         sid = uuid.uuid4().hex[:12]
         self._conn.execute(
-            "INSERT INTO sessions (id, created_at) VALUES (?, ?)", (sid, _now())
+            "INSERT INTO sessions (id, created_at, owner_key) VALUES (?, ?, ?)",
+            (sid, _now(), owner_key),
         )
         self._conn.commit()
         return sid
@@ -170,16 +205,20 @@ class SessionStore:
             "last_user": last_user or "",
         }
 
-    def list_sessions(self) -> list[dict]:
+    def list_sessions(self, owner_key: str | None = None) -> list[dict]:
         """任务列表数据（已软删除的不返回），按最后活动时间倒序。
 
         每条含：session_id / created_at / updated_at（最后一条消息时间）/ title
         （用户重命名，空串表示未设）/ destination / plan_dir / first_user / last_user。
         磁盘侧信息（是否已定版、最新评审版本）不在此层，由 api 层按 plan_dir 探测。
+        owner_key 给定时只返回该主体会话；None=全部（迁移/审计用）。
         """
-        rows = self._conn.execute(
-            self._TASK_SQL + " WHERE COALESCE(s.deleted, 0) = 0"
-        ).fetchall()
+        sql = self._TASK_SQL + " WHERE COALESCE(s.deleted, 0) = 0"
+        params: tuple = ()
+        if owner_key is not None:
+            sql += " AND s.owner_key = ?"
+            params = (owner_key,)
+        rows = self._conn.execute(sql, params).fetchall()
         out = [self._task_row(r) for r in rows]
         out.sort(key=lambda t: (t["updated_at"], t["session_id"]), reverse=True)
         return out
@@ -221,4 +260,261 @@ class SessionStore:
         )
         self._conn.commit()
         return cur.rowcount > 0
+
+    # ---------- 用户系统（2026-12-28 用户系统 Task 1） ----------
+
+    _USER_COLS = (
+        "id, username, password_hash, role, status, email, email_verified,"
+        " password_changed_at, created_at, last_login_at"
+    )
+
+    @staticmethod
+    def _user_row(row) -> dict:
+        keys = (
+            "id", "username", "password_hash", "role", "status", "email",
+            "email_verified", "password_changed_at", "created_at", "last_login_at",
+        )
+        return dict(zip(keys, row))
+
+    def create_user(self, username: str, password_hash: str, role: str = "user") -> dict:
+        """创建用户；用户名重复抛 sqlite3.IntegrityError。"""
+        cur = self._conn.execute(
+            "INSERT INTO users (username, password_hash, role, created_at)"
+            " VALUES (?, ?, ?, ?)",
+            (username, password_hash, role, _now()),
+        )
+        self._conn.commit()
+        return self.get_user(cur.lastrowid)
+
+    def get_user(self, uid: int) -> dict | None:
+        row = self._conn.execute(
+            f"SELECT {self._USER_COLS} FROM users WHERE id = ?", (uid,)
+        ).fetchone()
+        return self._user_row(row) if row is not None else None
+
+    def get_user_by_username(self, username: str) -> dict | None:
+        row = self._conn.execute(
+            f"SELECT {self._USER_COLS} FROM users WHERE username = ?", (username,)
+        ).fetchone()
+        return self._user_row(row) if row is not None else None
+
+    def get_user_by_email(self, email: str) -> dict | None:
+        """仅命中 email_verified=1 的绑定邮箱（norm 后查询由调用方保证 lower）。"""
+        row = self._conn.execute(
+            f"SELECT {self._USER_COLS} FROM users"
+            " WHERE email = ? AND email_verified = 1",
+            (email.strip().lower(),),
+        ).fetchone()
+        return self._user_row(row) if row is not None else None
+
+    def list_users(
+        self, query: str = "", page: int = 1, per_page: int = 20
+    ) -> list[dict]:
+        sql = f"SELECT {self._USER_COLS} FROM users"
+        params: tuple = ()
+        if query:
+            sql += " WHERE username LIKE ? OR COALESCE(email,'') LIKE ?"
+            like = f"%{query}%"
+            params = (like, like)
+        sql += " ORDER BY id ASC LIMIT ? OFFSET ?"
+        params = (*params, per_page, (page - 1) * per_page)
+        return [self._user_row(r) for r in self._conn.execute(sql, params).fetchall()]
+
+    def set_user_status(self, uid: int, banned: bool) -> bool:
+        cur = self._conn.execute(
+            "UPDATE users SET status = ? WHERE id = ?",
+            ("banned" if banned else "active", uid),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def set_user_password(self, uid: int, password_hash: str) -> bool:
+        """更新密码哈希；同时写 password_changed_at=unix 秒 TEXT（与 cookie iat 同单位，
+        auth_ok 用 iat >= int(password_changed_at) 踢掉全部旧会话）。"""
+        cur = self._conn.execute(
+            "UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+            (password_hash, str(int(time.time())), uid),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def touch_last_login(self, uid: int) -> None:
+        self._conn.execute(
+            "UPDATE users SET last_login_at = ? WHERE id = ?", (_now(), uid)
+        )
+        self._conn.commit()
+
+    def bind_email(self, uid: int, email: str) -> None:
+        """验证通过后写入绑定邮箱（strip+lower 归一）+ email_verified=1；
+        邮箱已被其他账号占用时抛 sqlite3.IntegrityError（UNIQUE 兜底）。"""
+        cur = self._conn.execute(
+            "UPDATE users SET email = ?, email_verified = 1 WHERE id = ?",
+            (email.strip().lower(), uid),
+        )
+        self._conn.commit()
+        if cur.rowcount == 0:
+            raise ValueError(f"user {uid} not found")
+
+    def unbind_email(self, uid: int) -> None:
+        self._conn.execute(
+            "UPDATE users SET email = NULL, email_verified = 0 WHERE id = ?", (uid,)
+        )
+        self._conn.commit()
+
+    def delete_user_sessions(self, uid: int) -> None:
+        """物理删除 'u:<uid>' 名下全部会话及关联行（messages/state/plan_dir）。"""
+        sids = [
+            r[0]
+            for r in self._conn.execute(
+                "SELECT id FROM sessions WHERE owner_key = ?", (f"u:{uid}",)
+            ).fetchall()
+        ]
+        for sid in sids:
+            for table in ("messages", "requirement_state", "plan_dir"):
+                self._conn.execute(
+                    f"DELETE FROM {table} WHERE session_id = ?", (sid,)
+                )
+            self._conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
+        self._conn.commit()
+
+    def delete_user(self, uid: int) -> bool:
+        """删除用户并连带物理删除其全部会话数据；不存在返回 False。"""
+        if self.get_user(uid) is None:
+            return False
+        self.delete_user_sessions(uid)
+        self._conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+        self._conn.commit()
+        return True
+
+    def migrate_legacy_sessions(self, owner_key: str) -> int:
+        """把 owner_key 为 NULL 的存量会话归到 owner_key 名下，返回迁移行数（幂等）。"""
+        cur = self._conn.execute(
+            "UPDATE sessions SET owner_key = ? WHERE owner_key IS NULL", (owner_key,)
+        )
+        self._conn.commit()
+        return cur.rowcount
+
+    # ---------- 系统配置 ----------
+
+    def get_config(self, key: str, default: str | None = None) -> str | None:
+        row = self._conn.execute(
+            "SELECT value FROM system_config WHERE key = ?", (key,)
+        ).fetchone()
+        return row[0] if row is not None else default
+
+    def set_config(self, key: str, value: str) -> None:
+        self._conn.execute(
+            "INSERT INTO system_config (key, value, updated_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET"
+            " value = excluded.value, updated_at = excluded.updated_at",
+            (key, value, _now()),
+        )
+        self._conn.commit()
+
+    def init_configs(self, defaults: dict[str, str]) -> None:
+        """批量写入默认配置；已存在的键不覆盖（INSERT OR IGNORE 幂等）。"""
+        for key, value in defaults.items():
+            self._conn.execute(
+                "INSERT OR IGNORE INTO system_config (key, value, updated_at)"
+                " VALUES (?, ?, ?)",
+                (key, value, _now()),
+            )
+        self._conn.commit()
+
+    # ---------- 每日配额 ----------
+
+    def get_quota(self, subject: str, date: str) -> tuple[int, int]:
+        """当日 (std_count, deep_count)；无行返回 (0, 0)。"""
+        row = self._conn.execute(
+            "SELECT std_count, deep_count FROM daily_quota"
+            " WHERE subject = ? AND date = ?",
+            (subject, date),
+        ).fetchone()
+        return (row[0], row[1]) if row is not None else (0, 0)
+
+    def quota_consume(self, subject: str, date: str, mode: str) -> None:
+        """对应模式计数 +1（UPSERT 原子累加）；mode 只接受 'std' | 'deep'。"""
+        if mode not in ("std", "deep"):
+            raise ValueError(f"bad quota mode: {mode}")
+        col = f"{mode}_count"
+        self._conn.execute(
+            f"INSERT INTO daily_quota (subject, date, {col}) VALUES (?, ?, 1)"
+            f" ON CONFLICT(subject, date) DO UPDATE SET {col} = {col} + 1",
+            (subject, date),
+        )
+        self._conn.commit()
+
+    def quota_refund(self, subject: str, date: str, mode: str) -> None:
+        """对应模式计数 -1，不低于 0（无行/已为 0 均为无操作）。"""
+        if mode not in ("std", "deep"):
+            raise ValueError(f"bad quota mode: {mode}")
+        col = f"{mode}_count"
+        self._conn.execute(
+            f"UPDATE daily_quota SET {col} = MAX({col} - 1, 0)"
+            " WHERE subject = ? AND date = ?",
+            (subject, date),
+        )
+        self._conn.commit()
+
+    # ---------- 一次性令牌（邮箱验证 / 密码重置） ----------
+
+    def create_token(
+        self, user_id: int, purpose: str, ttl_seconds: int = 1800
+    ) -> str:
+        """生成高熵一次性令牌，ttl 秒后过期。"""
+        token = secrets.token_urlsafe(32)
+        expires = (
+            datetime.now() + timedelta(seconds=ttl_seconds)
+        ).isoformat(timespec="seconds")
+        self._conn.execute(
+            "INSERT INTO auth_tokens (token, user_id, purpose, expires_at, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (token, user_id, purpose, expires, _now()),
+        )
+        self._conn.commit()
+        return token
+
+    def take_token(self, token: str, purpose: str) -> int | None:
+        """取出令牌：存在、purpose 相符且未过期 → 删除并返回 user_id（一次性）；
+        否则返回 None。"""
+        row = self._conn.execute(
+            "SELECT user_id, expires_at FROM auth_tokens"
+            " WHERE token = ? AND purpose = ?",
+            (token, purpose),
+        ).fetchone()
+        if row is None:
+            return None
+        self._conn.execute("DELETE FROM auth_tokens WHERE token = ?", (token,))
+        self._conn.commit()
+        user_id, expires_at = row
+        if expires_at <= _now():  # ISO 同格式字符串比较即为时间序
+            return None
+        return user_id
+
+    # ---------- 全站统计 ----------
+
+    def stats_today(self, date: str) -> dict:
+        """当日运营统计。guest_today=配额表 g: 前缀去重主体数（不含 gip:，
+        口径为活跃游客数而非访客人数）；std/deep_gen 排除 gip: 防双键双计。"""
+        user_count = self._conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        banned = self._conn.execute(
+            "SELECT COUNT(*) FROM users WHERE status = 'banned'"
+        ).fetchone()[0]
+        guests = self._conn.execute(
+            "SELECT COUNT(DISTINCT subject) FROM daily_quota"
+            " WHERE date = ? AND subject LIKE 'g:%'",
+            (date,),
+        ).fetchone()[0]
+        gen = self._conn.execute(
+            "SELECT COALESCE(SUM(std_count),0), COALESCE(SUM(deep_count),0)"
+            " FROM daily_quota WHERE date = ? AND subject NOT LIKE 'gip:%'",
+            (date,),
+        ).fetchone()
+        return {
+            "user_count": user_count,
+            "banned_count": banned,
+            "guest_today": guests,
+            "std_gen": gen[0],
+            "deep_gen": gen[1],
+        }
 
