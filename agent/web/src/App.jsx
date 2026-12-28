@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "./hooks/useChat";
 import { useIdentity } from "./hooks/useIdentity";
 import { renameSession, fetchSessions } from "./api/client";
+import AdminDashboard from "./components/AdminDashboard";
 import TopBar from "./components/TopBar";
 import MessageList from "./components/MessageList";
 import TypingIndicator from "./components/TypingIndicator";
@@ -270,6 +271,10 @@ export default function App() {
         refreshKey={sessionId}
         onTitlesChanged={handleTitles}
       />
+      {/* 管理后台全屏覆盖层（用户系统 2026-12-28 Task 10）：仅 admin 角色可开 */}
+      {adminOpen && role === "admin" && (
+        <AdminDashboard onClose={() => setAdminOpen(false)} />
+      )}
     </div>
   );
 }
