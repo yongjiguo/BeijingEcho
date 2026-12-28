@@ -16,8 +16,9 @@
 import { useState } from "react";
 import Icon from "./Icon";
 
-export default function PlanCta({ onStart, onSummary, summaryDone, summarizing }) {
+export default function PlanCta({ onStart, onSummary, summaryDone, summarizing, role }) {
   const [started, setStarted] = useState(false);
+  const isGuest = role === "guest"; // 游客：深度钮置灰（后端强校验兜底）
 
   if (!summaryDone) {
     return (
@@ -78,14 +79,18 @@ export default function PlanCta({ onStart, onSummary, summaryDone, summarizing }
           <button
             type="button"
             className="cta-deep-btn"
-            disabled={disabled}
+            disabled={disabled || isGuest}
+            title={isGuest ? "深度思考模式需注册后使用" : undefined}
             onClick={() => {
+              if (isGuest) return;
               setStarted(true);
               onStart("deep");
             }}
           >
             🧠 深度生成初稿
-            <span className="cta-deep-sub">更全面 · 约 1-2 分钟</span>
+            <span className="cta-deep-sub">
+              {isGuest ? "注册解锁深度模式" : "更全面 · 约 1-2 分钟"}
+            </span>
           </button>
         </div>
         {/* 右侧提示（2026-12-26 用户口径）：告知可不经按钮、直接在下方输入框

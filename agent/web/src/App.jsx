@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "./hooks/useChat";
+import { useIdentity } from "./hooks/useIdentity";
 import { renameSession, fetchSessions } from "./api/client";
 import TopBar from "./components/TopBar";
 import MessageList from "./components/MessageList";
@@ -69,11 +70,12 @@ function renderBlock(b, i, ctx) {
     case "cta":
       return (
         <PlanCta
-          key={i}
-          onStart={onStartPlan}
-          onSummary={onSummary}
+            key={i}
+            onStart={onStartPlan}
+            onSummary={onSummary}
           summarizing={summarizing}
           summaryDone={summaryDone}
+          role={ctx.role}
         />
       );
     case "summaryLoading":
@@ -84,7 +86,23 @@ function renderBlock(b, i, ctx) {
       // 深度生成起流前的 live 占位（deep=true，result/error 到达时移除）同走本卡。
       return <PlanningBlock key={i} deep={!!b.deep} />;
     case "error":
-      return <ErrorCard key={i} message={b.message} usage={b.usage} />;
+      return (
+        <div key={i}>
+          <ErrorCard message={b.message} usage={b.usage} />
+          {/* 429 配额引导（用户系统 2026-12-28）：游客附注册转化入口 */}
+          {b.status === 429 && (
+            <div className="quota-guide">
+              今日额度已用完（{b.used}/{b.limit}）。
+              <a href="/login">注册/登录</a>解锁深度模式与永久保存。
+            </div>
+          )}
+          {b.status === 401 && (
+            <div className="quota-guide">
+              需要<a href="/login">登录</a>后才能使用该功能。
+            </div>
+          )}
+        </div>
+      );
     default:
       return null;
   }
@@ -94,6 +112,9 @@ export default function App() {
   const { blocks, planning, chatting, typing, send, startPlan, finalizeReview,
           newSession, loadSession, sessionId, makeSummary, summarizing, summaryDone,
           sessionTitle, setSessionTitle } = useChat();
+  const { identity, refresh: refreshIdentity, logout } = useIdentity();
+  const role = (identity && identity.role) || "guest";
+  const [adminOpen, setAdminOpen] = useState(false);
   const [kbOpen, setKbOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   // 抽屉顶层大 tab（2026-12-27 B+C 指南嵌入）："kb" | "guide"。受控提升到 App：
@@ -205,6 +226,8 @@ export default function App() {
     onSummary: makeSummary,
     summarizing,
     summaryDone,
+    // 游客深度置灰（用户系统 2026-12-28）
+    role,
   };
 
   return (
@@ -214,9 +237,13 @@ export default function App() {
         sessionTitle={sessionTitle}
         canRename={!!sessionId}
         onRenameTitle={onRenameTitle}
-        onOpenKb={onOpenKb}
+        onOpenKb={role === "admin" ? onOpenKb : undefined}
         onOpenTasks={() => setTaskOpen(true)}
         onNewTask={onNewTask}
+        identity={identity}
+        onIdentityRefresh={refreshIdentity}
+        onLogout={logout}
+        onOpenAdmin={() => setAdminOpen(true)}
       />
       <main className="app-main" id="main" ref={mainRef}>
         <div className="shell" id="shell">

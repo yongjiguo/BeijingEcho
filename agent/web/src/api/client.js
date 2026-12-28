@@ -58,11 +58,147 @@ export async function postStream(url, payload, onEvent) {
     body: JSON.stringify(payload),
   });
   if (!resp.ok) {
-    onEvent("error", { message: "请求失败：HTTP " + resp.status });
+    // 用户系统（2026-12-28）：429 附 {detail,used,limit}，401/403 附 detail——
+    // 解析 JSON 错误体透传，供 UI 做配额引导/登录跳转，不再只给 HTTP 状态码。
+    let data = { message: "请求失败：HTTP " + resp.status };
+    try {
+      const body = await resp.json();
+      if (body && body.detail) {
+        data = { message: typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail),
+                 status: resp.status, used: body.used, limit: body.limit };
+      }
+    } catch (err) { /* 非 JSON 错误体，保留 HTTP 状态提示 */ }
+    onEvent("error", data);
     return;
   }
   await readSSE(resp, onEvent);
 }
+
+// ---- 用户系统（2026-12-28）：身份 / 注册登录 / 邮箱绑定 / 管理端 ----
+
+/** GET /api/auth/me → {role, username?, email?, email_verified?, quota{...}}。 */
+export async function fetchMe() {
+  const resp = await fetch("/api/auth/me");
+  if (!resp.ok) throw new Error("身份加载失败：HTTP " + resp.status);
+  return resp.json();
+}
+
+/** 注册（成功即自动登录：响应 Set-Cookie）。 */
+export async function authRegister(username, password) {
+  return authPost("/api/auth/register", { username, password });
+}
+
+/** 登录（account = 用户名或已验证邮箱）。 */
+export async function authLogin(account, password) {
+  return authPost("/api/auth/login", { account, password });
+}
+
+async function authPost(url, body) {
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await resp.json(); } catch (err) { data = {}; }
+  if (!resp.ok) {
+    const err = new Error((data && data.detail) || ("HTTP " + resp.status));
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+/** 登出：清双 cookie，退回游客态。 */
+export async function authLogout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+}
+
+/** 绑定邮箱（登录态）：后端发验证邮件；SMTP 未配置 → 503。 */
+export async function bindEmail(email) {
+  const resp = await fetch("/api/auth/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  let data = {};
+  try { data = await resp.json(); } catch (err) { data = {}; }
+  if (!resp.ok) {
+    const err = new Error((data && data.detail) || ("HTTP " + resp.status));
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+/** 解绑邮箱：深度额度回落基础值。 */
+export async function unbindEmail() {
+  const resp = await fetch("/api/auth/email/unbind", { method: "POST" });
+  if (!resp.ok) throw new Error("解绑失败：HTTP " + resp.status);
+  return resp.json();
+}
+
+/** 忘记密码：无论邮箱是否存在统一成功文案（防枚举）。 */
+export async function forgotPassword(email) {
+  const resp = await fetch("/api/auth/forgot-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  let data = {};
+  try { data = await resp.json(); } catch (err) { data = {}; }
+  if (!resp.ok) {
+    const err = new Error((data && data.detail) || ("HTTP " + resp.status));
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+/** 重置密码（令牌来自邮件链接）。 */
+export async function resetPassword(token, newPassword) {
+  return authPost("/api/auth/reset-password", { token, new_password: newPassword });
+}
+
+// ---- 管理端（/api/admin/*，全部要求 admin 角色） ----
+
+async function adminFetch(url, opts) {
+  const resp = await fetch(url, opts);
+  let data = {};
+  try { data = await resp.json(); } catch (err) { data = {}; }
+  if (!resp.ok) {
+    const err = new Error((data && data.detail) || ("HTTP " + resp.status));
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+export const adminApi = {
+  users: (page = 1, q = "") =>
+    adminFetch(`/api/admin/users?page=${page}&q=${encodeURIComponent(q)}`),
+  ban: (id, banned) =>
+    adminFetch(`/api/admin/users/${id}/ban`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ banned }),
+    }),
+  resetPw: (id, newPassword) =>
+    adminFetch(`/api/admin/users/${id}/reset-password`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ new_password: newPassword }),
+    }),
+  deleteUser: (id) =>
+    adminFetch(`/api/admin/users/${id}`, { method: "DELETE" }),
+  stats: () => adminFetch("/api/admin/stats"),
+  userSessions: (id) => adminFetch(`/api/admin/users/${id}/sessions`),
+  session: (sid) => adminFetch(`/api/admin/sessions/${sid}`),
+  getConfig: () => adminFetch("/api/admin/config"),
+  setConfig: (key, value) =>
+    adminFetch("/api/admin/config", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value }),
+    }),
+};
 
 /**
  * POST /api/chat：body { session_id?, message }，SSE 流。

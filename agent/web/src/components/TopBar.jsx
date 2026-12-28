@@ -7,8 +7,11 @@
 import { useRef, useState } from "react";
 import Icon from "./Icon";
 import AgentAvatar from "./AgentAvatar";
+import { bindEmail, unbindEmail } from "../api/client";
 
-export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, onOpenKb, onOpenTasks, onNewTask }) {
+// 身份栏（用户系统 2026-12-28）：游客（额度+注册引导）/ 注册用户（双额度+邮箱绑定/
+// 登出）/ 管理员（额外管理后台入口）。identity = /api/auth/me 响应（App 加载）。
+export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, onOpenKb, onOpenTasks, onNewTask, identity, onIdentityRefresh, onOpenAdmin, onLogout }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editingRef = useRef(false);
@@ -32,6 +35,35 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
     editingRef.current = false;
     setEditing(false);
   };
+
+  // 邮箱绑定/解绑（注册用户）：绑定成功提示查收邮件并刷新身份（深度额度即时 +1）。
+  const [idMsg, setIdMsg] = useState("");
+  const doBind = async () => {
+    const email = window.prompt("输入要绑定的邮箱，验证后深度模式每日额度 +1：");
+    if (!email) return;
+    try {
+      await bindEmail(email);
+      setIdMsg("验证邮件已发送，请查收并点击链接");
+      if (onIdentityRefresh) onIdentityRefresh();
+    } catch (err) {
+      setIdMsg(err.message);
+    }
+  };
+  const doUnbind = async () => {
+    if (!window.confirm("解绑后深度模式每日额度将回落，确定解绑？")) return;
+    try {
+      await unbindEmail();
+      if (onIdentityRefresh) onIdentityRefresh();
+    } catch (err) {
+      setIdMsg(err.message);
+    }
+  };
+  const doLogout = async () => {
+    if (onLogout) await onLogout();
+  };
+
+  const q = (identity && identity.quota) || {};
+  const role = identity && identity.role;
 
   return (
     <header className="topbar">
@@ -84,6 +116,48 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           )}
         </div>
         <div className="topbar-right">
+          {/* 身份栏（用户系统 2026-12-28）：游客额度+注册引导 / 用户双额度+邮箱绑定+登出 */}
+          {identity && (
+            <div className="identity-bar" role="status">
+              {role === "guest" && (
+                <>
+                  <span className="id-quota" title="游客每日标准生成额度">
+                    游客 · 标准 {q.std_used || 0}/{q.std_limit ?? 3}
+                  </span>
+                  <a className="id-link" href="/login">注册/登录</a>
+                </>
+              )}
+              {(role === "user" || role === "admin") && (
+                <>
+                  <span className="id-quota" title={`标准 ${q.std_limit} 次/天；深度 ${q.deep_limit ?? 3} 次/天`}>
+                    {identity.username} · 标 {q.std_used || 0}/{q.std_limit ?? 3}
+                    {" · "}深 {q.deep_used || 0}/{q.deep_limit ?? 3}
+                  </span>
+                  {role === "user" && !identity.email_verified && (
+                    <button type="button" className="id-link" onClick={doBind}
+                            title="验证邮箱后深度模式每日额度 +1">
+                      绑定邮箱深度+1
+                    </button>
+                  )}
+                  {role === "user" && identity.email_verified && (
+                    <>
+                      <span className="id-badge" title="已验证绑定邮箱，深度额度含 +1 加成">
+                        已验证邮箱 +1
+                      </span>
+                      <button type="button" className="id-link" onClick={doUnbind}>解绑</button>
+                    </>
+                  )}
+                  {role === "admin" && onOpenAdmin && (
+                    <button type="button" className="id-link" onClick={onOpenAdmin}>
+                      管理后台
+                    </button>
+                  )}
+                  <button type="button" className="id-link" onClick={doLogout}>登出</button>
+                </>
+              )}
+              {idMsg && <span className="id-msg">{idMsg}</span>}
+            </div>
+          )}
           <button
             type="button"
             className="kb-gear"
