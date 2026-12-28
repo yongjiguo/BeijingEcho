@@ -183,13 +183,15 @@ class SessionStore:
         "   ORDER BY m.id ASC LIMIT 1) AS first_user,"
         " (SELECT content FROM messages m WHERE m.session_id = s.id AND m.role = 'user'"
         "   ORDER BY m.id DESC LIMIT 1) AS last_user,"
-        " (SELECT MAX(created_at) FROM messages m WHERE m.session_id = s.id) AS last_at"
+        " (SELECT MAX(created_at) FROM messages m WHERE m.session_id = s.id) AS last_at,"
+        " s.owner_key AS owner_key"
         " FROM sessions s"
     )
 
     @staticmethod
     def _task_row(row) -> dict:
-        sid, created_at, title, state_json, dir_name, first_user, last_user, last_at = row
+        (sid, created_at, title, state_json, dir_name,
+         first_user, last_user, last_at, owner_key) = row
         destination = ""
         if state_json:
             try:
@@ -205,6 +207,7 @@ class SessionStore:
             "plan_dir": dir_name,
             "first_user": first_user or "",
             "last_user": last_user or "",
+            "owner_key": owner_key,
         }
 
     def list_sessions(self, owner_key: str | None = None) -> list[dict]:

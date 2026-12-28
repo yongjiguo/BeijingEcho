@@ -87,7 +87,7 @@ def check_generation_quota(
     """
     date = date or _today()
     if role == "admin":
-        return {"ok": True, "subjects": [], "date": date}
+        return {"ok": True, "subjects": [], "date": date, "mode": mode}
 
     if role == "guest":
         g_key = f"g:{guest_id}" if guest_id else None
@@ -103,7 +103,7 @@ def check_generation_quota(
         subjects = [k for k in (g_key, ip_key) if k]
         for k in subjects:
             store.quota_consume(k, date, "std")  # 游客仅标准模式，统一记 std
-        return {"ok": True, "subjects": subjects, "date": date}
+        return {"ok": True, "subjects": subjects, "date": date, "mode": "std"}
 
     # 注册用户
     u_key = f"u:{user_id}"
@@ -115,7 +115,7 @@ def check_generation_quota(
     if limit is not None and used >= limit:
         raise QuotaExceeded(_MSG_USER, used, limit)
     store.quota_consume(u_key, date, mode)
-    return {"ok": True, "subjects": [u_key], "date": date}
+    return {"ok": True, "subjects": [u_key], "date": date, "mode": mode}
 
 
 def refund_generation_quota(

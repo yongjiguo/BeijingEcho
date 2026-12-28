@@ -17,6 +17,27 @@ def _parse_sse(text):
         if ev: events.append((ev, json.loads(data) if data else None))
     return events
 
+def _admin_client(tmp_path, monkeypatch, db="s.sqlite", runs="runs"):
+    """管理员登录态 client（用户系统 2026-12-28：kb 设置面板 / /t/* 文件 /
+    不限额生成均需管理员或登录态）。"""
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")
+    app = create_app(db_path=tmp_path/db, runs_dir=tmp_path/runs,
+                     kb_path=tmp_path/"kb.sqlite")
+    client = TestClient(app)
+    r = client.post("/api/auth/login",
+                    json={"account": "admin", "password": "adminpw8"})
+    assert r.status_code == 200, r.text
+    return client, app
+
+def _user_client(tmp_path, monkeypatch, username="testuser"):
+    """注册用户登录态 client（深度模式 / 生成配额需登录态）。"""
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")
+    client, app = _admin_client(tmp_path, monkeypatch)
+    r = client.post("/api/auth/register",
+                    json={"username": username, "password": "password8"})
+    assert r.status_code == 201, r.text
+    return client, app
+
 def test_session_id_whitelist_rejects_malicious(tmp_path):
     """审查裁决修复1：session_id 白名单 ^[a-zA-Z0-9]{1,32}$，恶意 sid → 400
     （防 workdir 路径注入：runs_dir / f"plan-{sid[:8]}" 可上跳目录）。"""
@@ -28,72 +49,22 @@ def test_session_id_whitelist_rejects_malicious(tmp_path):
     assert client.post("/api/chat", json={"session_id": "会话/../", "message": "hi"}).status_code == 400
 
 
-# ---- 口令登录防护（2026-12-25 部署上线：非 IP 白名单的"只能自己用"方案） ----
+# ---- 口令登录防护（2026-12-25 上线，2026-12-28 由用户系统替代：历史三测随之改写） ----
 
 def test_auth_disabled_without_passphrase(monkeypatch, tmp_path):
-    """未设 TRIP_AGENT_PASSPHRASE → 防护完全关闭，所有端点照常（本地开发零影响）。"""
+    """用户系统上线后：无环境变量 → 无管理员创建；游客身份零门槛访问页面与游客 API；
+    旧口令端点 /api/login 已删除（404）。"""
     import trip_agent.api as api_mod
     monkeypatch.delenv("TRIP_AGENT_PASSPHRASE", raising=False)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
-    assert client.get("/").status_code == 200          # 主页照常
+    monkeypatch.delenv("TRIP_AGENT_ADMIN_PASSWORD", raising=False)
+    client, app = _admin_client(tmp_path, monkeypatch)
+    assert client.get("/").status_code == 200          # 主页照常（游客可进）
     assert client.get("/api/sessions").status_code == 200
     r = client.post("/api/login", json={"passphrase": "x"})
-    assert r.status_code == 400                        # 未启用时登录端点明确拒绝
-
-
-def test_auth_enabled_blocks_anonymous(monkeypatch, tmp_path):
-    """设口令后：未登录页面 302 /login、API 401；/login 与 /api/login 放行。"""
-    monkeypatch.setenv("TRIP_AGENT_PASSPHRASE", "secret-pass-42")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
-    # follow_redirects=False：只看拦截本身（302 → /login；默认会被自动跟随成 200）
-    assert client.get("/", follow_redirects=False).status_code == 302
-    assert client.get("/", follow_redirects=False).headers["location"] == "/login"
-    assert client.get("/api/sessions").status_code == 401
-    assert client.post("/api/chat", json={"message": "hi"}).status_code == 401
-    assert client.get("/login").status_code == 200     # 登录页放行
-    assert "行程管家" in client.get("/login").text
-    r = client.get("/api/login")                       # GET 不在路由 → 405 也可（未放行拦截）
-    assert r.status_code in (401, 405)
-
-
-def test_auth_login_flow(monkeypatch, tmp_path):
-    """正确口令 → cookie → 已登录访问一切正常；错误口令 401；坏 cookie 拒绝。"""
-    monkeypatch.setenv("TRIP_AGENT_PASSPHRASE", "secret-pass-42")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
-    # 错误口令
-    assert client.post("/api/login", json={"passphrase": "wrong"}).status_code == 401
-    # 正确口令 → set-cookie
-    r = client.post("/api/login", json={"passphrase": "secret-pass-42"})
-    assert r.status_code == 200
-    import re as _re
-    m = _re.search(r"trip_agent_auth=([^;]+)", r.headers["set-cookie"])
-    assert m, "登录响应未带 trip_agent_auth cookie"
-    # 手动注入 cookie jar：cookie 带 secure 标志，httpx 在 http://testserver 上
-    # 不自动回传（生产走 Cloudflare HTTPS 无此问题），测试手动放置等价凭证
-    client.cookies.set("trip_agent_auth", m.group(1))
-    # 已登录：页面与 API 全通
-    assert client.get("/").status_code == 200
-    assert client.get("/api/sessions").status_code == 200
-    # 伪造/篡改 cookie → 拒绝
-    client.cookies.set("trip_agent_auth", "9999999999.deadbeef")
-    assert client.get("/api/sessions").status_code == 401
-    assert client.get("/", follow_redirects=False).status_code == 302
-    # 过期 cookie → 拒绝
-    import time as _t
-    import trip_agent.api as api_mod
-    exp = str(int(_t.time() - 10))
-    client.cookies.set("trip_agent_auth", f"{exp}.{api_mod._sign(exp)}")
-    assert client.get("/api/sessions").status_code == 401
+    assert r.status_code == 404                        # 旧口令端点已删除
 
 def test_chat_full_flow_ready(monkeypatch, tmp_path):
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     # N1 一次提取全要素（destination 明确，不触发 N2）
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
     from types import SimpleNamespace
@@ -119,8 +90,7 @@ def test_chat_full_flow_ready(monkeypatch, tmp_path):
     assert sid_events  # state 事件含 session 信息
 
 def test_plan_stream_progress_and_error(monkeypatch, tmp_path):
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = app.state.store.create_session()
     # 桥接层 monkeypatch：假 run_pipeline 发两个 progress 后抛异常 → Review Focus #3
     import trip_agent.pipeline as pipe_mod
@@ -142,8 +112,7 @@ def test_plan_stream_forwards_timing_events(monkeypatch, tmp_path):
 
     会话须预置齐备（_preset_ready_session）：否则 worker 在 state.to_request()
     就抛「核心需求未齐备」，fake_run 不会执行。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _preset_ready_session(app)
     import trip_agent.pipeline as pipe_mod
     def fake_run(req, kb, tools, llm, workdir, events):
@@ -157,9 +126,8 @@ def test_plan_stream_forwards_timing_events(monkeypatch, tmp_path):
     kinds = [ev for ev, _ in events]
     assert kinds == ["progress", "progress", "timing", "error"]   # 同流保序，timing 不落 error 分支
 
-def test_plan_dir_traversal_blocked(tmp_path):
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+def test_plan_dir_traversal_blocked(tmp_path, monkeypatch):
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.get("/t/..%2F..%2Fetc").status_code in (400, 404)
 
 def test_index_served(tmp_path):
@@ -173,8 +141,7 @@ def test_index_served(tmp_path):
 def test_chat_auto_plan_bridges_progress_and_result(monkeypatch, tmp_path):
     """is_ready 且消息含确认词：chat 流内起规划，桥接 progress + result 并落库 plan_dir。"""
     from types import SimpleNamespace
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
     def fake_llm_factory():
         llm = llm_mod.LLM(api_key="test")
@@ -257,8 +224,7 @@ def test_result_detail_daily_steps_includes_activities():
 
 def test_chat_candidates_via_hard_gate(monkeypatch, tmp_path):
     """destination 缺失且 candidates_needed：服务层硬门触发 N2 → candidates 事件，不自动规划。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     import trip_agent.api as api_mod
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
     from types import SimpleNamespace
@@ -321,8 +287,7 @@ def test_candidates_event_carries_dropped(monkeypatch, tmp_path):
 def test_chat_ready_with_confirm_word_starts_plan(monkeypatch, tmp_path):
     """is_ready + 确认词（"开始吧"）→ chat 流起规划：SSE 含 progress（READY_MESSAGE 保留）。"""
     from types import SimpleNamespace
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod, trip_agent.pipeline as pipe_mod
     def fake_llm_factory():
         llm = llm_mod.LLM(api_key="test")
@@ -344,8 +309,7 @@ def test_chat_ready_with_confirm_word_starts_plan(monkeypatch, tmp_path):
 
 def test_chat_ready_without_confirm_waits(monkeypatch, tmp_path):
     """is_ready + 非确认词 → 不起规划：无 progress，发确认等待文案 + state missing=[]。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     from trip_agent.requirement import RequirementState
     sid = app.state.store.create_session()
     app.state.store.save_state(sid, RequirementState(
@@ -375,8 +339,7 @@ def test_chat_confirm_wait_event_order(monkeypatch, tmp_path):
     文案**下方**（文案写「点击下方按钮」，按钮就必须在其下方）。"""
     from trip_agent import api as api_mod
     from trip_agent.requirement import RequirementState
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = app.state.store.create_session()
     app.state.store.save_state(sid, RequirementState(
         origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
@@ -428,9 +391,9 @@ def test_index_has_plan_confirm_button():
 # ---- 确认词收紧（修复"行"/"ok"/"go" 子串误命中："行程改成5天"含"行"被误判确认） ----
 
 def _preset_ready_session(app):
-    """预置 is_ready 会话（五要素齐），返回 sid。"""
+    """预置 is_ready 会话（五要素齐），返回 sid。owner=u:1（_admin_client 下 admin 恒为 1）。"""
     from trip_agent.requirement import RequirementState
-    sid = app.state.store.create_session()
+    sid = app.state.store.create_session("u:1")
     app.state.store.save_state(sid, RequirementState(
         origin="成都", destination="北京", start_date="2026-12-26", days=2, adults=2))
     return sid
@@ -501,14 +464,13 @@ def test_confirm_tighten_reject_word_not_confirmed(monkeypatch, tmp_path):
 
 # ---- 用户实测反馈修复三连（CTA 缓存错位 / /t 链接 cwd 断裂 / 复制文字版内容） ----
 
-def test_plan_md_route_serves_markdown(tmp_path):
+def test_plan_md_route_serves_markdown(tmp_path, monkeypatch):
     """GET /t/{dir}/plan.md → 200 + text/markdown + 全文内容；原 /t/{dir} 仍出 plan.html。"""
     runs = tmp_path/"runs"/"plan-abc123"
     runs.mkdir(parents=True)
     (runs/"plan.md").write_text("# 北京三日游\n\nDay1 故宫。", encoding="utf-8")
     (runs/"plan.html").write_text("<html>plan</html>", encoding="utf-8")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     r = client.get("/t/plan-abc123/plan.md")
     assert r.status_code == 200
     assert "text/markdown" in r.headers["content-type"]
@@ -517,20 +479,19 @@ def test_plan_md_route_serves_markdown(tmp_path):
     html = client.get("/t/plan-abc123")
     assert html.status_code == 200 and "text/html" in html.headers["content-type"]
 
-def test_plan_md_route_404_and_400(tmp_path):
+def test_plan_md_route_404_and_400(tmp_path, monkeypatch):
     """plan.md 路由 404：目录不存在 / 目录存在但无 plan.md；400：非法目录名。"""
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     (tmp_path/"runs"/"plan-empty999").mkdir(parents=True)
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.get("/t/plan-nonexistent/plan.md").status_code == 404
     assert client.get("/t/plan-empty999/plan.md").status_code == 404
     assert client.get("/t/..%2F..%2Fetc/plan.md").status_code in (400, 404)
 
-def test_index_no_cache_header(tmp_path):
+def test_index_no_cache_header(tmp_path, monkeypatch):
     """用户反馈1修复：GET / 带 Cache-Control: no-cache——防浏览器启发式缓存
     旧版前端（无 showPlanCta）与服务端确认文案错位致"没看见开始按钮"。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     r = client.get("/")
     assert r.status_code == 200
     assert r.headers.get("cache-control") == "no-cache"
@@ -542,8 +503,7 @@ def test_index_falls_back_to_legacy_when_dist_absent(monkeypatch, tmp_path):
     import trip_agent.api as api_mod
     monkeypatch.delenv("TRIP_AGENT_UI", raising=False)  # dist 不存在 → 无论如何回退旧页
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", tmp_path / "no-such-dist")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     r = client.get("/")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     assert 'id="shell"' in r.text  # 旧页锚点（React 新页用 id="root"）
@@ -558,8 +518,7 @@ def test_index_serves_react_dist_when_present(monkeypatch, tmp_path):
         encoding="utf-8")
     monkeypatch.setenv("TRIP_AGENT_UI", "react")  # 显式 react → 新页（未设置时默认也是新页）
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     r = client.get("/")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     assert 'id="root"' in r.text
@@ -576,8 +535,7 @@ def test_index_defaults_to_react_when_dist_present(monkeypatch, tmp_path):
         '<!DOCTYPE html><html><body><div id="root"></div></body></html>',
         encoding="utf-8")
     monkeypatch.setattr(api_mod, "WEB_DIST_DIR", dist)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     r = client.get("/")
     assert r.status_code == 200
     assert 'id="root"' in r.text and 'id="shell"' not in r.text
@@ -670,7 +628,7 @@ def test_result_detail_omits_en_plan_url_when_none(monkeypatch, tmp_path):
     result = next(data for ev, data in _parse_sse(r.text) if ev == "result")
     assert "en_plan_url" not in result["detail"]
 
-def test_plan_file_route_serves_en_html_and_en_md(tmp_path):
+def test_plan_file_route_serves_en_html_and_en_md(tmp_path, monkeypatch):
     """GET /t/{dir}/plan-en.html → 200 text/html；GET /t/{dir}/plan-en.md → 200 text/markdown；
     旧 /t/{dir}（默认 plan.html）与 /t/{dir}/plan.md 兼容不变。"""
     runs = tmp_path/"runs"/"plan-abc123"
@@ -679,8 +637,7 @@ def test_plan_file_route_serves_en_html_and_en_md(tmp_path):
     (runs/"plan.md").write_text("# 北京三日游", encoding="utf-8")
     (runs/"plan-en.html").write_text('<html lang="en">plan en</html>', encoding="utf-8")
     (runs/"plan-en.md").write_text("# Beijing in 3 days", encoding="utf-8")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     en_html = client.get("/t/plan-abc123/plan-en.html")
     assert en_html.status_code == 200 and "text/html" in en_html.headers["content-type"]
     assert 'lang="en"' in en_html.text
@@ -693,12 +650,12 @@ def test_plan_file_route_serves_en_html_and_en_md(tmp_path):
     assert client.get("/t/plan-abc123").status_code == 200
     assert client.get("/t/plan-abc123/plan.md").status_code == 200
 
-def test_plan_file_route_404_400(tmp_path):
+def test_plan_file_route_404_400(tmp_path, monkeypatch):
     """/t/{dir}/{filename}：文件缺失/目录缺失 → 404；非法目录名或非法文件名 → 400/404。"""
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
     (tmp_path/"runs"/"plan-empty999").mkdir(parents=True)
     (tmp_path/"runs"/"plan-empty999"/"plan.html").write_text("<html></html>", encoding="utf-8")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.get("/t/plan-nonexistent/plan-en.html").status_code == 404
     assert client.get("/t/plan-nonexistent/plan-en.md").status_code == 404
     assert client.get("/t/plan-empty999/plan-en.html").status_code == 404   # 目录有但文件无
@@ -729,19 +686,19 @@ def _preset_kb(tmp_path):
     kb.put_insight("全局", "全家不吃辣", source="manual", tags=["diet"])
     return kb
 
-def test_kb_overview_counts(tmp_path):
+def test_kb_overview_counts(tmp_path, monkeypatch):
     """overview：counts 四层 SQL COUNT 精确；sample_dests 取 facts DISTINCT dest。"""
     _preset_kb(tmp_path)
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    data = TestClient(app).get("/api/kb/overview").json()
+    client, app = _admin_client(tmp_path, monkeypatch)
+    data = client.get("/api/kb/overview").json()
     assert data["counts"] == {"curated": 1, "fact": 2, "insight": 1, "pricing": 0}
     assert set(data["sample_dests"]) == {"北京", "上海"}
 
-def test_kb_facts_list_filter(tmp_path):
+def test_kb_facts_list_filter(tmp_path, monkeypatch):
     """GET /api/kb/facts：无参数全量；dest/category/layer 筛选组合生效。"""
     _preset_kb(tmp_path)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert len(client.get("/api/kb/facts").json()) == 3
     rows = client.get("/api/kb/facts", params={"dest": "北京", "category": "poi"}).json()
     assert [r["key"] for r in rows] == ["palace"]
@@ -749,12 +706,11 @@ def test_kb_facts_list_filter(tmp_path):
     assert rows[0]["layer"] == "curated"
     assert {r["key"] for r in client.get("/api/kb/facts", params={"layer": "fact"}).json()} == {"lot-a", "bund"}
 
-def test_kb_fact_put_update_roundtrip_and_curated_403(tmp_path):
+def test_kb_fact_put_update_roundtrip_and_curated_403(tmp_path, monkeypatch):
     """PUT fact 层：UPSERT 后 get_facts 回读 payload/ttl 一致；curated 层 403 拒绝。"""
     from datetime import date
     kb = _preset_kb(tmp_path)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     today = date.today().isoformat()
     r = client.put("/api/kb/facts", json={
         "dest": "北京", "category": "parking", "key": "lot-a",
@@ -770,11 +726,10 @@ def test_kb_fact_put_update_roundtrip_and_curated_403(tmp_path):
     assert "tour-operator" in r403.json()["detail"]
     assert kb.get_facts("北京", "poi", ["palace"])["palace"].payload == {"ticket": 60}  # 未被改
 
-def test_kb_fact_delete_and_curated_403(tmp_path):
+def test_kb_fact_delete_and_curated_403(tmp_path, monkeypatch):
     """DELETE：fact 层真删（再查 404/不存在）；curated 层 403；不存在 404。"""
     kb = _preset_kb(tmp_path)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.delete("/api/kb/facts/北京/parking/lot-a").json() == {"ok": True}
     assert kb.get_facts("北京", "parking", ["lot-a"]) == {}
     assert client.delete("/api/kb/facts/北京/parking/lot-a").status_code == 404
@@ -782,11 +737,10 @@ def test_kb_fact_delete_and_curated_403(tmp_path):
     assert r403.status_code == 403 and "重新导入" in r403.json()["detail"]
     assert kb.get_facts("北京", "poi", ["palace"])  # curated 仍在
 
-def test_kb_insights_add_list_delete(tmp_path):
+def test_kb_insights_add_list_delete(tmp_path, monkeypatch):
     """POST insights（dest 缺省落「全局」）→ GET 列表含 → DELETE → 列表空；删不存在 404。"""
     _preset_kb(tmp_path)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.post("/api/kb/insights", json={
         "text": "偏好历史古迹与烤鸭", "tags": ["preference"]}).json() == {"ok": True}
     rows = client.get("/api/kb/insights").json()
@@ -798,39 +752,35 @@ def test_kb_insights_add_list_delete(tmp_path):
     assert len(client.get("/api/kb/insights").json()) == 1
     assert client.delete("/api/kb/insights/99999").status_code == 404
 
-def test_kb_insight_text_validation(tmp_path):
+def test_kb_insight_text_validation(tmp_path, monkeypatch):
     """POST insights：text 非空校验（空串/纯空白 → 400）。"""
     _preset_kb(tmp_path)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.post("/api/kb/insights", json={"text": ""}).status_code == 400
     assert client.post("/api/kb/insights", json={"text": "   "}).status_code == 400
 
-def test_kb_fact_put_payload_validation(tmp_path):
+def test_kb_fact_put_payload_validation(tmp_path, monkeypatch):
     """PUT facts：payload 非 dict → 422（pydantic 类型校验），非法 JSON 值 → 400。"""
     _preset_kb(tmp_path)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.put("/api/kb/facts", json={
         "dest": "北京", "category": "poi", "key": "x", "payload": "不是dict"}).status_code == 422
 
-def test_kb_import_param_validation(tmp_path):
+def test_kb_import_param_validation(tmp_path, monkeypatch):
     """POST /api/kb/import：空路径/不存在路径 → 400 参数校验拒绝。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     assert client.post("/api/kb/import", json={"source_path": "  "}).status_code == 400
     r = client.post("/api/kb/import", json={"source_path": "/tmp/不存在目录xyz"})
     assert r.status_code == 400 and "不存在" in r.json()["detail"]
 
-def test_kb_import_real_tour_operator(tmp_path):
+def test_kb_import_real_tour_operator(tmp_path, monkeypatch):
     """POST /api/kb/import 真实导入（本机 tour-operator 路径存在）：subprocess 跑通，
     返回 imported=27，数据真落 tmp kb（curated 层可查）。"""
     src = Path("/Users/mac/.agents/skills/tour-operator/knowledge")
     if not src.is_dir():
         return  # 机器无 tour-operator 资产时跳过断言
     from trip_agent.kb import KB
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs", kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     r = client.post("/api/kb/import", json={"source_path": str(src)})
     assert r.status_code == 200
     data = r.json()
@@ -862,9 +812,7 @@ def test_index_has_kb_settings_panel():
 def test_api_persists_insight_patch(monkeypatch, tmp_path):
     """走 /api/chat 后：用户话语含否定偏好 → KB 新增 source="dialog" 规则，
     dest 取 state.destination（本条 patch 已填北京）。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
     def fake_llm_factory():
         llm = llm_mod.LLM(api_key="test")
@@ -882,12 +830,10 @@ def test_api_persists_insight_patch(monkeypatch, tmp_path):
     assert any("辣" in row["text"] for row in rows)
 
 
-def test_chat_insight_dedup_across_turns(monkeypatch, tmp_path):
+def test_chat_insight_dedup_across_turns(tmp_path, monkeypatch):
     """Task 9 端到端：连续两轮对话产生同一条偏好 → KB 中只有 1 条（写入去重）。
     dest 缺省（state.destination 为空）落「全局」。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
     def fake_llm_factory():
         llm = llm_mod.LLM(api_key="test")
@@ -900,15 +846,13 @@ def test_chat_insight_dedup_across_turns(monkeypatch, tmp_path):
     assert [r["text"] for r in rows] == ["全家不吃辣"]
 
 
-def test_chat_insight_dest_is_stripped(monkeypatch, tmp_path):
+def test_chat_insight_dest_is_stripped(tmp_path, monkeypatch):
     """Task 9 审查补漏：对话通道写入的 dest 必须 strip。
 
     LLM 抽取的目的地可能带前后空白（如 " 北京 "）；面板通道（api_kb_post_insight）
     会 strip，若对话通道不 strip，同一规则经两通道写入时 dest 不等 → 去重失效。
     """
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
 
     def fake_llm_factory():
@@ -1081,6 +1025,7 @@ def test_plan_registers_plan_dir_even_when_stream_abandoned(monkeypatch, tmp_pat
         get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
     monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
 
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")  # 深度请求需登录态
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
@@ -1119,7 +1064,7 @@ def test_plan_registers_plan_dir_even_when_stream_abandoned(monkeypatch, tmp_pat
 
 # ---- 深度模式 Task 9：POST /api/plan depth 接口 + R1 保活对账 ----
 
-def test_plan_depth_deep_passes_enhancements(monkeypatch, tmp_path):
+def test_plan_depth_deep_passes_enhancements(tmp_path, monkeypatch):
     """POST /api/plan {"depth": "deep"} → worker 以 enhancements=deep_preset() 调
     run_pipeline（真实签名含该关键字，经 _accepts_param 探测后传入）；tripData 带
     generationMode="deep"（E7 declare_mode 写入）时 result.detail 透出 generation_mode，
@@ -1127,9 +1072,7 @@ def test_plan_depth_deep_passes_enhancements(monkeypatch, tmp_path):
     from types import SimpleNamespace
     import trip_agent.pipeline as pipe_mod
     from trip_agent.enhancements import Enhancements, deep_preset
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _preset_ready_session(app)
     seen = {}
     def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
@@ -1145,15 +1088,13 @@ def test_plan_depth_deep_passes_enhancements(monkeypatch, tmp_path):
     result = next(data for ev, data in events if ev == "result")
     assert result["detail"]["generation_mode"] == "deep"
 
-def test_plan_theme_selection_flows(monkeypatch, tmp_path):
+def test_plan_theme_selection_flows(tmp_path, monkeypatch):
     """2026-12-28 模板可选：深度请求 theme="seaside" → worker 收到 req.theme="seaside"；
     深度无 theme → req.theme 为 None（跟随智能推荐/目的地兜底）；普通请求带 theme 也
     锁 "classic" 原版；theme 非枚举 → 422 且 worker 不启动。每例独立会话（规划锁互斥）。"""
     from types import SimpleNamespace
     import trip_agent.pipeline as pipe_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     seen = []
     def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
         seen.append((req.theme, enhancements is not None)); events("n3", "开始采集")
@@ -1169,15 +1110,13 @@ def test_plan_theme_selection_flows(monkeypatch, tmp_path):
     r4 = client.post("/api/plan", json={"session_id": sids[3], "depth": "deep", "theme": "neon"})
     assert r4.status_code == 422 and len(seen) == 3           # 非枚举拒收、worker 不启动
 
-def test_plan_depth_invalid_falls_back_to_normal(monkeypatch, tmp_path):
+def test_plan_depth_invalid_falls_back_to_normal(tmp_path, monkeypatch):
     """depth 非 "deep" 的任何值一律回退普通模式、正常出稿（不得 500）："DEEP"/""/
     null 原样进路由但 worker 收不到 enhancements（None）；123 被 pydantic 拒收 →
     422（worker 不启动）；缺省同普通。每例独立会话，避免同 sid 规划锁相互干扰。"""
     from types import SimpleNamespace
     import trip_agent.pipeline as pipe_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     seen = []
     def fake_run(req, kb, tools, llm, workdir, events, enhancements=None):
         seen.append(enhancements); events("n3", "开始采集")
@@ -1204,16 +1143,14 @@ def test_plan_depth_invalid_falls_back_to_normal(monkeypatch, tmp_path):
     assert r.status_code == 200 and "result" in [ev for ev, _ in _parse_sse(r.text)]
     assert seen[-1] is None
 
-def test_plan_depth_deep_tolerates_stub_without_enhancements(monkeypatch, tmp_path):
+def test_plan_depth_deep_tolerates_stub_without_enhancements(tmp_path, monkeypatch):
     """_accepts_param 守卫：深度请求遇到不含 enhancements 关键字的 run_pipeline 替身
     （既有 6 参签名）时跳过传参——不得 TypeError 打成 error 事件（与 _accepts_cancel/
     review/history 同款兼容）。"""
     from types import SimpleNamespace
     import trip_agent.api as api_mod
     import trip_agent.pipeline as pipe_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _preset_ready_session(app)
     def legacy_run(req, kb, tools, llm, workdir, events):
         events("n3", "开始采集")
@@ -1225,7 +1162,7 @@ def test_plan_depth_deep_tolerates_stub_without_enhancements(monkeypatch, tmp_pa
     kinds = [ev for ev, _ in _parse_sse(r.text)]
     assert "result" in kinds and "error" not in kinds
 
-def test_plan_depth_cleared_when_construction_fails(monkeypatch, tmp_path):
+def test_plan_depth_cleared_when_construction_fails(tmp_path, monkeypatch):
     """抢锁成功但装配失败（_default_llm 构造即抛）的深度请求：深度标志须随锁一并回滚，
     否则 GET /api/sessions/{sid} 在没有任何规划在跑时仍透出 planning_depth="deep"。
     复用 test_plan_lock_released_when_construction_fails 手法。"""
@@ -1236,10 +1173,8 @@ def test_plan_depth_cleared_when_construction_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(pipe_mod, "run_pipeline",
                         lambda req, kb, tools, llm, workdir, events:
                         SimpleNamespace(trip_data={"title": "北京行"}))
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _preset_ready_session(app)
-    client = TestClient(app)
     calls = {"n": 0}
 
     def flaky_llm():
@@ -1268,9 +1203,7 @@ def test_plan_normal_mode_omits_enhancements_kwarg(monkeypatch, tmp_path):
     （与引入前逐字一致）——用 **extra 替身捕获所有可选关键字。"""
     from types import SimpleNamespace
     import trip_agent.pipeline as pipe_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _preset_ready_session(app)
     extras = []
     def spy_run(req, kb, tools, llm, workdir, events, **extra):
@@ -1329,6 +1262,7 @@ def test_deep_plan_survives_stream_abandon(monkeypatch, tmp_path):
         get_forecast=lambda city, days: [{"condition": "sunny", "high": 25, "low": 15}]))
     monkeypatch.setattr(api_mod, "_default_tools", lambda: stub_tools)
 
+    monkeypatch.setenv("TRIP_AGENT_ADMIN_PASSWORD", "adminpw8")  # 深度请求需登录态
     app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
                      kb_path=tmp_path/"kb.sqlite")
     sid = _preset_ready_session(app)
@@ -1347,6 +1281,9 @@ def test_deep_plan_survives_stream_abandon(monkeypatch, tmp_path):
 
     try:
         with httpx.Client(timeout=httpx.Timeout(10.0)) as client:
+            lr = client.post(f"http://127.0.0.1:{port}/api/auth/login",
+                             json={"account": "admin", "password": "adminpw8"})
+            assert lr.status_code == 200, "uvicorn 直连登录失败（深度需登录态）"
             with client.stream("POST", f"http://127.0.0.1:{port}/api/plan",
                                json={"session_id": sid, "depth": "deep"}) as resp:
                 for line in resp.iter_lines():
@@ -1478,10 +1415,8 @@ def test_session_detail_planning_flag(monkeypatch, tmp_path):
         return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
 
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    sid = _preset_ready_session(app)
-    client = TestClient(app)   # 非 with：跨线程真并发
+    client, app = _admin_client(tmp_path, monkeypatch)
+    sid = _preset_ready_session(app)   # 非 with：跨线程真并发
 
     first = {}
 
@@ -1503,7 +1438,7 @@ def test_session_detail_planning_flag(monkeypatch, tmp_path):
     assert detail["plan_dir"] == f"plan-{sid[:8]}"   # 产物已登记，重放能拿到
 
 
-def test_session_detail_planning_depth(monkeypatch, tmp_path):
+def test_session_detail_planning_depth(tmp_path, monkeypatch):
     """深度规划的刷新恢复（深度模式 Task 9）：planning_depth 随锁走——worker 在跑期间
     GET /api/sessions/{id} 透出 "deep"（前端据此还原「深度思考中」文案而非普通占位）；
     普通请求进行中为 None；worker 收尾（放锁同处 pop）后回到 None、不残留。
@@ -1525,10 +1460,8 @@ def test_session_detail_planning_depth(monkeypatch, tmp_path):
         return SimpleNamespace(trip_data={"title": "北京行", "budget": {"total": 6000}})
 
     monkeypatch.setattr(pipe_mod, "run_pipeline", fake_run)
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    sid = _preset_ready_session(app)
-    client = TestClient(app)   # 非 with：跨线程真并发
+    client, app = _admin_client(tmp_path, monkeypatch)
+    sid = _preset_ready_session(app)   # 非 with：跨线程真并发
 
     def wait_idle():
         """等 worker finally 放锁（planning=false）——下一轮才拿得到同一会话的锁。"""
@@ -1728,8 +1661,7 @@ def test_review_submit_rejects_infeasible_ticket_removal(monkeypatch, tmp_path):
                           "beijing_trip.json").read_text(encoding="utf-8"))
     (workdir / "tripData.json").write_text(
         json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
 
     import trip_agent.chat as chat_mod
 
@@ -1757,8 +1689,7 @@ def test_review_submit_precheck_skips_when_tickets_untouched(monkeypatch, tmp_pa
                           "beijing_trip.json").read_text(encoding="utf-8"))
     (workdir / "tripData.json").write_text(
         json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
 
     import trip_agent.chat as chat_mod
 
@@ -1794,8 +1725,7 @@ def test_review_submit_deep_uses_enrichment(monkeypatch, tmp_path):
     deep["generationMode"] = "deep"
     (workdir / "tripData.json").write_text(
         json.dumps(deep, ensure_ascii=False), encoding="utf-8")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     # 预置会话：目的地北京、计划目录 plan-x → 深度分支据此取 dest
     from trip_agent.requirement import RequirementState
     sid = app.state.store.create_session()
@@ -1862,8 +1792,7 @@ def test_review_submit_deep_without_destination_skips_collection(monkeypatch, tm
     deep["generationMode"] = "deep"
     (workdir / "tripData.json").write_text(
         json.dumps(deep, ensure_ascii=False), encoding="utf-8")
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
 
     import trip_agent.api as api_mod
     import trip_agent.chat as chat_mod
@@ -1896,10 +1825,10 @@ def test_review_submit_deep_without_destination_skips_collection(monkeypatch, tm
 
 
 def _seed_task(app, runs, sid_hint=None):
-    """造一个任务：会话 + 目的地 + 两条消息 + 行程目录与评审页 → 返回 (sid, workdir)。"""
+    """造一个任务：会话（owner=u:1，admin 恒为 1）+ 目的地 + 两条消息 + 行程目录与评审页。"""
     from trip_agent.requirement import RequirementState
     store = app.state.store
-    sid = sid_hint or store.create_session()
+    sid = sid_hint or store.create_session("u:1")
     st = RequirementState()
     st.apply_patch({"destination": "北京"})
     store.save_state(sid, st)
@@ -1918,11 +1847,10 @@ def _expected_default_title(created_at: str) -> str:
     return "Plan:%s-%s" % (dt.strftime("%y%m%d"), dt.strftime("%H:%M"))
 
 
-def test_sessions_list_detail_rename_and_soft_delete(tmp_path):
+def test_sessions_list_detail_rename_and_soft_delete(tmp_path, monkeypatch):
     """任务列表四能力：列表（含状态/自动标题）、详情（历史重放）、重命名、软删除。"""
     runs = tmp_path / "runs"
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid, workdir = _seed_task(app, runs)
 
     r = client.get("/api/sessions")
@@ -1964,13 +1892,11 @@ def test_sessions_list_detail_rename_and_soft_delete(tmp_path):
     assert (workdir / "plan-review-v2.html").is_file()   # 磁盘产物未被动过
 
 
-def test_sessions_rejects_bad_or_unknown_id(tmp_path):
+def test_sessions_rejects_bad_or_unknown_id(tmp_path, monkeypatch):
     """非法 session_id 不得被接受；不存在的 → 404（列表/详情/删除/重命名同口径）。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
-    # 路径遍历：路由层直接不匹配（404）或落到白名单被拒（400），都属安全
-    assert client.get("/api/sessions/..%2F..").status_code in (400, 404)
+    client, app = _admin_client(tmp_path, monkeypatch)
+    # 路径遍历：路由层直接不匹配（404）或落到白名单被拒（400），guard 未入表 401，都属安全
+    assert client.get("/api/sessions/..%2F..").status_code in (400, 401, 404)
     # 能路由到处理函数、但含白名单外的字符（连字符）→ 白名单拒绝
     assert client.get("/api/sessions/abc-def").status_code == 400
     assert client.post("/api/sessions/abc-def/title", json={"title": "x"}).status_code == 400
@@ -1980,20 +1906,18 @@ def test_sessions_rejects_bad_or_unknown_id(tmp_path):
                        json={"title": "x"}).status_code == 404
 
 
-def test_sessions_list_title_defaults_to_plan_timestamp(tmp_path):
+def test_sessions_list_title_defaults_to_plan_timestamp(tmp_path, monkeypatch):
     """没有目的地也没有自定义标题 → 标题取默认「Plan:YYMMDD-HH:MM」（会话创建时刻）；
     首条消息前 16 字只在 created_at 解析失败时兜底，正常会话走不到。状态为「对话中」。"""
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
-    sid = app.state.store.create_session()
+    client, app = _admin_client(tmp_path, monkeypatch)
+    sid = app.state.store.create_session("u:1")
     app.state.store.add_message(sid, "user", "帮我看看下个月去哪玩比较好呢")
     t = client.get("/api/sessions").json()["sessions"][0]
     assert t["title"] == _expected_default_title(t["created_at"])
     assert t["status"] == "chatting" and t["plan_dir"] is None
 
 
-def test_session_detail_rebuilds_result_card_and_english_url(tmp_path):
+def test_session_detail_rebuilds_result_card_and_english_url(tmp_path, monkeypatch):
     """重放详情要能还原结果卡六字段与 English 入口（2026-12-21 修）。
 
     背景：detail 只活在实时 SSE 流里、历史没存；英文页是渲染时固化的静态文件。修复前
@@ -2002,8 +1926,7 @@ def test_session_detail_rebuilds_result_card_and_english_url(tmp_path):
     并按 plan-en.html 是否存在给出 en_plan_url。
     """
     runs = tmp_path / "runs"
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid, workdir = _seed_task(app, runs)
     td = json.loads((Path(__file__).parent / "fixtures" /
                      "beijing_trip.json").read_text(encoding="utf-8"))
@@ -2030,11 +1953,10 @@ def test_session_detail_rebuilds_result_card_and_english_url(tmp_path):
     assert d2["en_plan_url"] == "/t/%s/plan-en.html" % workdir.name
 
 
-def test_session_detail_survives_broken_tripdata(tmp_path):
+def test_session_detail_survives_broken_tripdata(tmp_path, monkeypatch):
     """tripData.json 坏掉/缺失时详情不炸：detail 置空、其余字段照常返回。"""
     runs = tmp_path / "runs"
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid, workdir = _seed_task(app, runs)
     (workdir / "tripData.json").write_text("{ 坏 JSON", encoding="utf-8")
     d = client.get("/api/sessions/%s" % sid)
@@ -2042,15 +1964,14 @@ def test_session_detail_survives_broken_tripdata(tmp_path):
     assert d.json()["detail"] is None and d.json()["summary"] == ""
 
 
-def test_session_detail_returns_requirement_state(tmp_path):
+def test_session_detail_returns_requirement_state(tmp_path, monkeypatch):
     """详情接口要吐需求状态（requirement + missing）：前端据此重建要素栏与开工按钮。
 
     背景（2026-12-24 用户实测）：刷新后「已识别要素」栏与「开始规划」按钮整块消失——
     它们只活在 SSE 的 state 事件里，而详情接口原先不返回需求状态（状态本身一直落库）。
     """
     runs = tmp_path / "runs"
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=runs, kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid, _ = _seed_task(app, runs)  # 只填了目的地「北京」
 
     d = client.get("/api/sessions/%s" % sid).json()
@@ -2071,10 +1992,10 @@ def test_session_detail_returns_requirement_state(tmp_path):
 # ---- 文字摘要（要素齐后 CTA 第一阶段）：POST /api/summary ----
 
 def _seed_ready_session(app):
-    """建一个核心要素齐备（is_ready）的会话，返回 sid。"""
+    """建一个核心要素齐备（is_ready）的会话，返回 sid。owner=u:1。"""
     from trip_agent.requirement import RequirementState
     store = app.state.store
-    sid = store.create_session()
+    sid = store.create_session("u:1")
     store.save_state(sid, RequirementState(origin="成都", destination="北京",
                                            start_date="2026-12-26", days=2,
                                            adults=2, budget=8000))
@@ -2085,9 +2006,7 @@ def _seed_ready_session(app):
 def test_api_summary_generates_text_and_marks_done(tmp_path, monkeypatch):
     """要素齐 → 返回文字摘要；落一条 role="summary" 消息；详情给出 text_summary_done。"""
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _seed_ready_session(app)
     assert client.get("/api/sessions/%s" % sid).json()["text_summary_done"] is False
 
@@ -2114,9 +2033,7 @@ def test_api_summary_prompt_includes_recent_corrections(tmp_path, monkeypatch):
     对话中——不传历史就会"改了但新摘要照旧"（2026-12-24 用户实测：改长陵后
     新摘要仍写长城）。"""
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _seed_ready_session(app)
     app.state.store.add_message(sid, "user", "将长城改为长陵")
 
@@ -2144,9 +2061,7 @@ def test_api_summary_requires_ready_state(tmp_path, monkeypatch):
     """要素未齐 → 422 人话提示，且**不调用模型**（按钮本不该出现，防越权调用）。"""
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
     from trip_agent.requirement import RequirementState
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     store = app.state.store
     sid = store.create_session()
     store.save_state(sid, RequirementState(destination="北京"))
@@ -2168,9 +2083,7 @@ def test_api_summary_requires_ready_state(tmp_path, monkeypatch):
 def test_api_summary_maps_llm_failure_to_503(tmp_path, monkeypatch):
     """模型失败 → 503 人话提示，且不落任何摘要消息（不让用户看到空白摘要）。"""
     import trip_agent.chat as chat_mod, trip_agent.llm as llm_mod
-    app = create_app(db_path=tmp_path/"s.sqlite", runs_dir=tmp_path/"runs",
-                     kb_path=tmp_path/"kb.sqlite")
-    client = TestClient(app)
+    client, app = _admin_client(tmp_path, monkeypatch)
     sid = _seed_ready_session(app)
 
     def fake_llm_factory():

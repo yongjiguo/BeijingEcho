@@ -765,6 +765,7 @@ def create_app(db_path: Path, runs_dir: Path,
                 path in OPEN_PAGE_PATHS
                 or path in ("/api/login",)  # 旧口令端点已删除 → 放行给 FastAPI 404
                 or path.startswith("/content/")
+                or path.startswith("/assets/")  # React 前端静态资源（游客加载必需）
                 or path.startswith("/api/auth/")
                 or (method == "GET" and _REVIEW_PAGE_RE.match(path))
                 or (is_api and _guest_api_allowed(method, path))
@@ -781,8 +782,8 @@ def create_app(db_path: Path, runs_dir: Path,
             return resp
 
         if ident["role"] == "guest":
-            # 身份过渡端点（注册/登录/登出/me）对游客放行
-            if path.startswith("/api/auth/"):
+            # 身份过渡端点（注册/登录/登出/me）与已删除的旧口令端点对游客放行
+            if path.startswith("/api/auth/") or path == "/api/login":
                 return await call_next(request)
             if is_api and not _guest_api_allowed(method, path):
                 if path.startswith("/api/admin/") or path.startswith("/api/kb/"):
@@ -975,12 +976,22 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         return HTMLResponse(form)
 
     @application.post("/api/share-link")
-    def api_share_link(body: ShareLinkBody):
+    def api_share_link(body: ShareLinkBody, request: Request):
         """签发游客免登分享链接（2026-12-26）：HMAC 签名 + SHARE_TTL 过期。
-        位于 /api/* 登录防护之后（仅主人可签发）；返回相对 path，前端拼
-        origin 得完整 URL。重新调用即续签（新的过期窗口）。"""
+        仅登录用户可签发自己名下行程（用户系统 2026-12-28：plan_dir 反查
+        sessions.owner_key 归属校验）；返回相对 path，前端拼 origin 得完整
+        URL。重新调用即续签（新的过期窗口）。"""
         if not _DIR_NAME_RE.match(body.dir):
             raise HTTPException(status_code=400, detail="非法目录名")
+        # 归属校验：dir → session → owner_key 必须等于当前主体
+        owner_row = SessionStore(db_path)._conn.execute(
+            "SELECT s.owner_key FROM plan_dir p"
+            " JOIN sessions s ON s.id = p.session_id WHERE p.dir_name = ?",
+            (body.dir,),
+        ).fetchone()
+        subject = getattr(request.state, "subject", None)
+        if owner_row is None or owner_row[0] is None or owner_row[0] != subject:
+            raise HTTPException(status_code=404, detail="行程不存在")
         if not (runs_dir / body.dir / "plan.html").is_file():
             raise HTTPException(status_code=404, detail="行程不存在")
         exp = int(time.time()) + SHARE_TTL
@@ -989,7 +1000,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
 
     def _plan_events(sid: str, state: RequirementState, history: list[dict] | None = None,
                      enhancements: Enhancements | None = None,
-                     theme: str | None = None):
+                     theme: str | None = None, quota_ctx: dict | None = None):
         """规划 SSE 生成器：后台线程跑 run_pipeline，queue.Queue 桥接事件。
 
         theme（可选，2026-12-28 模板可选）：深度模式的用户色卡选择（五枚举之一）。
@@ -1060,8 +1071,17 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
             except PipelineCancelled:
                 # 客户端已断开：静默收尾，不再向队列（已断开的连接）推任何事件。
                 # 必须置于 except Exception 之前，否则取消会被误当错误事件推送。
+                # 取消不退配额（防刷，用户系统 2026-12-28）。
                 return
             except Exception as exc:  # ItineraryError/LLMError/RuntimeError 等 → error 收尾不悬挂
+                # 生成异常失败 → 自动退回配额（取消不退，用户系统 2026-12-28）
+                if quota_ctx and quota_ctx.get("subjects"):
+                    try:
+                        quota_mod.refund_generation_quota(
+                            SessionStore(db_path), quota_ctx["subjects"],
+                            quota_ctx["date"], quota_ctx.get("mode", "std"))
+                    except Exception:  # 退回失败不影响 error 收尾
+                        pass
                 q.put(("error", exc))
             finally:
                 # 锁生命周期 = worker 生命周期（2026-12-25 修"断开锁泄漏"）：原先
@@ -1162,7 +1182,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         return _gen()
 
     @application.post("/api/chat")
-    def api_chat(body: ChatBody):
+    def api_chat(body: ChatBody, request: Request):
         if body.session_id and not _SESSION_ID_RE.match(body.session_id):
             raise HTTPException(status_code=400, detail="非法 session_id")
         store = SessionStore(db_path)  # 每请求新建实例
@@ -1214,8 +1234,15 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
                             "dropped": card.dropped})  # B5：severe 剔除候选随事件透出
             elif confirm_branch:
                 # 用户显式确认 → 起规划（同 /api/plan 桥接；同样带最近对话）
+                # 确认即生成：扣生成配额（用户系统 2026-12-28），超限 → error 事件
+                try:
+                    quota_ctx = _consume_generation_quota(request, "std")
+                except quota_mod.QuotaExceeded as exc:
+                    yield _sse("error", {"message": exc.detail,
+                                         "used": exc.used, "limit": exc.limit})
+                    return
                 yield _sse("message", {"role": "assistant", "text": READY_MESSAGE})
-                yield from _plan_events(sid, state, history)
+                yield from _plan_events(sid, state, history, quota_ctx=quota_ctx)
 
         return StreamingResponse(_gen(), media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
@@ -1255,22 +1282,42 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         """语音输入（2026-12-26 方案B：录音+云ASR）：前端 MediaRecorder 录音已由
         WebAudio 解码重采样为 16kHz/16bit/单声道裸 PCM 上传（octet-stream），本接口
         转发讯飞语音听写（iat v2）返回文本。登录保护由全局中间件承担；凭证缺失/
-        音频非法/讯飞错误 → 502 人话提示（前端按钮态展示）。"""
+        音频非法/讯飞错误 → 502 人话提示（前端按钮态展示）。
+        配额（用户系统 2026-12-28）：每次转写消耗 1 次标准额度（与生成同池防刷）；
+        转写失败自动退回。"""
         pcm = await request.body()
         if not pcm:
             raise HTTPException(status_code=400, detail="音频为空")
+        quota_ctx = _consume_generation_quota(request, "std")
         try:
             text = await xfyun_asr.recognize(pcm)
         except xfyun_asr.ASRError as exc:
+            quota_mod.refund_generation_quota(SessionStore(db_path),
+                                              quota_ctx["subjects"],
+                                              quota_ctx["date"], "std")
             raise HTTPException(status_code=502, detail=f"语音识别失败：{exc}")
         except Exception as exc:  # 网络中断/超时等非预期异常
+            quota_mod.refund_generation_quota(SessionStore(db_path),
+                                              quota_ctx["subjects"],
+                                              quota_ctx["date"], "std")
             raise HTTPException(status_code=502, detail=f"语音识别服务不可用：{exc}")
         return {"ok": True, "text": text}
 
     @application.post("/api/plan")
-    def api_plan(body: PlanBody):
+    def api_plan(body: PlanBody, request: Request):
         if not _SESSION_ID_RE.match(body.session_id):
             raise HTTPException(status_code=400, detail="非法 session_id")
+        # 深度模式角色门控（用户系统 2026-12-28）：游客禁用（后端强校验，前端置灰兜底）
+        if body.depth == "deep" and getattr(request.state, "role", "guest") not in (
+                "user", "admin"):
+            raise HTTPException(status_code=403, detail="深度思考模式需注册后使用")
+        # 生成配额（用户系统 2026-12-28）：成功启动扣减；worker 异常自动退回
+        try:
+            quota_ctx = _consume_generation_quota(
+                request, "deep" if body.depth == "deep" else "std")
+        except quota_mod.QuotaExceeded as exc:
+            return JSONResponse({"detail": exc.detail, "used": exc.used,
+                                 "limit": exc.limit}, status_code=429)
         store = SessionStore(db_path)  # 每请求新建实例
         state = store.get_state(body.session_id)
         if body.destination_choice:
@@ -1288,7 +1335,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         if theme is not None and theme not in THEMES:
             raise HTTPException(status_code=422, detail="非法主题（须为 classic/imperial/seaside/highland/snow）")
         return StreamingResponse(_plan_events(body.session_id, state, history, enhancements,
-                                              theme=theme),
+                                              theme=theme, quota_ctx=quota_ctx),
                                  media_type="text/event-stream",
                                  headers=_SSE_HEADERS)
 
@@ -1494,14 +1541,39 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
             raise HTTPException(status_code=404, detail="任务不存在")
         return row
 
-    @application.get("/api/sessions")
-    def api_sessions():
-        """任务列表（会话 = 一个任务），按最后活动时间倒序。"""
+    def _require_own_session(request: Request, store: SessionStore,
+                             session_id: str) -> dict:
+        """归属校验（2026-12-28 用户系统）：非本人会话一律 404（不泄露存在性）。"""
+        row = _require_session(store, session_id)
+        subject = getattr(request.state, "subject", None)
+        if subject is not None and row.get("owner_key") != subject:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return row
+
+    def _consume_generation_quota(request: Request, mode: str) -> dict:
+        """生成入口扣配额（plan/asr；chat 对话不扣——对话是转化漏斗必经路径）。
+        返回 quota_ctx（subjects/date）供失败退回；超限抛 QuotaExceeded → 429。"""
         store = SessionStore(db_path)
-        return {"sessions": [_task_view(r) for r in store.list_sessions()]}
+        role = getattr(request.state, "role", None) or "guest"
+        subject = getattr(request.state, "subject", None) or ""
+        user = getattr(request.state, "user", None)
+        user_id = int(subject[2:]) if subject.startswith("u:") else None
+        return quota_mod.check_generation_quota(
+            store, role=role, guest_id=getattr(request.state, "guest_id", None),
+            ip=quota_mod.client_ip(request),
+            email_verified=bool(user and user.get("email_verified")),
+            mode=mode, user_id=user_id)
+
+    @application.get("/api/sessions")
+    def api_sessions(request: Request):
+        """任务列表（会话 = 一个任务），按最后活动时间倒序；仅本人会话。"""
+        store = SessionStore(db_path)
+        subject = getattr(request.state, "subject", None)
+        return {"sessions": [_task_view(r)
+                             for r in store.list_sessions(subject)]}
 
     @application.get("/api/sessions/{session_id}")
-    def api_session_detail(session_id: str):
+    def api_session_detail(session_id: str, request: Request):
         """单个任务的还原数据：完整对话 + 计划目录 + 评审/正式页 URL（历史重放用）。
 
         重放要做到与实时一致的结果卡/预览卡，光有 URL 不够，故这里补两样：
@@ -1521,7 +1593,7 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         还原「深度思考中」或普通「规划进行中」占位并轮询。
         """
         store = SessionStore(db_path)
-        row = _require_session(store, session_id)
+        row = _require_own_session(request, store, session_id)
         view = _task_view(row)
         dir_name = view["plan_dir"]
         view["messages"] = store.get_messages(session_id)
@@ -1566,19 +1638,19 @@ h2{{margin:0 0 10px;color:#0F172A}}p{{color:#475569;font-size:14px}}a{{color:#03
         return view
 
     @application.delete("/api/sessions/{session_id}")
-    def api_session_delete(session_id: str):
+    def api_session_delete(session_id: str, request: Request):
         """删除任务：软删除，只从任务列表移除——磁盘产物与行程页面保留（非破坏性）。"""
         store = SessionStore(db_path)
-        _require_session(store, session_id)
+        _require_own_session(request, store, session_id)
         store.soft_delete_session(session_id)
         return {"ok": True, "removed": session_id,
                 "note": "已从任务列表移除；磁盘产物与行程页面保留"}
 
     @application.post("/api/sessions/{session_id}/title")
-    def api_session_rename(session_id: str, body: TitleBody):
+    def api_session_rename(session_id: str, body: TitleBody, request: Request):
         """重命名任务；title 传空串即清除自定义标题（回到自动标题）。"""
         store = SessionStore(db_path)
-        _require_session(store, session_id)
+        _require_own_session(request, store, session_id)
         title = (body.title or "").strip()
         if len(title) > 60:
             raise HTTPException(status_code=400, detail="标题过长（上限 60 字）")
