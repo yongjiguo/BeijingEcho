@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import os
 import re
+import sqlite3
 import time
 import uuid
 
@@ -148,3 +149,90 @@ def _iat_check(value: str, changed: str | None) -> bool:
         return iat >= int(changed)
     except ValueError:  # 坏值按不限制处理
         return True
+
+
+# ---------- 邮箱绑定 / 验证 / 密码找回（2026-12-28 Task 5） ----------
+
+
+class EmailTaken(Exception):
+    """邮箱已被其他已验证账号占用。"""
+
+
+class InvalidToken(Exception):
+    """令牌无效 / 过期 / 已使用 / purpose 不符。"""
+
+
+def request_email_bind(
+    store, sender, uid: int, email: str, base_url: str
+) -> None:
+    """发起邮箱绑定：占用检查 → 发验证链接（30 分钟一次性令牌）。
+
+    sender 为 None（SMTP 未配置）→ RuntimeError("MAIL_NOT_CONFIGURED")；
+    邮箱已被已验证账号占用 → EmailTaken（此时连邮件都不发）。"""
+    if sender is None:
+        raise RuntimeError("MAIL_NOT_CONFIGURED")
+    norm = norm_email(email)
+    if not valid_email(norm):
+        raise ValueError("BAD_EMAIL")
+    if store.get_user_by_email(norm) is not None:
+        raise EmailTaken(norm)
+    token = store.create_token(uid, "verify_email", payload=norm)
+    link = f"{base_url.rstrip('/')}/verify-email?token={token}"
+    sender.send(
+        norm,
+        "邮箱验证",
+        f"<p>请点击链接完成邮箱绑定（30 分钟内有效）：</p>"
+        f"<p><a href=\"{link}\">{link}</a></p>",
+    )
+
+
+def verify_email_token(store, token: str) -> int:
+    """验证令牌 → 写入绑定邮箱（email_verified=1）→ 返回 uid。
+
+    并发同邮箱：后验证者 bind_email 撞 UNIQUE → EmailTaken。"""
+    rec = store.take_token_full(token, "verify_email")
+    if rec is None or not rec.get("payload"):
+        raise InvalidToken("verify token invalid")
+    email = rec["payload"]
+    try:
+        store.bind_email(rec["user_id"], email)
+    except sqlite3.IntegrityError as exc:  # UNIQUE(email)——并发绑定同一邮箱
+        raise EmailTaken(email) from exc
+    return rec["user_id"]
+
+
+def unbind_email_account(store, uid: int) -> None:
+    """解绑：清空邮箱与验证标记，深度额度即时回落基础值。"""
+    store.unbind_email(uid)
+
+
+def request_password_reset(
+    store, sender, email: str, base_url: str
+) -> None:
+    """忘记密码：命中已验证邮箱 → 发重置链接；未命中静默返回（防枚举，
+    统一成功文案由 API 层给出）。sender None → RuntimeError。"""
+    if sender is None:
+        raise RuntimeError("MAIL_NOT_CONFIGURED")
+    user = store.get_user_by_email(norm_email(email))
+    if user is None:
+        return
+    token = store.create_token(user["id"], "reset_password")
+    link = f"{base_url.rstrip('/')}/reset-password?token={token}"
+    sender.send(
+        user["email"],
+        "重置密码",
+        f"<p>请点击链接重置密码（30 分钟内有效，非本人操作请忽略）：</p>"
+        f"<p><a href=\"{link}\">{link}</a></p>",
+    )
+
+
+def reset_password(store, token: str, new_password: str) -> int:
+    """凭令牌重置密码：写 password_changed_at → 全部旧会话失效。返回 uid。"""
+    rec = store.take_token_full(token, "reset_password")
+    if rec is None:
+        raise InvalidToken("reset token invalid")
+    if not valid_password(new_password):
+        raise ValueError("BAD_PASSWORD")
+    uid = rec["user_id"]
+    store.set_user_password(uid, hash_password(new_password))
+    return uid

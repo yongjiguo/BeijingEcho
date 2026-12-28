@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     token      TEXT PRIMARY KEY,
     user_id    INTEGER NOT NULL,
     purpose    TEXT NOT NULL,
+    payload    TEXT,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
@@ -76,9 +77,10 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 # 存量库补齐列（老库的 sessions 只有 id/created_at）：CREATE TABLE IF NOT EXISTS
 # 对已存在的表不生效，故必须显式 PRAGMA 探测后 ALTER。
 _MIGRATIONS = (
-    ("title", "ALTER TABLE sessions ADD COLUMN title TEXT"),
-    ("deleted", "ALTER TABLE sessions ADD COLUMN deleted INTEGER DEFAULT 0"),
-    ("owner_key", "ALTER TABLE sessions ADD COLUMN owner_key TEXT"),
+    ("sessions", "title", "ALTER TABLE sessions ADD COLUMN title TEXT"),
+    ("sessions", "deleted", "ALTER TABLE sessions ADD COLUMN deleted INTEGER DEFAULT 0"),
+    ("sessions", "owner_key", "ALTER TABLE sessions ADD COLUMN owner_key TEXT"),
+    ("auth_tokens", "payload", "ALTER TABLE auth_tokens ADD COLUMN payload TEXT"),
 )
 
 
@@ -98,9 +100,9 @@ class SessionStore:
         self._conn.commit()
 
     def _migrate(self) -> None:
-        """存量库补齐 sessions.title / sessions.deleted（幂等）。"""
-        cols = {row[1] for row in self._conn.execute("PRAGMA table_info(sessions)")}
-        for col, ddl in _MIGRATIONS:
+        """存量库补齐列（幂等）：按各迁移项的目标表探测列存在性。"""
+        for table, col, ddl in _MIGRATIONS:
+            cols = {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}
             if col not in cols:
                 self._conn.execute(ddl)
 
@@ -459,17 +461,18 @@ class SessionStore:
     # ---------- 一次性令牌（邮箱验证 / 密码重置） ----------
 
     def create_token(
-        self, user_id: int, purpose: str, ttl_seconds: int = 1800
+        self, user_id: int, purpose: str, ttl_seconds: int = 1800,
+        payload: str | None = None,
     ) -> str:
-        """生成高熵一次性令牌，ttl 秒后过期。"""
+        """生成高熵一次性令牌，ttl 秒后过期；payload 携带业务附加数据（如待验证邮箱）。"""
         token = secrets.token_urlsafe(32)
         expires = (
             datetime.now() + timedelta(seconds=ttl_seconds)
         ).isoformat(timespec="seconds")
         self._conn.execute(
-            "INSERT INTO auth_tokens (token, user_id, purpose, expires_at, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (token, user_id, purpose, expires, _now()),
+            "INSERT INTO auth_tokens (token, user_id, purpose, payload, expires_at, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (token, user_id, purpose, payload, expires, _now()),
         )
         self._conn.commit()
         return token
@@ -490,6 +493,22 @@ class SessionStore:
         if expires_at <= _now():  # ISO 同格式字符串比较即为时间序
             return None
         return user_id
+
+    def take_token_full(self, token: str, purpose: str) -> dict | None:
+        """原子取出令牌及其 payload → {"user_id", "payload"}；无效/过期/不符 → None。"""
+        row = self._conn.execute(
+            "SELECT user_id, payload, expires_at FROM auth_tokens"
+            " WHERE token = ? AND purpose = ?",
+            (token, purpose),
+        ).fetchone()
+        if row is None:
+            return None
+        self._conn.execute("DELETE FROM auth_tokens WHERE token = ?", (token,))
+        self._conn.commit()
+        user_id, payload, expires_at = row
+        if expires_at <= _now():
+            return None
+        return {"user_id": user_id, "payload": payload}
 
     # ---------- 全站统计 ----------
 
