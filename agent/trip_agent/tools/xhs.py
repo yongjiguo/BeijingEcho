@@ -49,9 +49,16 @@ def feed_ref(note: dict) -> tuple[str, str | None] | None:
     return feed_id, token
 
 
+# 详情内容门（审查遗留 D2）：解包后的 dict 须含下列任一键才算笔记详情，
+# 否则视为错误包裹 → None（调用方跳过该篇降级）。title/name + desc/content/text
+# 是 distill 附录的消费键；note/noteCard 是真实服务的内层包裹形。
+_DETAIL_KEYS = ("title", "name", "desc", "content", "text", "note", "noteCard")
+
+
 def _parse_detail(raw: str | None) -> dict | None:
     """stdout → dict：顶层 list / 非 JSON / 空 / 显式失败（success=false）→ None；
-    顶层 dict 若是 data 类容器或 detail 包裹则取内层 dict，否则原样返回。"""
+    顶层 dict 若是 data 类容器或 detail 包裹则取内层 dict，否则原样返回；
+    内层不含任何笔记内容键（_DETAIL_KEYS）→ None（错误包裹不放行）。"""
     if not raw:
         return None
     try:
@@ -65,8 +72,11 @@ def _parse_detail(raw: str | None) -> dict | None:
     for key in _NESTED_KEYS:
         inner = data.get(key)
         if isinstance(inner, dict):
-            return inner or None
-    return data or None
+            data = inner or None
+            break
+    if not isinstance(data, dict):
+        return None
+    return data if any(k in data for k in _DETAIL_KEYS) else None
 
 
 class XhsClient:

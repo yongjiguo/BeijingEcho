@@ -160,6 +160,21 @@ def test_xhs_fetch_detail_failure_returns_none(monkeypatch):
         monkeypatch.setattr(m, "_run_cli", lambda *a, **k: raw)
         assert XhsClient().fetch_detail("n1", "t1") is None, raw
 
+def test_xhs_fetch_detail_rejects_error_wrapper(monkeypatch):
+    """审查遗留 D2：顶层错误包裹（无任何笔记内容键）→ None 走降级，不再当详情放行；
+    合法形状（含 title/desc 或 note/noteCard 包裹）不受影响。"""
+    from trip_agent.tools import xhs as m
+    for raw in ('{"error": "未登录"}',
+                '{"code": -1, "message": "限流"}',
+                '{"data": {"message": "no"}}',
+                '{"success": true, "detail": {"msg": "blocked"}}'):
+        monkeypatch.setattr(m, "_run_cli", lambda *a, **k: raw)
+        assert XhsClient().fetch_detail("n1", "t1") is None, raw
+    for raw in ('{"name": "店名", "text": "正文"}',
+                '{"noteCard": {"title": "卡片"}}'):
+        monkeypatch.setattr(m, "_run_cli", lambda *a, **k: raw)
+        assert XhsClient().fetch_detail("n1", "t1") is not None, raw
+
 def test_weather_day_mapping(monkeypatch):
     # j1 每天 → {condition, high, low}；condition 取 hourly 中间条目
     from trip_agent.tools import weather as m
