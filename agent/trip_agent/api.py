@@ -84,6 +84,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from trip_agent import admin_api
 from trip_agent import auth as auth_mod
 from trip_agent import chat as chat_mod
 from trip_agent import collect as collect_mod
@@ -664,6 +665,9 @@ def create_app(db_path: Path, runs_dir: Path,
     _boot_admin = _ensure_admin(boot)
     if _boot_admin is not None:
         boot.migrate_legacy_sessions(f"u:{_boot_admin['id']}")
+
+    # ---- 管理端点挂载（/api/admin/*，guard 保证仅 admin 可达，端点内再兜底复核） ----
+    admin_api.register_admin_routes(application, db_path)
 
     # ---- 用户系统 auth_guard（2026-12-28，替代口令防护）----
     # 四级路径规则，默认拒绝（未入表的 /api/* 一律 401）：

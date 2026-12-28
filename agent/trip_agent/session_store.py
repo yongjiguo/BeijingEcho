@@ -325,6 +325,16 @@ class SessionStore:
         params = (*params, per_page, (page - 1) * per_page)
         return [self._user_row(r) for r in self._conn.execute(sql, params).fetchall()]
 
+    def count_users(self, query: str = "") -> int:
+        """用户总数（带搜索时为命中数）——管理列表分页 total。"""
+        sql = "SELECT COUNT(*) FROM users"
+        params: tuple = ()
+        if query:
+            sql += " WHERE username LIKE ? OR COALESCE(email,'') LIKE ?"
+            like = f"%{query}%"
+            params = (like, like)
+        return self._conn.execute(sql, params).fetchone()[0]
+
     def set_user_status(self, uid: int, banned: bool) -> bool:
         cur = self._conn.execute(
             "UPDATE users SET status = ? WHERE id = ?",
