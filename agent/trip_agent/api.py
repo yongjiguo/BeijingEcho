@@ -35,7 +35,7 @@
   （超时 60s，幂等 UPSERT）。每请求懒新建 KB 实例（连接不跨线程共享）。
 
 SSE 事件协议 7 种（data 均为 JSON）：message {role,text} / state {requirement
-要素（十字段，hotel 可选）,missing,session_id} / candidates {candidates 五键,reply} /
+要素（十字段，hotel 可选）,missing,session_id} / candidates {candidates 七键（原五键+xhs_note+season_note）,reply,dropped} /
 progress {node,message} / timing {stage,seconds}（深度模式 Task 3：管线各环节耗时，
 events("timing", json) 经 _bridge 独立 kind 转发；前端对未知事件天然忽略） /
 result {plan_url,summary,detail{title,date_range,
@@ -668,7 +668,7 @@ def create_app(db_path: Path, runs_dir: Path,
                 if history and _accepts_history(pipeline.run_pipeline):
                     kwargs["history"] = history  # 最近对话：N4 吸收行程级修正
                 if enhancements is not None and _accepts_param(pipeline.run_pipeline, "enhancements"):
-                    kwargs["enhancements"] = enhancements  # 深度模式：五项增强全开
+                    kwargs["enhancements"] = enhancements  # 深度模式：六项增强全开
                 result = pipeline.run_pipeline(**kwargs)
                 # plan_dir 在 worker 侧落库（2026-12-25 修"孤儿评审页"）：原先只在
                 # 生成器消费到 result 时落库——规划是长流（约 1 分钟），期间页面

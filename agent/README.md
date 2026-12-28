@@ -27,6 +27,8 @@ python3.11 -m venv .venv
 | `MINIMAX_API_KEY` | N4 编排 LLM（MiniMax M3.1-Flash，OpenAI 兼容端点 api.minimax.cn） | ✅ 缺失时快速失败 |
 | `SEARCH_API_KEY` | Web 搜索兜底（可选）。**搜索降级维度端点待更换**：Bing v7 已于 2025-08 退役，当前无 key 时该维度自动标「估算」；接入博查/Brave 时仅需改 `tools/search.py` 端点函数 | ❌ |
 
+天气无需任何 key：主源 Open-Meteo（免费，16 天逐日，WMO 码映射中文），wttr.in 兜底（基建批 1 T4）。
+
 本机 `MINIMAX_API_KEY` 放在 `~/.zshenv`，每条命令前 `source ~/.zshenv`。
 
 ## 3. 导入知识库（精选层）
@@ -138,7 +140,9 @@ PYTHONPATH=agent agent/.venv/bin/uvicorn trip_agent.api:app --port 8000
 | `agent/runs/plan-<sid前8位>/` | 每次规划的产物目录：`plan.html` / `plan.md` / `tripData.json` / `sources/*.json` |
 | `agent/kb.sqlite` | 知识库（N3 采集前置事实，见 §3 导入） |
 
-SSE 事件 6 种：`message` / `state` / `candidates` / `progress` / `result` / `error`（data 均为单行 JSON）。接口安全：session_id 白名单 `^[a-zA-Z0-9]{1,32}$`，`/t/<dir>` 目录名白名单 `^[a-zA-Z0-9-]+$`。
+SSE 事件 7 种：`message` / `state` / `candidates`（含 `dropped`，B5 季节剔除的候选） / `progress` / `timing`（深度模式各环节耗时，前端忽略） / `result` / `error`（data 均为单行 JSON）。接口安全：session_id 白名单 `^[a-zA-Z0-9]{1,32}$`，`/t/<dir>` 目录名白名单 `^[a-zA-Z0-9-]+$`。
+
+产物页特性（基建批 1）：行程页支持五主题 `data-theme`（classic 为默认外观零变化，北京机械兜底 imperial，海滨/山地/冰雪由 LLM 按提示词选）；深度模式 + 儿童/老人时活动可带 `familyNote`（页面 👶/🧓 人群标签，仅依据小红书人群适配资料）；页底「数据可靠度」声明区覆盖八维（含人群适配）。
 
 ## 8. React 正式前端（M2b-2，可选启用）
 

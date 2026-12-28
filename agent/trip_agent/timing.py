@@ -4,7 +4,8 @@
 （即日志）；api._bridge 把 node == "timing" 转成 SSE `timing` 事件，
 data = {"stage": str, "seconds": number}，前端对未知事件天然忽略。
 
-阶段名固定：collect、collect.hotels/weather/xhs/flights（采集各路，池任务内计时）、
+阶段名固定：collect、collect.hotels/weather/xhs/flights/food/xhs_detail/crowd
+（采集各路，池任务内计时；food/xhs_detail/crowd 为深度模式增强路）、
 distill、orchestrate.attempt<N>（编排每次尝试，N 从 1 起，含解析失败那轮）、
 validate（管线防御终检）、render（评审/正式两条产物路径）、en（英文版，成功与
 降级都打）。普通模式是时间账单的对照基线。

@@ -50,7 +50,7 @@ def test_weather_failure_degrades():  # Review Focus #5
     assert c["rain_days"] is None and "暂不可用" in c["weather_note"]
 
 def test_candidate_fields_default_filled():
-    """五键兜底契约：name 缺失的候选项丢弃；transport_est/fit_reason 缺补 ""。"""
+    """七键兜底契约（原五键 + xhs_note/season_note 缺省 ""）：name 缺失的候选项丢弃；transport_est/fit_reason 缺补 ""。"""
     llm = LLM_with([
         '{"candidates": [{"reason": "无名应被丢弃"}, {"name": "西双版纳", "reason": "暖冬过冬"}, {"name": "桂林"}]}',
         '{"estimates": []}',
