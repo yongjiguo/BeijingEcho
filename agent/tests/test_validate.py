@@ -305,6 +305,24 @@ def test_fmt_hm_next_day():
     assert any("次日 01:00" in i.message for i in issues)     # 23:30+90min=25:00 → 次日 01:00
 
 
+def test_day_theme_enum_rejected():
+    """B1 日标题污染：days[i].theme 误取页面主题枚举值 → 逐日一条 DAY_THEME_ENUM，
+    描述性主题不报；PAGE_THEMES 与 generate.THEMES 单一来源一致（防漂移）。"""
+    from trip_agent.assets.generate import THEMES
+    from trip_agent.validate import DAY_THEME_ENUM, PAGE_THEMES
+    assert PAGE_THEMES == tuple(THEMES)
+    data = _two_days([_act("09:00", "故宫博物院", "3h")], [_act("09:00", "北海公园", "1.5h")])
+    data["days"][0]["theme"] = "imperial"
+    data["days"][1]["theme"] = "紫禁城一整天（明史核心）"
+    themed = [i for i in validate_trip(data) if i.issue_type == DAY_THEME_ENUM]
+    assert [i.path for i in themed] == ["days[0].theme"]
+    assert "imperial" in themed[0].message and "枚举" in themed[0].fix_hint
+    for enum in PAGE_THEMES:                                  # 五个枚举值全部拦截
+        data["days"][0]["theme"] = enum
+        assert any(i.issue_type == DAY_THEME_ENUM and i.path == "days[0].theme"
+                   for i in validate_trip(data)), enum
+
+
 def test_validate_trip_link_check_off_by_default():
     """缺省不校验衔接（普通模式零变化）；link_check=True 时报 LINK_CHECK。"""
     data = _two_days(_ARRIVAL_BAD, _SIGHTSEEING)

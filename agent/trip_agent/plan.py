@@ -106,14 +106,14 @@ ORCHESTRATION_SYSTEM = """你是资深旅行编排师（tour operator）。根�
 【输出结构（严格遵守）】
 顶层必填键（缺一即视为无效输出）：title(str)、dateRange(str)、travelers(str)、adults(int)、children(int)、elders(int)、generationDate(str)、weather(obj)、days(arr)、hotels(arr)、budget(obj)、tips(arr[str])
 - weather：{summary(str), avgHigh(int℃), avgLow(int℃), rainfall(str), clothing(str), tips(str)}
-- days[i]：{date("MM/DD"), weekday(str), dayLabel(str), theme(str), weather(obj), activities(arr)}
+- days[i]：{date("MM/DD"), weekday(str), dayLabel(str), theme(str), weather(obj), activities(arr)}；days[i].theme 是当日主题一句话（如「紫禁城一整天（明史核心）」），不得取页面主题枚举值（classic/imperial 等）
 - days[i].weather：{icon(见【格式约定】枚举), high(int℃), low(int℃)}
 - days[i].activities[j]：{time("HH:MM"), name(str), duration(str), cost(num), transport(str), note(str)}
 - 餐点活动在 activities[j] 内追加 meal：{name(str), cuisine(str), perPerson(num), recommended(str), location(str)}
 - hotels[i]：{name(str), area(str), pricePerNight(num), highlights(str), rating(str)}
 - budget：{transport, accommodation, food, tickets, other} 五分类（每类 {items:[{name(str), cost(num)}], subtotal(num)}）＋ total(num) ＋ perPerson(num)；除五分类与 total/perPerson 外不得新增任何 budget 顶层键
 - tips[i]：str
-- theme（可选枚举）：classic / imperial / seaside / highland / snow —— 皇城古都→imperial，海滨→seaside，山地高原→highland，冰雪→snow，其余 classic"""
+- 顶层 theme（可选枚举，页面配色主题，与 days[i].theme 当日主题无关）：classic / imperial / seaside / highland / snow —— 皇城古都→imperial，海滨→seaside，山地高原→highland，冰雪→snow，其余 classic"""
 
 # 衔接缓冲规则（深度模式 E4，Task 8）：enhancements.link_check 为真时追加在 ORCHESTRATION_SYSTEM
 # 末尾（普通模式 system prompt 逐字不变），与 validate._check_links 的两条规则同口径

@@ -859,6 +859,13 @@ def test_theme_rule_in_orchestration_prompt():
     for t in THEMES:
         assert t in ORCHESTRATION_SYSTEM
 
+def test_theme_rules_disambiguate_top_level_and_day_theme():
+    """B1 日标题污染修复：顶层 theme 规则标明「顶层 + 页面配色」并与 days[i].theme 划清界限；
+    days[i].theme 有内容说明且明令不得取枚举值（防 LLM 把 imperial 填进每日标题）。"""
+    assert "顶层 theme（可选枚举，页面配色主题，与 days[i].theme 当日主题无关）" in ORCHESTRATION_SYSTEM
+    assert "不得取页面主题枚举值" in ORCHESTRATION_SYSTEM
+    assert "当日主题一句话" in ORCHESTRATION_SYSTEM
+
 def test_theme_hint_overrides_llm_for_beijing():
     """目的地北京：LLM 没给 theme（fixture 无该键）→ 机械兜底 imperial。"""
     good = FIXTURE.read_text(encoding="utf-8")

@@ -33,6 +33,7 @@ TIME_ORDER = "TIME_ORDER"
 DAY_LABEL_FORMAT = "DAY_LABEL_FORMAT"
 DAY_REF_IN_TEXT = "DAY_REF_IN_TEXT"
 WEATHER_ICON = "WEATHER_ICON"
+DAY_THEME_ENUM = "DAY_THEME_ENUM"  # days[i].theme 误取页面主题枚举值（B1 日标题污染缺陷，2026-12-28）
 MEAL_FIELDS = "MEAL_FIELDS"
 PARTY_MISMATCH = "PARTY_MISMATCH"  # 顶层人数与需求（期望值）不一致（M2b Task 6）
 STRUCTURE_ISSUE_TYPE = "STRUCTURE"  # 形状门（days / budget / weather 形态、hotels 项 name、budget 五分类），语义同 plan.py
@@ -54,6 +55,9 @@ TRANSFER_RE = re.compile(r"落地|到达|抵达|入住|取行李|取车|出发|�
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
 DAY_LABEL_RE = re.compile(r"D\d+$")
 WEATHER_ICONS = {"sunny", "cloudy", "overcast", "rainy", "stormy", "snowy", "partlyCloudy"}
+# 页面配色主题枚举（B1，单一来源在 assets/generate.THEMES，测试断言两者一致）；
+# days[i].theme 是当日主题一句话，误取这些枚举值时报 DAY_THEME_ENUM（2026-12-28 缺陷）
+PAGE_THEMES = ("classic", "imperial", "seaside", "highland", "snow")
 _BUDGET_CATS = ("transport", "accommodation", "food", "tickets", "other")
 _EPS = 0.01  # 金额浮点容差
 _HM_RE = re.compile(r"(\d{1,2}):(\d{2})")
@@ -277,6 +281,16 @@ def _check_days(data: dict, issues: list[Issue]) -> None:
                 f"days[{i}].weather.icon",
                 f"天气图标取值未知 days[{i}]({day.get('date', '?')}): {icon!r}",
                 f"将 days[{i}].weather.icon 改为 {' / '.join(sorted(WEATHER_ICONS))} 之一",
+            ))
+
+        theme_title = str(day.get("theme") or "").strip()
+        if theme_title in PAGE_THEMES:  # 日标题枚举污染（2026-12-28 实锤缺陷）
+            issues.append(Issue(
+                DAY_THEME_ENUM,
+                f"days[{i}].theme",
+                f"当日主题误用页面主题枚举值 days[{i}]({day.get('date', '?')}): {theme_title!r}",
+                f"将 days[{i}].theme 改写为当日主题一句话（如「紫禁城一整天（明史核心）」），"
+                f"不得使用 {'/'.join(PAGE_THEMES)} 这类页面主题枚举值",
             ))
 
         for j, a in enumerate(acts):
