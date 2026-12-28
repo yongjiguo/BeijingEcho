@@ -46,6 +46,9 @@ ARRIVAL_RE = re.compile(r"落地|到达|抵达")
 # 住宿特征词（终审 I-3）：「到达酒店，办理入住」是住宿到达不是航班落地，不作落地锚点
 LODGING_RE = re.compile(r"酒店|民宿|客栈|宾馆|旅馆")
 DEPART_RE = re.compile(r"起飞|航班|前往机场|机场|返程|离港|送机")
+# 机场内消费活动（审查遗留 D3）：名含「免税」的购物类活动虽命中 DEPART_RE 的「机场」，
+# 但不是走向机场的转场，不作返程锚点（「前往首都机场T3」等正常转场不受影响）
+AIRPORT_INNER_RE = re.compile(r"免税")
 TRANSFER_RE = re.compile(r"落地|到达|抵达|入住|取行李|取车|出发|前往|回酒店|返回|接驳")
 
 DAY_REF_RE = re.compile(r"(?<![A-Za-z])(?:[Dd]ay\s?\d+|D\d+)(?!\d)")
@@ -304,11 +307,22 @@ def _parse_hm(value) -> int | None:
 
 
 def _fmt_hm(minutes: int) -> str:
+    """分钟 → "HH:MM"；越过 0 点（≥1440）→ "次日 HH:MM"（审查遗留 D6：提示文案
+    不再出现 25:00 式伪时间）。仅用于 Issue 文案，无数据写入路径。"""
+    if minutes >= 1440:
+        minutes %= 1440
+        return f"次日 {minutes // 60:02d}:{minutes % 60:02d}"
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def _duration_hours(value) -> float:
-    """活动 duration → 小时："1.5h" / "45m" / "1h30m"；空或非法 → 0（餐点活动常无 duration）。"""
+    """活动 duration → 小时："1.5h" / "45m" / "1h30m"；数值型（bool 排除）按小时
+    解释（审查遗留 D7：LLM 偶发输出数字，与字符串口径 1.5h=1.5 一致，负数按 0）；
+    其它类型 → 0（餐点活动常无 duration）。"""
+    if isinstance(value, bool):
+        return 0.0
+    if isinstance(value, (int, float)):
+        return max(0.0, float(value))
     if not isinstance(value, str):
         return 0.0
     m = _DURATION_RE.fullmatch(value.strip().lower())
@@ -363,7 +377,8 @@ def _check_departure_link(day, issues: list[Issue]) -> None:
     须满足 time + duration ≤ 走向机场 time − DEPARTURE_BUFFER_MIN。找不到或 time 非 HH:MM → 沉默。
     """
     acts = _acts(day)
-    depart_idx = next((i for i in range(len(acts) - 1, -1, -1) if DEPART_RE.search(_name(acts[i]))), None)
+    depart_idx = next((i for i in range(len(acts) - 1, -1, -1)
+                       if DEPART_RE.search(_name(acts[i])) and not AIRPORT_INNER_RE.search(_name(acts[i]))), None)
     if depart_idx is None:
         return
     real = next((a for a in reversed(acts[:depart_idx])

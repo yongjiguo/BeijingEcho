@@ -140,7 +140,7 @@ def test_validate_party_mismatch():
 # ---- 深度模式 Task 8：E4 衔接验证 LINK_CHECK（落地/返程缓冲；仅 link_check=True 时启用） ----
 
 from trip_agent.validate import (  # noqa: E402
-    LINK_CHECK, _check_links, _duration_hours, _parse_hm)
+    LINK_CHECK, _check_links, _duration_hours, _fmt_hm, _parse_hm)
 
 
 def _day(acts, label="D0"):
@@ -269,6 +269,40 @@ def test_parse_hm_and_duration_hours():
     assert _duration_hours("1.5h") == 1.5 and _duration_hours("45m") == 0.75
     assert _duration_hours("1h30m") == 1.5 and _duration_hours("1h") == 1.0
     assert _duration_hours("") == 0 and _duration_hours("半天") == 0 and _duration_hours(None) == 0
+
+
+def test_duration_hours_numeric_values():
+    """审查遗留 D7：LLM 偶发输出数字型 duration → 按小时解释；bool 排除、负数按 0。"""
+    assert _duration_hours(2) == 2.0 and _duration_hours(1.5) == 1.5
+    assert _duration_hours(True) == 0 and _duration_hours(-1) == 0
+
+
+def test_check_links_departure_ignores_duty_free():
+    """审查遗留 D3：「机场免税店购物」含「机场」但不作返程锚点 → 规则②沉默
+    （现行把免税店当走向机场锚点、对北海公园误报 LINK_CHECK）。"""
+    issues: list = []
+    _check_links(_two_days(_SIGHTSEEING,
+                           [_act("10:00", "北海公园", "1.5h"), _act("11:30", "机场免税店购物")]), issues)
+    assert issues == []
+
+
+def test_check_links_departure_numeric_duration_counts():
+    """审查遗留 D7 集成：数值 duration=2（小时）参与缓冲计算 → 12:00 结束 > 11:00 上限 → 报违规
+    （现行按 0 小时算 → 10:00 结束 ≤ 11:00 沉默，缓冲校验失真）。"""
+    issues: list = []
+    _check_links(_two_days(_SIGHTSEEING,
+                           [_act("10:00", "北海公园", 2), _act("13:00", "前往机场 T3")]), issues)
+    assert [i.issue_type for i in issues] == [LINK_CHECK]
+
+
+def test_fmt_hm_next_day():
+    """审查遗留 D6：越过 0 点的提示时间显示「次日 HH:MM」，不再是 25:00 式伪时间。"""
+    assert _fmt_hm(1500) == "次日 01:00"
+    assert _fmt_hm(1440) == "次日 00:00"
+    issues: list = []
+    _check_links(_two_days([_act("23:30", "落地首都机场 T3（EK306）"), _act("23:50", "王府井步行街", "0.25h")],
+                           _SIGHTSEEING), issues)
+    assert any("次日 01:00" in i.message for i in issues)     # 23:30+90min=25:00 → 次日 01:00
 
 
 def test_validate_trip_link_check_off_by_default():
