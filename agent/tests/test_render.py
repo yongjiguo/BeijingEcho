@@ -406,6 +406,20 @@ def test_imperial_hero_skyline_gated():
     assert '[data-theme="imperial"] .hero-skyline' in html   # imperial 门控显示
     assert re.search(r"\.hero-skyline\s*\{\s*display:\s*none", html)  # 缺省隐藏
 
+def test_imperial_hero_moon_independent_circle():
+    """月亮独立于剪影 SVG（2026-12-28 用户反馈「月亮不圆」修复）：skyline 用
+    preserveAspectRatio=none 随容器宽压缩，SVG 内圆必变形（竖椭圆）；月亮改为
+    独立 CSS 正圆元素（border-radius:50% 固定宽高），任何容器宽度下都正圆。"""
+    html = TEMPLATE.read_text(encoding="utf-8")
+    svg = re.search(r'<svg class="hero-skyline".*?</svg>', html, re.S)
+    assert svg, "缺少剪影 SVG"
+    assert 'cx="1210"' not in svg.group(0)                  # 月亮（cx1210 大圆）已迁出 SVG
+    assert 'class="hero-moon"' in html                      # 独立月亮元素存在
+    moon = re.search(r'\[data-theme="imperial"\] \.hero-moon\s*\{(.*?)\}', html, re.S)
+    assert moon, "缺少月亮门控样式"
+    assert "border-radius: 50%" in moon.group(1)            # 正圆保证
+    assert re.search(r"width:\s*\d+px.*?height:\s*\d+px", moon.group(1), re.S)  # 固定宽高
+
 # ---- 批C Task 9：familyNote 机械清理 + .family-tag 渲染 + 声明区「人群适配」 ----
 
 def test_family_note_rendered_and_cleaned(tmp_path):

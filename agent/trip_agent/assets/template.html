@@ -428,6 +428,20 @@
   @media (max-width: 640px) {
     [data-theme="imperial"] .hero-skyline { height: 120px; }
   }
+  /* 皇城圆月（2026-12-28「月亮不圆」修复）：独立于 skyline SVG 的正圆元素——
+     固定 64px + border-radius:50%，任何容器宽度下都正圆；inset 圈模拟描金边；
+     挂右上天空（top/right 定位与剪影无对位耦合）；窄屏缩到 44px。 */
+  .hero-moon { display: none; }
+  [data-theme="imperial"] .hero-moon {
+    display: block; position: absolute; top: 34px; right: 11%;
+    width: 64px; height: 64px; border-radius: 50%;
+    background: rgba(255,233,184,.20);
+    box-shadow: inset 0 0 0 1.5px rgba(255,233,184,.45);
+    pointer-events: none;
+  }
+  @media (max-width: 640px) {
+    [data-theme="imperial"] .hero-moon { top: 24px; right: 10%; width: 44px; height: 44px; }
+  }
   [data-theme="seaside"] {
     --primary: #0E7490; --primary-dark: #0C647C; --primary-light: #CFFAFE; --primary-50: #ECFEFF;
     --accent: #F97316; --accent-dark: #EA580C; --accent-light: #FFF7ED;
@@ -465,15 +479,16 @@
   <div class="hero" role="banner">
     <div class="hero-orb hero-orb-1"></div>
     <div class="hero-orb hero-orb-2"></div>
+    <!-- 皇城圆月（2026-12-28 用户反馈「月亮不圆」修复）：独立 CSS 正圆，不随
+         skyline SVG 的 preserveAspectRatio=none 拉伸变形；挂 hero 右上天空位，
+         inset 描边圈模拟原描金效果；仅 imperial 显示，窄屏缩小。 -->
+    <div class="hero-moon" aria-hidden="true"></div>
     <!-- 皇城头图建筑剪影（2026-12-28 用户口径，三方案 review 选定「鎏金月夜」）：
          仅 imperial 主题显示（CSS 门控）。暖金色调三层剪影（远山 .08 → 角楼+长城
          中景 .16 → 太和殿+长城近景 .30）+ 右上圆月 + 檐口/正脊/烽火台描金勾线 +
          祥云飞鸟；贴底铺满、随视口拉伸，白字内容 z-index 之上不受影响；
          preserveAspectRatio="none" 窄屏压扁不失辨识。 -->
     <svg class="hero-skyline" aria-hidden="true" viewBox="0 0 1440 220" preserveAspectRatio="none">
-      <!-- 圆月（最底层） -->
-      <circle cx="1210" cy="64" r="38" fill="#FFE9B8" fill-opacity=".20"/>
-      <circle cx="1210" cy="64" r="38" fill="none" stroke="#FFE9B8" stroke-opacity=".45" stroke-width="1.5"/>
       <!-- 层1 远景：远山 (.08) -->
       <g fill="#FFD98A" fill-opacity=".08">
         <path d="M0,158 L150,126 L300,144 L450,116 L600,138 L750,112 L900,134 L1050,110 L1200,132 L1320,118 L1440,130 V220 H0 Z"/>
