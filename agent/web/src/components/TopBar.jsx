@@ -229,10 +229,10 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
           >
             <Icon name="settings" size={18} />
           </button>
-          {/* 身份圆钮（2026-12-28 用户口径）：横幅最右端，23px 与行程管家品牌图标
-              同尺寸；全端显示（桌面文字栏之外的身份入口），点击弹出身份面板
-              （额度明细/绑定邮箱/登出）；对话中用户消息头像复用同款样式
-              （MessageList orb-* 同源）。 */}
+          {/* 身份圆钮（2026-12-28 用户口径）：横幅最右端，28px 视觉等效行程管家
+              品牌图标（满幅插画视觉重量大，字符圆钮放大补偿，见 styles.css）；
+              全端显示，点击弹出身份面板（额度明细/绑定邮箱/登出）；对话中用户
+              消息头像复用同款样式（MessageList orb-* 同源）。 */}
           {identity && (
             <button
               type="button"
