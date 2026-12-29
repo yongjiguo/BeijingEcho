@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import AgentAvatar from "./AgentAvatar";
 import ConfirmDialog from "./ConfirmDialog";
+import { orbCharOf } from "../hooks/useIdentity";
 import { bindEmail, unbindEmail } from "../api/client";
 
 export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, onOpenKb, onOpenTasks, onNewTask, identity, onIdentityRefresh, onOpenAdmin, onLogout }) {
@@ -89,8 +90,8 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
 
   const q = (identity && identity.quota) || {};
   const role = identity && identity.role;
-  // 身份钮/面板头像字：游客「游」、管理员「A」、注册用户取用户名首字
-  const orbChar = role === "guest" ? "游" : role === "admin" ? "A" : ((identity && identity.username) || "用")[0];
+  // 身份钮/面板头像字：游客「游」、管理员「管」、注册用户取用户名首字（orbCharOf 统一定义）
+  const orbChar = orbCharOf(identity);
 
   // 身份面板内的操作统一先收面板再触发（管理后台是全屏覆盖层，不收会叠在被面板上）
   const closeSheet = () => setSheetOpen(false);
