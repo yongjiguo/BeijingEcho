@@ -114,6 +114,13 @@ export default function App() {
           newSession, loadSession, sessionId, makeSummary, summarizing, summaryDone,
           sessionTitle, setSessionTitle } = useChat();
   const { identity, refresh: refreshIdentity, logout } = useIdentity();
+  // 生成结束后拉最新配额（2026-12-29）：确认生成/开始规划都扣数，以 planning
+  // true→false 为结束信号（chat 对话不扣数不触发；语音转写靠面板打开时兜底刷新）。
+  const prevPlanningRef = useRef(false);
+  useEffect(() => {
+    if (prevPlanningRef.current && !planning) refreshIdentity();
+    prevPlanningRef.current = planning;
+  }, [planning, refreshIdentity]);
   const role = (identity && identity.role) || "guest";
   const [adminOpen, setAdminOpen] = useState(false);
   const [kbOpen, setKbOpen] = useState(false);

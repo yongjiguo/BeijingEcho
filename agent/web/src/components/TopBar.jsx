@@ -160,9 +160,14 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
               )}
               {(role === "user" || role === "admin") && (
                 <>
-                  <span className="id-quota" title={`标准 ${q.std_limit} 次/天；深度 ${q.deep_limit ?? 3} 次/天`}>
-                    {identity.username} · 标 {q.std_used || 0}/{q.std_limit ?? 3}
-                    {" · "}深 {q.deep_used || 0}/{q.deep_limit ?? 3}
+                  {/* admin 限额为 null（后端 /api/auth/me）→ 显示「不限」而非 0/3
+                      （admin 永不计数，0/3 曾被误读为计数器坏了，2026-12-29） */}
+                  <span className="id-quota" title={role === "admin"
+                    ? "管理员不受生成额度限制"
+                    : `标准 ${q.std_limit} 次/天；深度 ${q.deep_limit ?? 3} 次/天`}>
+                    {identity.username} · {role === "admin"
+                      ? "生成不限次"
+                      : `标 ${q.std_used || 0}/${q.std_limit ?? 3} · 深 ${q.deep_used || 0}/${q.deep_limit ?? 3}`}
                   </span>
                   {role === "user" && !identity.email_verified && (
                     <button type="button" className="id-link" onClick={doBind}
@@ -234,7 +239,12 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
               className={"id-orb orb-" + role}
               aria-label="账户"
               title="账户"
-              onClick={() => setSheetOpen(true)}
+              onClick={() => {
+                setSheetOpen(true);
+                // 打开面板即拉最新配额（2026-12-29）：identity 只在页面加载时拉过
+                // 一次，生成行程后数字不变曾让用户误读「没计数」——打开即刷新
+                if (onIdentityRefresh) onIdentityRefresh();
+              }}
             >
               {orbChar}
             </button>
@@ -265,12 +275,12 @@ export default function TopBar({ busy, sessionTitle, canRename, onRenameTitle, o
             <div className="id-sheet-quota">
               <div className="idq-row">
                 <span>标准生成</span>
-                <b>{q.std_used || 0} / {q.std_limit ?? 3}</b>
+                <b>{role === "admin" ? "不限" : `${q.std_used || 0} / ${q.std_limit ?? 3}`}</b>
               </div>
               {(role === "user" || role === "admin") && (
                 <div className="idq-row">
                   <span>深度生成</span>
-                  <b>{q.deep_used || 0} / {q.deep_limit ?? 3}</b>
+                  <b>{role === "admin" ? "不限" : `${q.deep_used || 0} / ${q.deep_limit ?? 3}`}</b>
                 </div>
               )}
               {role === "guest" && (

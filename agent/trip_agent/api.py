@@ -910,9 +910,12 @@ def create_app(db_path: Path, runs_dir: Path,
                 "username": user["username"] if user else None,
                 "quota": {
                     "std_used": std_used,
-                    "std_limit": quota_mod._int_config(
+                    # admin 不受额度限制（check_generation_quota 对 admin 直接放行
+                    # 不落库），限额语义返回 null——前端据此显示「不限」而非误导性 0/3
+                    "std_limit": None if role == "admin" else quota_mod._int_config(
                         store, "user_daily_std_limit", 3),
                     "deep_used": deep_used,
+                    # deep_limit_for 对 admin 本就返回 None（不限）
                     "deep_limit": deep_limit,
                 },
             }
